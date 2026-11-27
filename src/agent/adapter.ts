@@ -104,7 +104,6 @@ export function kanbanRuntime(): Promise<Runtime> {
 export async function closeRuntime(): Promise<void> {
   const pending = runtime;
   runtime = null;
-  cachedInjection = null;
   if (!pending) return;
   const rt = await pending.catch(() => null);
   if (!rt) return;
@@ -347,6 +346,11 @@ function cardLine(card: Card): string {
   return bits.join(" ");
 }
 
+/** Newest move first: a done column is context, so the last thing finished beats high priority. */
+function newestFirst(cards: readonly Card[]): Card[] {
+  return [...cards].sort((a, b) => b.movedAt.localeCompare(a.movedAt));
+}
+
 function renderBoard(projectId: string, columns: ColumnDef[], cards: Card[]): string {
   const counts = columns
     .map((c) => `${c.name} ${cards.filter((k) => k.columnId === c.id).length}`)
@@ -356,7 +360,7 @@ function renderBoard(projectId: string, columns: ColumnDef[], cards: Card[]): st
     const list = sortCards(cards.filter((c) => c.columnId === col.id));
     if (col.kind === "done") {
       // DONE is rounded to the newest few: a long board must not grow the listing without bound.
-      out.push(list.length === 0 ? `${col.name} (計0件)` : `${col.name} (計${list.length}件) ${list.slice(0, 5).map(cardLine).join(" / ")}`);
+      out.push(list.length === 0 ? `${col.name} (計0件)` : `${col.name} (計${list.length}件) ${newestFirst(list).slice(0, 5).map(cardLine).join(" / ")}`);
     } else {
       out.push(`${col.name}${list.length === 0 ? "(none)" : ` ${list.map(cardLine).join(" / ")}`}`);
     }
@@ -385,30 +389,20 @@ function deliverableLine(d: Deliverable, prefix = ""): string {
 const INJECT_MAX = 2000;
 const INJECT_DONE = 3;
 
-let cachedInjection: string | null = null;
-
-/** Sync read for pi's `before_agent_start`, which cannot await. */
-export function injectionTextSync(): string | null {
-  return cachedInjection;
-}
-
 /**
- * Rebuild the cached injection from this cwd's project board.
+ * Rebuild the injection from this cwd's project board and return it, so a host that cannot
+ * await can hold onto it (the extension keeps one per session).
  * Deliberately the project board only: global counts are not actionable. Empty -> null.
  */
-export async function refreshInjection(cwd: string): Promise<void> {
+export async function refreshInjection(cwd: string): Promise<string | null> {
   try {
     const { rt, db } = await dbOf();
     const slug = projectSlugOf(cwd);
-    if (!getProjectBySlug(db, slug)) {
-      cachedInjection = null;
-      return;
-    }
-    const text = renderInjection(rt, slug, listColumns(db, slug), listCards(db, slug));
-    cachedInjection = text;
+    if (!getProjectBySlug(db, slug)) return null;
+    return renderInjection(rt, slug, listColumns(db, slug), listCards(db, slug));
   } catch {
     // not initialized / unreadable: no injection beats a wrong one
-    cachedInjection = null;
+    return null;
   }
 }
 
@@ -418,17 +412,19 @@ export function renderInjection(rt: Runtime, projectId: string, columns: ColumnD
   for (const col of columnsByOrd(columns)) {
     const list = sortCards(cards.filter((c) => c.columnId === col.id));
     if (col.kind === "done") {
-      out.push(list.length === 0 ? "DONE(計0件)" : `DONE(計${list.length}件) ${list.slice(0, INJECT_DONE).map(cardLine).join(" / ")}`);
+      out.push(list.length === 0 ? "DONE(計0件)" : `DONE(計${list.length}件) ${newestFirst(list).slice(0, INJECT_DONE).map(cardLine).join(" / ")}`);
     } else {
       out.push(`${col.name.toUpperCase()}${list.length === 0 ? "(none)" : ` ${list.map(cardLine).join(" / ")}`}`);
     }
   }
-  out.push(`GUI: open ${rt.url} in a browser.`);
+  // The board alone does not say what to do with it: one static rule line, kept to a few words.
+  out.push("WORK: track your work as cards (add → doing → done).");
+  // One line for both facts: every LLM request carries it, so the wording stays short.
   // The token value never enters the prompt (it would be replayed to the model as text).
-  out.push("TOKEN: /kanban url (or the `kanban` url action) prints the link that sets the cookie.");
+  out.push(`GUI: ${rt.url} (token link: /kanban url).`);
   const text = out.join("\n");
   if (text.length <= INJECT_MAX) return text;
-  return `${text.slice(0, INJECT_MAX)}…`;
+  return `${Array.from(text).slice(0, INJECT_MAX).join("")}…`;
 }
 
 /**

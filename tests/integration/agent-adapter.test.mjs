@@ -300,18 +300,61 @@ test("deliverable ref: a relative path lands in the db absolute, a missing file 
 });
 
 test("injection: bounded, board-scoped, and it never carries the token", async () => {
-  await A.refreshInjection(cwd);
-  const text = A.injectionTextSync();
+  const text = await A.refreshInjection(cwd);
   assert.ok(text !== null);
   assert.match(text, new RegExp(`=== KANBAN \\(this project: ${slug}\\) ===`));
-  assert.match(text, /TOKEN: \/kanban url/);
+  assert.match(text, /\(token link: \/kanban url\)/);
+  assert.match(text, /^WORK: track your work as cards/m);
   const token = (await A.executeKanban({ action: "url" }, env)).text.split("token=")[1];
   assert.ok(!text.includes(token), "the token must not enter the prompt");
   assert.ok(text.length <= 2000);
 
   // an empty board injects nothing (no header-only noise in every prompt)
-  await A.refreshInjection(path.join(root, "empty-project"));
-  assert.equal(A.injectionTextSync(), null);
+  assert.equal(await A.refreshInjection(path.join(root, "empty-project")), null);
+});
+
+test("injection: the done column shows the newest, not the highest priority", async () => {
+  const columns = [
+    { projectId: slug, id: "todo", name: "Todo", kind: "todo", ord: 0, wipLimit: null },
+    { projectId: slug, id: "done", name: "Done", kind: "done", ord: 3, wipLimit: null },
+  ];
+  const done = (id, title, priority, movedAt) => ({
+    projectId: slug, id, columnId: "done", title, priority, movedAt,
+    createdAt: movedAt, updatedAt: movedAt, closedAt: movedAt, version: 2,
+  });
+  // four done cards, so the three slots must be chosen: newest first, priority is not the key
+  const cards = [
+    done(1, "oldest-but-p9", 9, "2025-12-01T00:00:00.000Z"),
+    done(2, "newest-but-p1", 1, "2026-11-27T00:00:00.000Z"),
+    done(3, "middle", 5, "2026-06-01T00:00:00.000Z"),
+    done(4, "older-p9", 9, "2026-01-01T00:00:00.000Z"),
+  ];
+  const text = A.renderInjection({ url: "http://127.0.0.1:1/" }, slug, columns, cards);
+  assert.match(text, /DONE\(計4件\) #2 newest-but-p1/);
+  assert.ok(!text.includes("oldest-but-p9"), "a long-finished high-priority card must not hold the slot");
+});
+
+test("withInjection: one-request block just before the newest user message", async () => {
+  const { withInjection } = await import("../../src/agent/inject.ts");
+  const history = [
+    { role: "assistant", content: "a1", timestamp: 1 },
+    { role: "user", content: "u1", timestamp: 2 },
+    { role: "assistant", content: "a2", timestamp: 3 },
+    { role: "user", content: "u2", timestamp: 4 },
+  ];
+  const out = withInjection(history, "BOARD");
+  assert.equal(history.length, 4, "the session's own array must not be mutated");
+  assert.deepEqual(out.map((m) => m.role), ["assistant", "user", "assistant", "user", "user"]);
+  assert.deepEqual(out[3].content, [{ type: "text", text: "BOARD" }], "the block sits before the newest user turn");
+  assert.equal(out[4].content, "u2", "the user's own message stays last");
+  assert.equal(history.find((m) => m.content === "BOARD"), undefined, "nothing is added to the history");
+
+  // an empty injection changes nothing at all
+  assert.equal(withInjection(history, ""), history);
+
+  // a request with no user message at all (a continued tool loop) gets it at the end
+  const noUser = [{ role: "assistant", content: "a" }, { role: "toolResult", content: "r" }];
+  assert.deepEqual(withInjection(noUser, "BOARD").at(-1).content, [{ type: "text", text: "BOARD" }]);
 });
 
 test("a home that does not exist yet is initialized on first use", async () => {
@@ -365,21 +408,42 @@ test("extension: tools register `kanban` then `deliverable`, plus the /kanban co
   await commands[0][1].handler("take", { ui: { notify: (t) => notices.push(t) }, sessionManager: { getCwd: () => cwd } });
   assert.match(notices[0], /未実装/);
 
-  // before_agent_start returns a request-only trailing message (or nothing when the board
-  // is empty for the calling cwd) - it never edits the system prompt
-  const hookResult = events.get("before_agent_start")({});
-  if (hookResult === undefined) {
-    assert.equal(A.injectionTextSync(), null);
-  } else {
-    assert.equal(hookResult.message.customType, "kanban-board");
-    assert.equal(hookResult.message.display, false);
-    assert.match(hookResult.message.content, /=== KANBAN/);
-  }
-
   // the tool call path works end to end through the extension's own execute
   const res = await tools[0].execute("call-1", { action: "add", text: "from the extension" }, null, null, {});
   assert.equal(res.isError, undefined, res.content[0].text);
   assert.match(res.content[0].text, /added #\d+/);
+
+  // per-turn board: before_agent_start only fills the pending block, context_with_system
+  // splices it in front of the newest user message for that ONE request (nous's shape), so
+  // the session never stores the snapshot and the system prompt is untouched
+  const ctx = { sessionManager: { getCwd: () => cwd, getSessionId: () => "s-inject" } };
+  assert.equal(await events.get("before_agent_start")({ messageType: "assistant" }, ctx), undefined);
+  assert.equal(events.get("context_with_system")({ messages: [{ role: "user", content: "hi" }] }, ctx), undefined,
+    "a turn started by a custom message injects nothing");
+
+  assert.equal(await events.get("before_agent_start")({ messageType: "user" }, ctx), undefined,
+    "the block travels through context_with_system, not a session message");
+  const history = [{ role: "user", content: "hi", timestamp: 1 }];
+  const spliced = events.get("context_with_system")({ messages: history }, ctx);
+  assert.equal(history.length, 1, "the request array itself is left alone");
+  assert.equal(spliced.messages.length, 2);
+  assert.match(spliced.messages[0].content[0].text, /=== KANBAN \(this project: /);
+  assert.equal(spliced.messages[1].content, "hi");
+
+  // an empty board for the calling cwd means no block at all
+  const otherCtx = { sessionManager: { getCwd: () => path.join(root, "empty-project"), getSessionId: () => "s-empty" } };
+  await events.get("before_agent_start")({ messageType: "user" }, otherCtx);
+  assert.equal(events.get("context_with_system")({ messages: history }, otherCtx), undefined);
+
+  // the pending block is per session: a second session's turn must not overwrite the first
+  assert.match(events.get("context_with_system")({ messages: history }, ctx).messages[0].content[0].text, /=== KANBAN/);
+
+  // and the block is rebuilt every turn, so what turn 1 wrote is in turn 2's prompt
+  await tools[0].execute("call-3", { action: "add", text: "fresh from turn one" }, null, null, { sessionManager: { getCwd: () => cwd } });
+  await events.get("before_agent_start")({ messageType: "user" }, ctx);
+  assert.match(events.get("context_with_system")({ messages: history }, ctx).messages[0].content[0].text, /fresh from turn one/);
+  events.get("session_shutdown")({}, ctx);
+  assert.equal(events.get("context_with_system")({ messages: history }, ctx), undefined, "a closed session keeps no block");
 
   await A.closeRuntime();
 });

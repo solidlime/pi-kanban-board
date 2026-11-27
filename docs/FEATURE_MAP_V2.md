@@ -5,7 +5,7 @@
 - [x] Persistence v2: sqlite schema/migrations/repos, project-local seq, optimistic version, safety-gated init/detect。
 - [x] HTTP API v2: auth, projects/board/cards CRUD+move, dependencies/deliverables, static web, meta/selftest/init-state, エンベロープ+version/409/422 正規化。
 - [x] UI shell: normalized store, keyed diff render, project picker, board columns/cards, add/move/edit/delete, focus/panel/detail, deps/deliverables/timeline, 楽観更新/ロールバック, polling。
-- [x] Agent adapter compat: `kanban`/`deliverable` tools (v1順序/主要パラメータ) + `/kanban` 主要コマンド + before_agent_start 注入 (cwd project, 非表示末尾メッセージ, トークン非露出) を v2 バックエンドに接続。scope/project 厳密・(project,id) 解決・global 書込拒否。card img/ref・deliverable img は実装済み(画像は content-addressed ストアへ)、resume は loop を起動。nextFireAt は due(日付) へ縮退。(integration 13 tests)
+- [x] Agent adapter compat: `kanban`/`deliverable` tools (v1順序/主要パラメータ) + `/kanban` 主要コマンド + before_agent_start → context_with_system 注入 (cwd project, 最新 user の直前だけのリクエスト限りメッセージ＝履歴に残さない, トークン非露出)。搭載はターン毎ではなく LLM リクエスト毎（1 ターン内のツール継続では各リクエストに再度乗る） を v2 バックエンドに接続。scope/project 厳密・(project,id) 解決・global 書込拒否。card img/ref・deliverable img は実装済み(画像は content-addressed ストアへ)、resume は loop を起動。nextFireAt は due(日付) へ縮退。(integration 13 tests)
 - [x] Build/test pipeline: build:v2, typecheck:v2, test:v2 (unit/integration/e2e), smoke:v2, selftest 緑化。(`scripts/build-v2.mjs`, `scripts/smoke-v2.mjs`, `tests/{unit,integration,e2e}`)
 
 ## Project-wide management ("昇華") — API done, UI in progress

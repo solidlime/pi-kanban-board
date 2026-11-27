@@ -12,6 +12,7 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { parseCommandArgs } from "../src/core/command.ts";
 import { WIDGET_KEY, footerLine, footerText } from "../src/agent/footer.ts";
+import { withInjection } from "../src/agent/inject.ts";
 import type { Feed } from "../src/agent/footer.ts";
 import type { OverviewRow } from "../src/shared/dto.ts";
 
@@ -33,12 +34,11 @@ registerHooks({
 
 type Adapter = typeof import("../src/agent/adapter.ts");
 
-let adapter: Adapter | null = null;
 let loading: Promise<Adapter> | null = null;
 
 /** Loaded lazily (it pulls the SQLite/server stack in) and memoized for the process. */
 function load(): Promise<Adapter> {
-	loading ??= import("../src/agent/adapter.ts").then((m) => (adapter = m));
+	loading ??= import("../src/agent/adapter.ts");
 	return loading;
 }
 
@@ -54,7 +54,8 @@ function cwdOfCtx(ctx: ExtensionContext): string {
 	return process.cwd();
 }
 
-const KANBAN_CUSTOM_TYPE = "kanban-board";
+// One pending block per session: pi shares this module scope across every session.
+const pending = new Map<string, string>();
 
 const WIDGET_POLL_MS = 15_000;
 
@@ -229,8 +230,6 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const m = await load();
 			const out = await m.executeKanban(params, { cwd: cwdOfCtx(ctx), actor: "agent", sessionId: sessionIdOf(ctx) });
-			// Keep the per-turn injection in step with the board this call just touched.
-			void m.refreshInjection(cwdOfCtx(ctx)).catch(() => {});
 			footers.get(sessionKeyOf(ctx))?.draw();
 			return {
 				content: [{ type: "text" as const, text: out.text }],
@@ -374,16 +373,10 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 			} catch (err) {
 				ctx.ui.notify(`kanban: ${err instanceof Error ? err.message : String(err)}`);
 			}
-			void m.refreshInjection(cwd).catch(() => {});
 		},
 	});
 
-	// Warm the cache for the session that just started (the board may have changed while
-	// this process was idle). Async on purpose: the handler returns nothing.
 	pi.on("session_start", (_event, ctx) => {
-		void load()
-			.then((m) => m.refreshInjection(cwdOfCtx(ctx)))
-			.catch(() => {});
 		// A host without a UI has no footer: do not start a timer or a fetch for one.
 		if ((ctx as { hasUI?: boolean }).hasUI === false) return;
 		const key = sessionKeyOf(ctx);
@@ -391,21 +384,37 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 		footers.set(key, startFooter(ctx, cwdOfCtx(ctx)));
 	});
 
-	// Per-turn injection: this cwd's project board as a request-only trailing message.
-	// NOT a system-prompt section — mutating the system prompt on every board edit would
-	// invalidate the provider prefix cache for the whole conversation. Global is never
-	// injected. Empty board or an uninitialized home -> nothing appended.
-	pi.on("before_agent_start", () => {
-		const text = adapter?.injectionTextSync() ?? null;
-		if (text === null) return;
-		return { message: { customType: KANBAN_CUSTOM_TYPE, content: text, display: false } };
+	// Per-turn injection, nous's shape: the board is rebuilt for this cwd and spliced in front
+	// of the newest user message in every LLM request of this turn (context_with_system).
+	// Nothing is written to the session, so the text cannot pile up in the history — and it is
+	// not a system prompt section, which a board edit would invalidate the prefix cache for.
+	// Global is never injected. Empty board or an uninitialized home -> nothing.
+	pi.on("before_agent_start", async (event, ctx) => {
+		const key = sessionKeyOf(ctx);
+		pending.delete(key);
+		// A custom message starting a turn has no user ask for the board to frame.
+		if ((event as { messageType?: string }).messageType !== "user") return;
+		try {
+			const m = await load();
+			pending.set(key, (await m.refreshInjection(cwdOfCtx(ctx))) ?? "");
+		} catch {
+			// no DB / unreadable home: no injection beats a wrong one
+		}
+	});
+
+	pi.on("context_with_system", (event, ctx) => {
+		const text = pending.get(sessionKeyOf(ctx)) ?? "";
+		if (text === "") return;
+		return { messages: withInjection(event.messages, text) };
 	});
 
 	// The DB handle and the HTTP server are process-wide (shared by every session, like v1's),
-	// so the footer's timer is the only per-session thing to stop — and only its own.
+	// so only this session's own footer and pending block go — a long-lived host would keep
+	// them for every session it ever opened.
 	pi.on("session_shutdown", (_event, ctx) => {
 		const key = sessionKeyOf(ctx);
 		footers.get(key)?.stop();
 		footers.delete(key);
+		pending.delete(key);
 	});
 }
