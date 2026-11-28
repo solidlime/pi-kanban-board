@@ -90,3 +90,12 @@ test("#90 すべてのパラメータに description がある", () => {
 	assert.equal(blocks.length, 12, `パラメータが ${blocks.length} 個（切り出しが壊れている）`);
 	for (const { name, body } of blocks) assert.ok(body.includes("description:"), `${name} に description が無い`);
 });
+
+// #30: a leading "!3" in the text is v1 quick-add for ESTIMATE, but agents kept reading it as
+// priority. The field that carries priority is `priority`, so the text parameter has to say so.
+test("#30 add の quick-add は estimate であり priority ではないと説明に書いてある", () => {
+	const v2 = readFileSync(fileURLToPath(new URL("../extensions/kanban-v2.ts", import.meta.url)), "utf8");
+	const start = v2.indexOf("parameters: Type.Object({");
+	const block = v2.slice(start, v2.indexOf("async execute(", start));
+	assert.match(block, /!N — which is ESTIMATE, not priority/, "text パラメータが !N の罠を書いていない");
+});
