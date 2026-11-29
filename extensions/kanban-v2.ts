@@ -203,7 +203,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 					description: "Which board: project (default, this repo) or global (read-only aggregate).",
 				}),
 			),
-			text: Type.Optional(Type.String({ description: "Card text. Required by add; edit replaces it (empty is an error). Over 500 chars keeps everything: the head becomes the title and the whole text the body. On add, leading quick-add tokens are read: #slug (board), due:DATE, and !N — which is ESTIMATE, not priority (priority has its own field)." })),
+			text: Type.Optional(Type.String({ description: "Card text. Required by add; edit replaces it (empty is an error). Over 500 chars keeps everything: the head becomes the title and the whole text the body. On add, leading quick-add tokens are read: due:DATE and !N — which is ESTIMATE, not priority (priority has its own field). The board comes from project (or the cwd), never from the text: a leading #token is body text, so a title starting with an issue number (#158 ...) keeps it." })),
 			id: Type.Optional(Type.Number({ description: "Card id inside the selected board (ids are per board — see list). Not a deliverable id: the deliverable tool has its own space." })),
 			col: Type.Optional(
 				Type.Union([Type.Literal("todo"), Type.Literal("doing"), Type.Literal("done")], {

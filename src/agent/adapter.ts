@@ -518,19 +518,17 @@ export async function executeKanban(args: KanbanArgs, env: Env): Promise<Result>
     case "add": {
       const text = (args.text ?? "").trim();
       if (text === "") return fail(scope, "add requires a non-empty text");
-      // v1 quick-add: `#proj` `!N` `due:DATE` in front of the title name the card's fields.
-      const qa = parseQuickAdd(text);
+      // The board comes from `project` (or the cwd), never from the text: a card body often
+      // starts with an issue number (`#158 の修正…`), and v1's retarget-then-create put that card
+      // on a phantom board named 158. `!N` and `due:` still parse — neither can start a sentence.
+      const qa = parseQuickAdd(text, { project: false });
       if (!qa.ok) return fail(scope, qa.error);
-      const target = qa.value.project ?? projectId;
-      if (target !== projectId && !getProjectBySlug(db, target)) {
-        createProject(db, { slug: target, name: target }, actor);
-      }
-      const column = args.col === undefined ? firstTodoColumn(db, target) : resolveColumn(db, target, args.col);
+      const column = args.col === undefined ? firstTodoColumn(db, projectId) : resolveColumn(db, projectId, args.col);
       const { title, body } = titleAndBody(qa.value.title);
       const own = resolveSession(args.session, env);
       if (!own.ok) return fail(scope, own.text);
       const card = createCard(db, {
-        projectId: target,
+        projectId,
         columnId: column.id,
         title,
         body,
@@ -542,7 +540,7 @@ export async function executeKanban(args: KanbanArgs, env: Env): Promise<Result>
         estimate: qa.value.estimate,
         due: qa.value.due ?? dueOf(args.nextFireAt) ?? null,
       }, actor);
-      return { ok: true, text: `added #${card.id} to ${column.id} (project ${target})`, details: details(listCards(db, target), target) };
+      return { ok: true, text: `added #${card.id} to ${column.id} (project ${projectId})`, details: details(listCards(db, projectId), projectId) };
     }
     case "move": {
       const id = requireId(scope, args, "move");

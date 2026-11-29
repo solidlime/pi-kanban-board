@@ -324,7 +324,8 @@ async function postCard(ctx: Ctx): Promise<void> {
   const body = await readJson(ctx);
   rejectReadOnly(body, CARD_READ_ONLY_FIELDS);
   // v1 quick-add: leading `#proj` `!N` `due:DATE` tokens name the card's fields, the rest is
-  // the title. The same parser runs on the /kanban command path (src/core/quickadd.ts).
+  // the title. The agent path reuses this parser with { project: false }, so a leading
+  // `#token` is title text there (src/core/quickadd.ts).
   const qa = typeof body.title === "string" ? parseQuickAdd(body.title) : null;
   if (qa !== null && !qa.ok) throw new HttpError(400, "BAD_REQUEST", qa.error);
   const quick = qa !== null && qa.ok ? qa.value : null;

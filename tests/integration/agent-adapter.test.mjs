@@ -53,20 +53,27 @@ test("slug: a directory name normalizes, an empty one falls back", () => {
   assert.equal(A.projectSlugOf(cwd), "demo-repo");
 });
 
-test("kanban add: #slug retargets the board and seeds nextId from it", async () => {
-  const add = await A.executeKanban({ action: "add", text: "#side !3 due:2026-03-04 横断" }, env);
+test("kanban add: a leading #token is body text, never a board (#158 trap)", async () => {
+  // A body that starts with an issue number was read as v1's #slug and put the card on a
+  // phantom board named 158 (its card id 1). The board comes from project / the cwd instead,
+  // so the token stays in the title. project: "trap" keeps the cwd board's ids for the next test.
+  const first = "#158 の修正で頭を食わない";
+  const add = await A.executeKanban({ action: "add", project: "trap", text: first }, env);
   assert.equal(add.ok, true, add.text);
-  assert.match(add.text, /project side/);
-  const card = add.details.cards.find((c) => c.title === "横断");
-  assert.equal(card.projectId, "side");
-  assert.equal(card.estimate, 3);
-  assert.equal(card.due, "2026-03-04");
-  assert.equal(add.details.nextId, 2); // the target board's next id, not the caller's
-  // A second add that names an existing board does not create it twice.
-  assert.equal((await A.executeKanban({ action: "add", text: "#side 二枚目" }, env)).ok, true);
-  const listed = await A.executeKanban({ action: "list", project: "side" }, env);
-  assert.match(listed.text, /#2 二枚目/);
-  assert.equal((await A.executeKanban({ action: "add", text: "#Bad_Slug x" }, env)).ok, false);});
+  const card = add.details.cards.find((c) => c.title === first);
+  assert.ok(card, add.text);
+  assert.equal(card.projectId, "trap");
+  // !N and due: cannot start a sentence, so they still parse; the token run ends at #.
+  const second = await A.executeKanban({ action: "add", project: "trap", text: "!3 due:2026-03-04 #158 二枚目" }, env);
+  assert.equal(second.ok, true, second.text);
+  const c2 = second.details.cards.find((c) => c.title === "#158 二枚目");
+  assert.ok(c2, second.text);
+  assert.equal(c2.estimate, 3);
+  assert.equal(c2.due, "2026-03-04");
+  assert.equal(c2.projectId, "trap");
+  const global = await A.executeKanban({ action: "list", scope: "global" }, env);
+  assert.doesNotMatch(global.text, /^158:/m, "phantom board 158 was created");
+});
 
 test("kanban: a first write creates the board, add -> list -> move -> edit", async () => {
   const add = await A.executeKanban({ action: "add", text: "first card" }, env);

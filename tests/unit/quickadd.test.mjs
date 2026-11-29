@@ -65,6 +65,21 @@ test("newlines are spaces, not a second card", () => {
   assert.equal(ok(parseQuickAdd("2行目\n3行目")).title, "2行目 3行目");
 });
 
+test("project: false keeps a leading #token in the title", () => {
+  // A card body often starts with an issue number: the caller already named the board, so the
+  // token is text. !N / due: before it still parse, because neither starts a sentence.
+  assert.deepEqual(ok(parseQuickAdd("#158 の修正", { project: false })), {
+    title: "#158 の修正", project: null, estimate: null, due: null,
+  });
+  assert.deepEqual(ok(parseQuickAdd("!2 due:2026-03-04 #158 修正", { project: false })), {
+    title: "#158 修正", project: null, estimate: 2, due: "2026-03-04",
+  });
+  // An invalid slug shape is text too, not a 400: the agent path never reads it as a board.
+  assert.equal(ok(parseQuickAdd("#MyProj x", { project: false })).title, "#MyProj x");
+  // The default is unchanged: a caller that names no board still retargets.
+  assert.equal(ok(parseQuickAdd("#pi-kanban 板")).project, "pi-kanban");
+});
+
 test("#slug is a real slug: v1 kept the case, v2 rejects it", () => {
   // Both callers share this validation, so the message is the same on HTTP and on /kanban.
   assert.equal(parseQuickAdd("#MyProj x").ok, false);

@@ -22,12 +22,21 @@ export interface QuickAdd {
 
 export type QuickAddResult = { ok: true; value: QuickAdd } | { ok: false; error: string };
 
+export interface QuickAddOptions {
+  /**
+   * false: a leading `#token` is title text, not a board. The caller already knows the board,
+   * and a card body often starts with an issue number (`#158 の修正…`) — reading that as a
+   * board put the card on a phantom board named 158.
+   */
+  project?: boolean;
+}
+
 /**
  * v1 made one card per line and dropped lines starting with `//`; a single-card input has no
  * lines to drop, so `//` stays part of the title. Returns an error rather than throwing, so
  * both the HTTP and the command path can surface the same message.
  */
-export function parseQuickAdd(text: string): QuickAddResult {
+export function parseQuickAdd(text: string, opts: QuickAddOptions = {}): QuickAddResult {
   if (Buffer.byteLength(text, "utf8") > QUICKADD_MAX_BYTES) {
     return { ok: false, error: `text must be at most ${QUICKADD_MAX_BYTES / 1024}KB` };
   }
@@ -40,6 +49,8 @@ export function parseQuickAdd(text: string): QuickAddResult {
     const w = words[i];
     if (!TOKEN_RE.test(w)) break;
     if (w.startsWith("#")) {
+      // The token run ends here: what follows is the title, `#158` and all.
+      if (opts.project === false) break;
       // The first project wins; a later `#x` is consumed and ignored, as in v1.
       if (project === null) {
         // Validated here, not by each caller: a bad slug must fail the same way on HTTP and
