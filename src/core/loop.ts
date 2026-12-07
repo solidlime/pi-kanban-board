@@ -44,11 +44,14 @@ export interface TickResult {
   reason: "halted" | null;
 }
 
-/** A TODO-column card with no open blocker (manual `blockedReason` does not count: it is a note). */
+/** A TODO-column card with no open blocker and no manual `blockedReason` — a manual block is a
+ *  hold on purpose, a different reason from a dependency. Every other consumer (routes, graph,
+ *  notify, adapter badge) already treats `blockedReason` as blocked. */
 function readyCards(input: TickInput): Card[] {
   const todoCols = new Set(input.columns.filter(c => c.kind === "todo").map(c => c.id));
   const isDone = closedLookup(input.cards);
   return sortCards(input.cards.filter(c => todoCols.has(c.columnId)
+    && !c.blockedReason
     && openBlockersOf(input.deps, c.id, isDone).length === 0));
 }
 

@@ -94,3 +94,21 @@ test("tickLoop: an empty tick spends the budget, like every other heartbeat", ()
   assert.equal(spent.state.status, "halted");
   assert.match(String(spent.state.haltReason), /maxLoops/);
 });
+
+test("tickLoop: a held TODO (blockedReason) is not picked, and the next free TODO is", () => {
+  // driver.ts tells the agent to write blockedReason and put the card back in TODO on abandon.
+  // If the loop picked it anyway the hold would be meaningless (and WIP=1 would starve the board).
+  const input = boardWith([
+    { title: "held", blockedReason: "材料待ち" },
+    { title: "free" },
+  ]);
+  const result = tickLoop(running(), input);
+  assert.equal(result.nextCardId, 2, "#2 is the only ready TODO");
+  assert.equal(result.state.status, "running");
+
+  // Only a held TODO left -> nothing is ready, and the loop keeps running like an empty board.
+  const allHeld = boardWith([{ title: "held", blockedReason: "材料待ち" }]);
+  const nothing = tickLoop(running(), allHeld);
+  assert.equal(nothing.nextCardId, null);
+  assert.equal(nothing.state.status, "running");
+});
