@@ -97,6 +97,9 @@ html[data-density=compact] .thumbs {
 [hidden] {
   display: none !important;
 }
+#app {
+  padding-bottom: var(--band-h,0px);
+}
 body {
   margin: 0;
   font:
@@ -108,10 +111,10 @@ body {
 }
 .top {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
   flex-wrap: wrap;
-  padding: 7px 14px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--line);
   position: sticky;
   top: 0;
@@ -122,14 +125,35 @@ body {
 .tools {
   flex: 1 0 100%;
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
   flex-wrap: wrap;
-  padding: 8px 0 2px;
-  border-top: 1px solid var(--hr);
+  padding: 7px 0 0;
+  border-top: 1px solid var(--line);
+}
+.tools .sep {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  margin: 0 3px;
+  align-self: center;
 }
 .tools .status {
   margin-left: auto;
+}
+.tools .newproj input {
+  width: 132px;
+  font-size: 12px;
+}
+.tools .stale-set {
+  font-size: 12px;
+}
+.top .grow {
+  flex: 1 1 40px;
+}
+.top .search {
+  flex: 1 1 260px;
+  min-width: 180px;
 }
 .brand {
   font-weight: 700;
@@ -218,7 +242,7 @@ button:disabled {
 .toast {
   position: fixed;
   left: 16px;
-  bottom: 16px;
+  bottom: calc(var(--band-h,0px) + 16px);
   z-index: 5;
   max-width: min(560px, 80vw);
   padding: 10px 14px;
@@ -256,10 +280,10 @@ button:disabled {
   grid-auto-flow: column;
   grid-auto-columns: minmax(260px, 1fr);
   gap: var(--gap);
-  padding: 16px;
+  padding: 12px 16px;
   align-items: start;
   overflow-x: auto;
-  min-height: calc(100vh - var(--top-h,45px) - 62px);
+  height: calc(100vh - var(--top-h,45px) - 62px - var(--band-h,0px));
 }
 .col {
   background: var(--card);
@@ -267,7 +291,7 @@ button:disabled {
   border-radius: 10px;
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - var(--top-h,45px) - 84px);
+  max-height: calc(100vh - var(--top-h,45px) - 84px - var(--band-h,0px));
   min-height: 140px;
 }
 .col-h {
@@ -346,7 +370,7 @@ body.mq-on {
 .selbar {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(var(--band-h,0px) + 16px);
   z-index: 4;
   display: flex;
   flex-wrap: wrap;
@@ -672,21 +696,81 @@ a.chip:hover {
 .fr-h .grow {
   flex: 1;
 }
-.panels {
+.band {
   position: fixed;
-  top: var(--top-h,45px);
+  left: 0;
   right: 0;
   bottom: 0;
-  z-index: 5;
+  z-index: 4;
   display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  max-height: 34vh;
+  box-shadow: 0 -8px 22px rgba(0, 0, 0, .18);
+}
+.band-h {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  pointer-events: none;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--line);
+  flex: 0 0 auto;
+  min-height: 42px;
+}
+.band-h h2 {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+.band-h .grow {
+  flex: 1;
+}
+.band-h .p-add {
+  margin: 0;
+  display: flex;
+  gap: 6px;
+}
+.band-h .p-add input {
+  width: 170px;
+  font-size: 12px;
+}
+.band .panel-body {
+  padding: 10px 14px 14px;
+  overflow-y: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.band .p-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
+  gap: 8px;
+}
+.band .p-row {
+  background: var(--card-2);
+  padding: 8px 9px;
+}
+.band .p-title {
+  font-size: 12.5px;
+}
+.band .p-sub {
+  margin-top: 3px;
+}
+.band .p-row img {
+  max-height: 64px;
+  width: 100%;
+  object-fit: cover;
+  border-radius: 4px;
+  margin-top: 6px;
 }
 .panel {
   position: fixed;
   top: var(--top-h,45px);
   right: 0;
-  bottom: 0;
+  bottom: var(--band-h,0px);
   width: min(420px, 92vw);
   z-index: 5;
   background: var(--panel);
@@ -694,15 +778,6 @@ a.chip:hover {
   display: flex;
   flex-direction: column;
   box-shadow: -8px 0 22px rgba(0, 0, 0, .26);
-}
-.panels > .panel {
-  position: static;
-  width: min(420px, 92vw);
-  min-width: 0;
-  pointer-events: auto;
-}
-.panels.both > .panel {
-  width: min(320px, 45vw);
 }
 .panel-h {
   display: flex;
@@ -1635,12 +1710,32 @@ button.chip {
     grid-auto-columns: auto;
     grid-template-columns: minmax(0, 1fr);
     overflow-x: visible;
+    height: auto;
     min-height: 0;
     padding: 12px;
     gap: 10px;
   }
   .col {
     max-height: none;
+  }
+  #app {
+    padding-bottom: 0;
+  }
+  .band {
+    position: static;
+    max-height: none;
+    box-shadow: none;
+  }
+  .band .panel-body {
+    overflow-y: visible;
+    overscroll-behavior: auto;
+  }
+  .panel {
+    bottom: 0;
+  }
+  .selbar,
+  .toast {
+    bottom: 16px;
   }
   .cards {
     overflow-y: visible;
@@ -1691,8 +1786,7 @@ button.chip {
   .detail {
     width: 96vw;
   }
-  .panel,
-  .panels > .panel {
+  .panel {
     width: min(420px, 100vw);
   }
 }

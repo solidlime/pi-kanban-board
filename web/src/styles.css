@@ -23,15 +23,21 @@ html[data-density="compact"] .deps,
 html[data-density="compact"] .thumbs{display:none}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+#app{padding-bottom:var(--band-h,0px)}
 body{margin:0;font:14px/1.45 system-ui,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg)}
 
 /* top bar */
-.top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:7px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:6;background:var(--top);backdrop-filter:blur(6px)}
-/* Header hierarchy: the row on screen holds only what a working session touches (project ·
-   search · 通知). Everything else is one disclosure away in .tools — an always-present second
-   row costs ~40px of board on every render. */
-.tools{flex:1 0 100%;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0 2px;border-top:1px solid var(--hr)}
+.top{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:6;background:var(--top);backdrop-filter:blur(6px)}
+/* Header hierarchy: row one is what a working session touches (project · search · 通知), row two
+   is every control, always. The second row is a fixed cost, so it is kept thin and the board
+   measures around it (--top-h) instead of guessing. */
+.tools{flex:1 0 100%;display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px 0 0;border-top:1px solid var(--line)}
+.tools .sep{width:1px;height:18px;background:var(--line);margin:0 3px;align-self:center}
 .tools .status{margin-left:auto}
+.tools .newproj input{width:132px;font-size:12px}
+.tools .stale-set{font-size:12px}
+.top .grow{flex:1 1 40px}
+.top .search{flex:1 1 260px;min-width:180px}
 .brand{font-weight:700;letter-spacing:.02em}
 .grow{flex:1}
 .status{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
@@ -49,16 +55,16 @@ button:disabled{opacity:.5;cursor:default}
 /* error / empty / toast */
 .err{margin:12px 16px 0;padding:8px 12px;border:1px solid var(--danger-line);background:var(--danger-bg);color:var(--danger-fg);border-radius:8px;font-size:13px;white-space:pre-wrap}
 .empty{margin:16px;padding:18px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);text-align:center}
-.toast{position:fixed;left:16px;bottom:16px;z-index:5;max-width:min(560px,80vw);padding:10px 14px;border-radius:8px;border:1px solid var(--danger-line);background:var(--danger-bg);color:var(--danger-fg);font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.4);display:flex;gap:10px;align-items:center}
+.toast{position:fixed;left:16px;bottom:calc(var(--band-h,0px) + 16px);z-index:5;max-width:min(560px,80vw);padding:10px 14px;border-radius:8px;border:1px solid var(--danger-line);background:var(--danger-bg);color:var(--danger-fg);font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.4);display:flex;gap:10px;align-items:center}
 .toast-msg{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
 .toast-undo{flex:0 0 auto;padding:3px 10px;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}
 .toast-undo:hover{background:var(--danger-line)}
 
 /* board */
 /* Board heights read the measured header height, so a wrapped header no longer pushes the page
-   into a scrollbar it does not need. */
-.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(260px,1fr);gap:var(--gap);padding:16px;align-items:start;overflow-x:auto;min-height:calc(100vh - var(--top-h,45px) - 62px)}
-.col{background:var(--card);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;max-height:calc(100vh - var(--top-h,45px) - 84px);min-height:140px}
+   into a scrollbar it does not need; --band-h does the same for the 成果物 belt at the bottom. */
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(260px,1fr);gap:var(--gap);padding:12px 16px;align-items:start;overflow-x:auto;height:calc(100vh - var(--top-h,45px) - 62px - var(--band-h,0px))}
+.col{background:var(--card);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;max-height:calc(100vh - var(--top-h,45px) - 84px - var(--band-h,0px));min-height:140px}
 .col-h{display:flex;align-items:baseline;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
 .col-name{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .col-count{margin-left:auto;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -76,7 +82,7 @@ button:disabled{opacity:.5;cursor:default}
 .card.mq-on{border-color:var(--accent)}
 body.mq-on{user-select:none;cursor:crosshair}
 .mq{position:fixed;z-index:7;pointer-events:none;border:1px solid var(--accent);background:var(--accent-line);opacity:.45}
-.selbar{position:fixed;right:16px;bottom:16px;z-index:4;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:min(560px,92vw);margin:0;padding:6px 10px;border:1px solid var(--accent-line);border-radius:8px;background:var(--panel);box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.selbar{position:fixed;right:16px;bottom:calc(var(--band-h,0px) + 16px);z-index:4;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:min(560px,92vw);margin:0;padding:6px 10px;border:1px solid var(--accent-line);border-radius:8px;background:var(--panel);box-shadow:0 6px 20px rgba(0,0,0,.4)}
 .selbar .n{font-weight:600;margin-right:4px}
 .selbar button{padding:3px 10px;border-radius:6px;border:1px solid var(--line);background:var(--btn);color:var(--fg);font:inherit;cursor:pointer}
 .selbar button:hover:not(:disabled){background:var(--btn-hover)}
@@ -147,14 +153,26 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .fr-h{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
 .fr-h .grow{flex:1}
 
-/* side panels: one <aside> per surface, side by side when both are open */
-/* .panels and .panel both start below the sticky header. --top-h is the measured header height
-   (a ResizeObserver in render.ts keeps it current), so the panel title and its × are never
-   parked under it. Raising z-index instead would hide the header's own row behind the drawer. */
-.panels{position:fixed;top:var(--top-h,45px);right:0;bottom:0;z-index:5;display:flex;gap:8px;pointer-events:none}
-.panel{position:fixed;top:var(--top-h,45px);right:0;bottom:0;width:min(420px,92vw);z-index:5;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;box-shadow:-8px 0 22px rgba(0,0,0,.26)}
-.panels>.panel{position:static;width:min(420px,92vw);min-width:0;pointer-events:auto}
-.panels.both>.panel{width:min(320px,45vw)}
+/* 成果物 belt: pinned to the bottom edge, always on screen, its own height measured into
+   --band-h so no surface has to guess how much room is left. */
+.band{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;flex-direction:column;background:var(--panel);border-top:1px solid var(--line);max-height:34vh;box-shadow:0 -8px 22px rgba(0,0,0,.18)}
+.band-h{display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid var(--line);flex:0 0 auto;min-height:42px}
+.band-h h2{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.band-h .grow{flex:1}
+.band-h .p-add{margin:0;display:flex;gap:6px}
+.band-h .p-add input{width:170px;font-size:12px}
+.band .panel-body{padding:10px 14px 14px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
+.band .p-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(224px,1fr));gap:8px}
+.band .p-row{background:var(--card-2);padding:8px 9px}
+.band .p-title{font-size:12.5px}
+.band .p-sub{margin-top:3px}
+.band .p-row img{max-height:64px;width:100%;object-fit:cover;border-radius:4px;margin-top:6px}
+
+/* side panes: one <aside> per overlay surface */
+/* .panel starts below the sticky header and stops at the band. --top-h and --band-h are measured
+   by ResizeObservers in render.ts, so the pane title and its × are never parked under the header.
+   Raising z-index instead would hide the header's own row behind the drawer. */
+.panel{position:fixed;top:var(--top-h,45px);right:0;bottom:var(--band-h,0px);width:min(420px,92vw);z-index:5;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;box-shadow:-8px 0 22px rgba(0,0,0,.26)}
 .panel-h{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
 .panel-h h2{margin:0;font-size:13px;letter-spacing:.04em;color:var(--muted)}
 .panel-h .ic{margin-left:auto}
@@ -356,8 +374,14 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 @media (max-width:900px){
   body{font-size:16px}
   .top{padding:8px 12px;gap:8px}
-  .board{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);overflow-x:visible;min-height:0;padding:12px;gap:10px}
+  .board{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);overflow-x:visible;height:auto;min-height:0;padding:12px;gap:10px}
   .col{max-height:none}
+  /* 縦積みでは帯を固定しない: 板の後ろに流し、--band-h を見る計算をすべて素の値に戻す。 */
+  #app{padding-bottom:0}
+  .band{position:static;max-height:none;box-shadow:none}
+  .band .panel-body{overflow-y:visible;overscroll-behavior:auto}
+  .panel{bottom:0}
+  .selbar,.toast{bottom:16px}
   .cards{overflow-y:visible}
   input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px;min-height:44px}
   .d-file{font-size:16px}
@@ -370,7 +394,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .gantt-row{grid-template-columns:minmax(90px,1fr) minmax(0,2fr)}
   .g-tick{font-size:10px}
   .detail{width:96vw}
-  .panel,.panels>.panel{width:min(420px,100vw)}
+  .panel{width:min(420px,100vw)}
 }
 
 @media (max-width:600px){

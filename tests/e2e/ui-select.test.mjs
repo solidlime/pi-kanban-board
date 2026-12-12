@@ -64,8 +64,11 @@ test("the selection bar moves through onMove and deletes through onDeleteMany", 
   assert.match(app, /onDeleteMany: keys => \{ void doDeleteMany\(keys\); \}/);
   // The bar counts only cards still on the board, but never prunes the Set while rendering.
   assert.match(render, /const keys = \[\.\.\.s\.selection\]\.filter\(k => s\.cards\[k\]\);/);
-  // The fixed side panels paint over the bar's corner; a visible-but-unpressable bar is worse.
-  assert.match(render, /\|\| !view\.panelDeliv\.hidden \|\| !view\.panelHist\.hidden \|\| s\.pane !== 'none';/);
+  // Nothing on the right edge covers the bar any more: その他 is gone and 成果物 moved to the
+  // bottom band, so only an open pane still takes its place. The band is never a condition here —
+  // a bar hidden under a permanently visible band would never come back.
+  assert.match(render, /\|\| s\.pane !== 'none';/);
+  assert.doesNotMatch(render, /view\.panelDeliv|panelHist/, "the deleted panels must not return to the condition");
 });
 
 test("one confirmation deletes the lot, and both paths go through one scheduler", () => {

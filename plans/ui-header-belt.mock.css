@@ -1,0 +1,33 @@
+/* ==== モック: ヘッダーに全ボタン (その他廃止 / 履歴・雛形・ビューは外す) + 3列の下に成果物ベルト常設 ==== */
+:root{--band-h:0px}
+
+/* --- header: 常時 2 行目に全ボタン --- */
+.top{gap:6px;padding:6px 12px}
+.tools{flex:1 0 100%;padding:7px 0 0;border-top:1px solid var(--line);gap:6px;flex-wrap:wrap}
+.tools .status{display:none}
+.tools .newproj input{width:132px;font-size:12px}
+.tools .stale-set{font-size:12px}
+.tools .sep{width:1px;height:18px;background:var(--line);margin:0 3px;align-self:center}
+.top .grow{flex:1 1 40px}
+.top .search{flex:1 1 260px;min-width:180px}
+
+/* --- board: ベルトの分だけ高さを詰める --- */
+.board{min-height:0;height:calc(100vh - var(--top-h,45px) - 62px - var(--band-h,0px));padding:12px 16px;box-sizing:border-box}
+.col{max-height:calc(100vh - var(--top-h,45px) - 84px - var(--band-h,0px))}
+
+/* --- 成果物ベルト: 画面下に固定、常に見える --- */
+.band{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;flex-direction:column;
+  background:var(--panel);border-top:1px solid var(--line);max-height:34vh;box-shadow:0 -8px 22px rgba(0,0,0,.18)}
+.band-h{display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid var(--line);flex:0 0 auto;min-height:42px}
+.band-h h2{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.band-h .grow{flex:1}
+.band-h .p-add{margin:0;display:flex;gap:6px}
+.band-h .p-add input{width:170px;font-size:12px}
+.band .panel-body{padding:10px 14px 14px;overflow-y:auto;min-height:0}
+.band .p-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(224px,1fr));gap:8px}
+.band .p-row{background:var(--card-2);padding:8px 9px}
+.band .p-title{font-size:12.5px}
+.band .p-sub{margin-top:3px}
+.band .p-row img{max-height:64px;width:100%;object-fit:cover;border-radius:4px;margin-top:6px}
+/* 右パネルはベルトの上まで */
+.panel,.panels{bottom:var(--band-h,0px)}

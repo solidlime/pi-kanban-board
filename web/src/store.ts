@@ -41,8 +41,6 @@ export interface Store {
   timeline: TimelineEvent[];
   /** Focus mode: only "ready now" cards are shown. */
   focus: boolean;
-  /** Side panel surfaces; either may be open on its own. */
-  panels: { deliverables: boolean; timeline: boolean };
   /** Right-hand overlay pane; never two at once (opening one closes `panel`). */
   pane: Pane;
   /** Done column expanded past its newest few cards. Persisted: a long done list is the reason. */
@@ -99,7 +97,7 @@ export function createStore(): Store {
   return {
     projectId: null, projectName: null, projects: [],
     columns: {}, columnOrder: [], cards: {},
-    dependencies: [], deliverables: [], timeline: [], focus: false, panels: { deliverables: false, timeline: false },
+    dependencies: [], deliverables: [], timeline: [], focus: false,
     pane: 'none', overview: false, overviewRows: [], graph: false, graphLayout: null,
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,

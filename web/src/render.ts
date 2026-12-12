@@ -29,7 +29,6 @@ export interface Handlers {
   /** Open the full detail dialog (fields, dependencies, deliverables, history). */
   onOpen(key: CardKey): void;
   onToggleFocus(): void;
-  onTogglePanel(which?: PanelKey): void;
   /** Fold/unfold the done column (its newest DONE_PREVIEW stay visible). */
   onToggleDone(): void;
   /** How many days in DOING count as stalled; 0 turns the flag off. */
@@ -77,18 +76,15 @@ interface ColView {
   editNote: HTMLElement;
 }
 
-/** The two independent right-panel surfaces. */
-export type PanelKey = 'deliverables' | 'timeline';
-
 export interface View {
   root: HTMLElement;
-  /** The sticky header; its height offsets the fixed side panels. */
+  /** The sticky header; its height offsets the fixed panes. */
   top: HTMLElement;
   h: Handlers;
   select: HTMLSelectElement;
   newName: HTMLInputElement;
   status: HTMLElement;
-  /** "fetch in flight" tell in the header; the status line itself lives in the tools drawer. */
+  /** "fetch in flight" tell in the header; the status line itself lives in the tools row. */
   spin: HTMLElement;
   errBar: HTMLElement;
   empty: HTMLElement;
@@ -99,20 +95,15 @@ export interface View {
   focusCount: HTMLElement;
   focusList: HTMLElement;
   focusEmpty: HTMLElement;
-  /** The two panel views are independent toggles, so both can be open at once. */
-  panelWrap: HTMLElement;
-  panelDeliv: HTMLElement;
-  panelDelivHead: HTMLElement;
-  panelDelivBody: HTMLElement;
-  panelDelivSig: string;
-  panelHist: HTMLElement;
-  panelHistHead: HTMLElement;
-  panelHistBody: HTMLElement;
-  panelHistSig: string;
   focusBtn: HTMLButtonElement;
-  /** Days-in-DOING threshold for the 停滞 flag; persisted with the panel toggles. */
+  /** Days-in-DOING threshold for the 停滞 flag; persisted with the other UI prefs. */
   stale: HTMLInputElement;
-  panelBtns: Record<PanelKey, HTMLButtonElement>;
+  /** 成果物: a fixed strip at the bottom of the window, mounted once, drawn per project. */
+  band: HTMLElement;
+  bandCount: HTMLElement;
+  bandSort: HTMLButtonElement;
+  bandBody: HTMLElement;
+  bandSig: string;
   toast: HTMLElement;
   toastMsg: HTMLElement;
   toastUndo: HTMLButtonElement;
@@ -387,17 +378,6 @@ export function mount(root: HTMLElement, h: Handlers): View {
   stale.addEventListener('change', () => h.onStaleDays(stale.valueAsNumber));
   staleWrap.append(el('span', 'lbl', '停滞'), stale, el('span', 'unit', '日'));
 
-  // Two buttons, not one: either surface opens without the other.
-  const panelBtns: Record<PanelKey, HTMLButtonElement> = {
-    deliverables: el('button', 'toggle', '成果物'),
-    timeline: el('button', 'toggle', '履歴'),
-  };
-  for (const [id, btn] of Object.entries(panelBtns) as [PanelKey, HTMLButtonElement][]) {
-    btn.type = 'button';
-    btn.title = id === 'deliverables' ? '成果物を開く' : '最近の出来事を開く';
-    btn.addEventListener('click', () => h.onTogglePanel(id));
-  }
-
   // ---- search
   const searchWrap = el('div', 'search');
   const q = el('input', 'q');
@@ -482,30 +462,17 @@ export function mount(root: HTMLElement, h: Handlers): View {
     applyDensity(localStorage.getItem('kb-density') === 'compact');
   } catch { applyTheme(false); applyDensity(false); }
 
-  // Rarely-used controls live behind その他. The disclosure is a plain button rather than a menu:
-  // no focus trap, no outside-click wiring, and the header height stays measurable.
+  // Every control is on screen, in one second row. The old disclosure only added a click to the
+  // things a working session touches, and a hidden row still measured as header height.
+  const sep = (): HTMLElement => el('span', 'sep');
   const tools = el('div', 'tools');
-  tools.id = 'kb-tools';
-  tools.hidden = true;
-  tools.append(newForm, focusBtn, staleWrap, panelBtns.deliverables, panelBtns.timeline,
-    overviewBtn, graphBtn, ganttBtn, viewsBtn, templatesBtn, themeBtn, densityBtn, status);
-  const toolsBtn = el('button', 'toggle', 'その他 ▾');
-  toolsBtn.type = 'button';
-  toolsBtn.title = 'テンプレート・ビュー・表示設定を開く';
-  toolsBtn.setAttribute('aria-expanded', 'false');
-  toolsBtn.setAttribute('aria-controls', 'kb-tools');
-  toolsBtn.addEventListener('click', () => {
-    const open = tools.hidden;
-    tools.hidden = !open;
-    toolsBtn.textContent = open ? 'その他 ▴' : 'その他 ▾';
-    toolsBtn.classList.toggle('on', open);
-    toolsBtn.setAttribute('aria-expanded', String(open));
-  });
+  tools.append(newForm, focusBtn, staleWrap, sep(),
+    overviewBtn, graphBtn, ganttBtn, sep(), templatesBtn, viewsBtn, sep(), themeBtn, densityBtn, status);
 
-  top.append(brand, pick, searchWrap, el('div', 'grow'), spin, notifBtn, toolsBtn, tools);
+  top.append(brand, pick, searchWrap, el('div', 'grow'), spin, notifBtn, tools);
 
-  // The drawers are parked below the header by --top-h. The header wraps (and now grows when
-  // その他 opens), so its height is observed instead of measured once per render pass.
+  // The drawers are parked below the header by --top-h. The header wraps, so its height is
+  // observed instead of measured once per render pass.
   const parkPanels = (): void => { root.style.setProperty('--top-h', `${top.offsetHeight}px`); };
   parkPanels();
   new ResizeObserver(parkPanels).observe(top);
@@ -563,25 +530,38 @@ export function mount(root: HTMLElement, h: Handlers): View {
   focusEmpty.hidden = true;
   focus.append(focusHead, focusList, focusEmpty);
 
-  // One <aside> per surface: they sit side by side, each with its own close button.
-  const panelWrap = el('div', 'panels');
-  const mkSidePanel = (id: PanelKey, title: string) => {
-    const aside = el('aside', 'panel');
-    aside.hidden = true;
-    const head = el('div', 'panel-h');
-    const h2 = el('h2', undefined, title);
-    const close = el('button', 'ic', '×');
-    close.type = 'button';
-    close.title = '閉じる';
-    close.addEventListener('click', () => h.onTogglePanel(id));
-    head.append(h2, close);
-    const body = el('div', 'panel-body');
-    aside.append(head, body);
-    panelWrap.append(aside);
-    return { aside, head: h2, body };
-  };
-  const delivPanel = mkSidePanel('deliverables', '成果物');
-  const histPanel = mkSidePanel('timeline', '履歴');
+  // 成果物 lives in a strip pinned to the bottom edge: the one place always visible and never
+  // over a column. It is the last surface in root, so a static (mobile) band flows below every
+  // view instead of landing between two of them.
+  const band = el('section', 'band');
+  band.id = 'deliverables';
+  band.hidden = true;
+  const bandHead = el('div', 'band-h');
+  const bandBody = el('div', 'panel-body');
+  // Built once: the count and the sort label change on every poll, and rebuilding this row would
+  // wipe whatever is half-typed in the add box.
+  const bandCount = el('span');
+  const bandSort = el('button', 'ic del-sort');
+  bandSort.type = 'button';
+  bandSort.addEventListener('click', () => h.onToggleDelSort());
+  const bandForm = el('form', 'p-add');
+  const bandInput = el('input');
+  bandInput.placeholder = '成果物を追加';
+  bandInput.setAttribute('aria-label', 'add deliverable');
+  const bandAdd = el('button', undefined, '追加');
+  bandAdd.type = 'submit';
+  bandForm.append(bandInput, bandAdd);
+  bandForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const title = bandInput.value.trim();
+    if (!title) return;
+    void h.onAddDeliverable(title).then(ok => { if (ok) bandInput.value = ''; });
+  });
+  bandHead.append(bandCount, bandSort, el('div', 'grow'), bandForm);
+  band.append(bandHead, bandBody);
+  // Every surface that measures in vh subtracts this (styles.css reads --band-h). Measured, not
+  // assumed: the head row wraps. offsetHeight, not the content box: padding and border count too.
+  new ResizeObserver(() => { root.style.setProperty('--band-h', `${band.offsetHeight}px`); }).observe(band);
 
   // Outside click / Escape close the search overlay (the box keeps its text).
   document.addEventListener('pointerdown', (ev) => {
@@ -626,14 +606,12 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const viewPane = mkPane('ビュー', () => h.onTogglePane('views'));
   const notifPane = mkPane('通知', () => h.onTogglePane('notifications'));
 
-  root.append(top, errBar, loopBar, locksBar, empty, board, overview, graph, gantt, focus, panelWrap,
-    tplPane.aside, viewPane.aside, notifPane.aside, toast);
+  root.append(top, errBar, loopBar, locksBar, empty, board, overview, graph, gantt, focus,
+    tplPane.aside, viewPane.aside, notifPane.aside, band, toast);
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
-    focus, focusCount, focusList, focusEmpty, focusBtn, stale, panelBtns, toast, toastMsg, toastUndo,
-    panelWrap,
-    panelDeliv: delivPanel.aside, panelDelivHead: delivPanel.head, panelDelivBody: delivPanel.body, panelDelivSig: '',
-    panelHist: histPanel.aside, panelHistHead: histPanel.head, panelHistBody: histPanel.body, panelHistSig: '',
+    focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
+    band, bandCount, bandSort, bandBody, bandSig: '',
     q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn, viewsBtn, templatesBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
@@ -954,56 +932,19 @@ function delivPanelSig(s: Store): string {
   ].join('\u0001');
 }
 
-function histPanelSig(s: Store): string {
-  return [
-    s.projectId,
-    ...s.timeline.slice(-40).map(e => `${e.seq}:${e.kind}:${e.entityId}`),
-  ].join('\u0001');
-}
-
-function eventLabel(kind: string): string {
-  const map: Record<string, string> = {
-    'project.created': '作成', 'project.updated': '更新', 'project.deleted': '削除',
-    'card.created': 'カード追加', 'card.updated': 'カード更新',
-    'card.moved': '移動', 'card.deleted': '削除',
-    'dependency.added': '依存追加', 'dependency.removed': '依存解除',
-    'deliverable.created': '成果物追加', 'deliverable.updated': '成果物更新', 'deliverable.deleted': '成果物削除',
-  };
-  return map[kind] ?? kind;
-}
-
 function renderDelivPanel(view: View, s: Store): void {
   const sig = delivPanelSig(s);
-  if (view.panelDelivSig === sig) return;
-  view.panelDelivSig = sig;
-  view.panelDelivHead.textContent = '';
+  if (view.bandSig === sig) return;
+  view.bandSig = sig;
   const shown = panelDeliverables(s);
   const total = s.deliverables.length;
-  const sortBtn = el('button', 'ic del-sort', s.delSort === 'old' ? '旧→新' : '新→旧');
-  sortBtn.type = 'button';
-  sortBtn.title = s.delSort === 'old' ? '古い順（クリックで新しい順）' : '新しい順（クリックで古い順）';
-  sortBtn.setAttribute('aria-pressed', String(s.delSort === 'old'));
-  sortBtn.addEventListener('click', () => view.h.onToggleDelSort());
   const headText = shown.length === total ? `成果物 (${total})` : `絞込中 ${shown.length} / 全 ${total} 枚`;
-  view.panelDelivHead.append(el('span', undefined, headText), sortBtn);
-  view.panelDelivBody.textContent = '';
+  view.bandCount.textContent = headText;
+  view.bandSort.textContent = s.delSort === 'old' ? '旧→新' : '新→旧';
+  view.bandSort.title = s.delSort === 'old' ? '古い順（クリックで新しい順）' : '新しい順（クリックで古い順）';
+  view.bandSort.setAttribute('aria-pressed', String(s.delSort === 'old'));
 
-  const delSec = el('section', 'p-sec');
-  const addForm = el('form', 'p-add');
-  const addInput = el('input');
-  addInput.placeholder = '成果物を追加';
-  addInput.setAttribute('aria-label', 'add deliverable');
-  const addBtn = el('button', undefined, '追加');
-  addBtn.type = 'submit';
-  addForm.append(addInput, addBtn);
-  addForm.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const title = addInput.value.trim();
-    if (!title) return;
-    void view.h.onAddDeliverable(title).then(ok => { if (ok) addInput.value = ''; });
-  });
-  delSec.append(addForm);
-
+  view.bandBody.textContent = '';
   const list = el('div', 'p-list');
   if (!total) list.append(el('div', 'p-empty', '成果物はまだない'));
   // 絞込で0件なのと、そもそも0件なのは別のこと。同じ文言だと何をすればいいか分からない。
@@ -1039,40 +980,7 @@ function renderDelivPanel(view: View, s: Store): void {
     row.append(main, rm);
     list.append(row);
   }
-  delSec.append(list);
-  view.panelDelivBody.append(delSec);
-}
-
-function renderHistPanel(view: View, s: Store): void {
-  const sig = histPanelSig(s);
-  if (view.panelHistSig === sig) return;
-  view.panelHistSig = sig;
-  view.panelHistBody.textContent = '';
-
-  const tlSec = el('section', 'p-sec');
-  const tl = el('div', 'p-list tl');
-  if (!s.timeline.length) tl.append(el('div', 'p-empty', '出来事はまだない'));
-  for (const e of s.timeline.slice(-40).reverse()) {
-    const row = el('div', 'tl-row');
-    const at = el('span', 'tl-at', e.at.slice(5, 16).replace('T', ' '));
-    const what = el('span', 'tl-kind', eventLabel(e.kind));
-    row.append(at, what);
-    const target = e.entityType === 'card' || e.entityType === 'deliverable' ? e.entityId : '';
-    if (target) {
-      row.append(el('span', 'tl-id', target.slice(target.indexOf('#') + 1)));
-      // A card event opens the card it happened to (composite id: project#id).
-      if (e.entityType === 'card') {
-        const key = e.entityId as CardKey;
-        if (s.cards[key]) {
-          row.classList.add('clickable');
-          row.addEventListener('click', () => view.h.onOpen(key));
-        }
-      }
-    }
-    tl.append(row);
-  }
-  tlSec.append(tl);
-  view.panelHistBody.append(tlSec);
+  view.bandBody.append(list);
 }
 
 function renderFocus(view: View, s: Store): void {
@@ -1633,11 +1541,11 @@ function renderSelectionBar(view: View, s: Store): void {
   // One insert, ever: the bar belongs to the board's parent, right before the board.
   if (!bar.isConnected) view.board.parentNode?.insertBefore(bar, view.board);
   const keys = [...s.selection].filter(k => s.cards[k]);
-  // The fixed side panels share the bar's corner and paint over it (same z-index, later in the
-  // DOM). A bar under a panel cannot be pressed, so it steps aside; the selection survives.
+  // An open pane shares the bar's corner and paints over it (same z-index, later in the DOM). A
+  // bar under a pane cannot be pressed, so it steps aside; the selection survives. The 成果物 band
+  // is never a reason: it is always there, so a bar that stepped aside for it would never return.
   const off = keys.length === 0 || !s.projectId || view.board.hidden
-    || s.focus || s.overview || s.graph || s.gantt
-    || !view.panelDeliv.hidden || !view.panelHist.hidden || s.pane !== 'none';
+    || s.focus || s.overview || s.graph || s.gantt || s.pane !== 'none';
   bar.hidden = off;
   bar.textContent = '';
   if (off) return;
@@ -1688,17 +1596,10 @@ export function renderView(view: View, s: Store): void {
 
   view.focusBtn.classList.toggle('on', s.focus);
   view.focusBtn.setAttribute('aria-pressed', String(s.focus));
-  for (const [id, btn] of Object.entries(view.panelBtns) as [PanelKey, HTMLButtonElement][]) {
-    btn.classList.toggle('on', s.panels[id]);
-    btn.setAttribute('aria-pressed', String(s.panels[id]));
-  }
-  view.panelDeliv.hidden = !s.panels.deliverables || !s.projectId;
-  view.panelHist.hidden = !s.panels.timeline || !s.projectId;
-  view.panelWrap.classList.toggle('both', !view.panelDeliv.hidden && !view.panelHist.hidden);
-  if (view.panelDeliv.hidden) view.panelDelivSig = '';
+  // The band belongs to the project, not to a toggle: no board means nothing to list.
+  view.band.hidden = !s.projectId;
+  if (view.band.hidden) view.bandSig = '';
   else renderDelivPanel(view, s);
-  if (view.panelHist.hidden) view.panelHistSig = '';
-  else renderHistPanel(view, s);
 
   view.status.textContent = [
     `build ${s.buildHash ?? '–'}`,

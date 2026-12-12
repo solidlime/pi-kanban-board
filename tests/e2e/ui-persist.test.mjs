@@ -31,19 +31,26 @@ test("the fold is a button under the column, and it only toggles display", () =>
   assert.match(render, /const n = cardsInColumn\(s, id\)\.length;/);
 });
 
-test("all three toggles ride in one key and are restored before the first render", () => {
+test("done fold / stale days / 成果物 sort ride in one key, restored before the first render", () => {
   assert.match(app, /const UI_KEY = 'kb\.v2\.ui'/);
-  assert.match(app, /deliverables: s\.panels\.deliverables, timeline: s\.panels\.timeline, doneOpen: s\.doneOpen/);
+  assert.match(app, /doneOpen: s\.doneOpen, staleDays: s\.staleDays, delSort: s\.delSort,/, "saveUi writes all three");
   // Module scope, not mount(): mount() renders immediately, so a later restore loses the first paint.
   assert.match(app, /const savedUi = readSavedUi\(\);[\s\S]*store\.doneOpen = savedUi\.doneOpen;/);
-  assert.match(app, /store\.panels\.deliverables = savedUi\.deliverables;/);
+  assert.match(app, /store\.staleDays = savedUi\.staleDays;/);
+  assert.match(app, /store\.delSort = savedUi\.delSort;/);
 });
 
-test("every close path saves, not just the toggle buttons", () => {
-  // Opening a pane and saving a template both hide the panels; an unsaved hide comes back on reload.
-  assert.match(app, /function openPane[\s\S]*?saveUi\(store\);/, "openPane hides the panels");
-  assert.match(app, /store\.pane = 'templates';\s*saveUi\(store\);/, "doSaveTemplate hides them too");
+test("a stored panels key from the old UI is ignored, not restored", () => {
+  // The deliverables panel (now a fixed band) and the history panel (deleted) have no toggle
+  // any more. A key nobody reads must not make the whole restore throw either.
+  assert.doesNotMatch(app, /panels/, "app.ts still carries the deleted panel toggles");
+  assert.doesNotMatch(app, /deliverables: o\.deliverables/);
+  assert.match(app, /doneOpen: o\.doneOpen === true/, "the surviving keys still read the same object");
+});
+
+test("every write path saves, not just the toggle buttons", () => {
   assert.match(app, /onToggleDone: \(\) => \{[\s\S]*?saveUi\(store\);/, "onToggleDone saves the fold");
+  assert.match(app, /store\.delSort = store\.delSort === 'old' \? 'new' : 'old';\s*saveUi\(store\);/, "the sort saves before it draws");
 });
 
 test("a broken or denied store falls back to closed instead of throwing", () => {
@@ -55,7 +62,34 @@ test("a broken or denied store falls back to closed instead of throwing", () => 
 test("成果物の並びも同じキーに乗り、壊れた値は既定に戻る", () => {
   assert.match(store, /delSort: 'new' \| 'old';/);
   assert.match(store, /delSort: 'new',/, "既定は新→旧");
-  assert.match(app, /staleDays: s\.staleDays, delSort: s\.delSort,/, "saveUi writes it");
   assert.match(app, /delSort: o\.delSort === 'old' \? 'old' : 'new'/, "an unknown value is the default, not the last one");
   assert.match(app, /store\.delSort = savedUi\.delSort;/, "restored at module scope, before the first render");
+});
+
+test("ヘッダーの その他 は無い: 全ボタンが常時 2 行目に並ぶ", () => {
+  assert.doesNotMatch(render, /その他/, "the disclosure button is gone");
+  assert.doesNotMatch(render, /tools\.hidden/, ".tools is a row, not a drawer");
+  assert.doesNotMatch(render, /panelBtns|onTogglePanel/, "no panel toggles remain in the header");
+  // Only 履歴 and 成果物 lost their buttons; the two pane entries still have nowhere else to go.
+  assert.match(render, /const templatesBtn = el\('button', 'toggle', 'テンプレート'\);/);
+  assert.match(render, /const viewsBtn = el\('button', 'toggle', 'ビュー'\);/);
+});
+
+test("成果物の帯は全表示面の後ろに置かれ、project 未選択のときだけ隠れる", () => {
+  assert.match(render, /band\.id = 'deliverables';/);
+  assert.match(render, /root\.append\([\s\S]*?notifPane\.aside, band, toast\);/,
+    "the band is the last surface in root, so a static (mobile) band flows below every view");
+  assert.match(render, /view\.band\.hidden = !s\.projectId;/);
+  // contentRect drops padding and border, so the measured height would be short.
+  assert.match(render, /new ResizeObserver\([\s\S]{0,400}--band-h/);
+  assert.doesNotMatch(render, /contentRect/);
+  assert.match(render, /const shown = panelDeliverables\(s\);/, "the band keeps the old row generator");
+});
+
+test("帯の入力欄は描き直しで消えない", () => {
+  // The band redraws on every poll, so rebuilding its head row would throw away a half-typed title.
+  assert.match(render, /bandHead\.append\(bandCount, bandSort, el\('div', 'grow'\), bandForm\);/,
+    "the head row is built once, in mount()");
+  assert.doesNotMatch(render, /bandHead\.textContent = ''/, "a render must never clear the head");
+  assert.match(render, /view\.bandCount\.textContent = headText;/, "only the count and the sort label change");
 });

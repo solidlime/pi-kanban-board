@@ -24,8 +24,6 @@ const POLL_MS = 5000;
 
 const store: Store = createStore();
 const savedUi = readSavedUi();
-store.panels.deliverables = savedUi.deliverables;
-store.panels.timeline = savedUi.timeline;
 store.doneOpen = savedUi.doneOpen;
 store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
@@ -51,15 +49,19 @@ function saveProject(slug: string | null): void {
   } catch { /* private mode: selection just won't persist */ }
 }
 
-/** Panel toggles and the done fold survive a reload; a missing or broken value means the default (closed). */
-function readSavedUi(): { deliverables: boolean; timeline: boolean; doneOpen: boolean; staleDays: number; delSort: 'new' | 'old' } {
-  const none = { deliverables: false, timeline: false, doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const };
+/**
+ * The done fold, the stale threshold and the 成果物 sort survive a reload; a missing or broken
+ * value means the default. A key the UI no longer has (the old side-panel toggles) is ignored
+ * rather than migrated: nothing reads it, so it costs one stale field in storage and no code.
+ */
+function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old' } {
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const };
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
     if (!raw || typeof raw !== 'object') return none;
     const o = raw as Record<string, unknown>;
     return {
-      deliverables: o.deliverables === true, timeline: o.timeline === true, doneOpen: o.doneOpen === true,
+      doneOpen: o.doneOpen === true,
       staleDays: typeof o.staleDays === 'number' ? clampStale(o.staleDays) : STALE_DAYS_DEFAULT,
       // An unknown or missing value means the default, not the last of whatever was written.
       delSort: o.delSort === 'old' ? 'old' : 'new',
@@ -69,8 +71,7 @@ function readSavedUi(): { deliverables: boolean; timeline: boolean; doneOpen: bo
 function saveUi(s: Store): void {
   try {
     localStorage.setItem(UI_KEY, JSON.stringify({
-      deliverables: s.panels.deliverables, timeline: s.panels.timeline, doneOpen: s.doneOpen,
-      staleDays: s.staleDays, delSort: s.delSort,
+      doneOpen: s.doneOpen, staleDays: s.staleDays, delSort: s.delSort,
     }));
   } catch { /* private mode: the toggles just won't persist */ }
 }
@@ -601,7 +602,6 @@ async function loadViews(): Promise<void> {
 /** One pane at a time: the deliverables panel and the overlay panes share the right edge. */
 function openPane(pane: Store['pane']): void {
   store.pane = store.pane === pane ? 'none' : pane;
-  if (store.pane !== 'none') { store.panels.deliverables = false; store.panels.timeline = false; }
   saveUi(store);
   render();
   if (store.pane === 'templates') void loadTemplates();
@@ -678,8 +678,6 @@ async function doSaveTemplate(key: CardKey): Promise<boolean> {
     render();
     return false;
   }
-  store.panels.deliverables = false;
-  store.panels.timeline = false;
   store.pane = 'templates';
   saveUi(store);
   await loadTemplates();
@@ -812,13 +810,6 @@ const view: View = mount(root, {
   onSetPriority: (key, priority) => { void doSave(key, { priority }); },
   onOpen: key => detail.open(key),
   onToggleFocus: () => { store.focus = !store.focus; render(); },
-  onTogglePanel: (which) => {
-    if (which) store.panels[which] = !store.panels[which];
-    else { store.panels.deliverables = false; store.panels.timeline = false; }
-    if (store.panels.deliverables || store.panels.timeline) store.pane = 'none'; // one right-hand surface at a time
-    saveUi(store);
-    render();
-  },
   onToggleDone: () => {
     store.doneOpen = !store.doneOpen;
     saveUi(store);

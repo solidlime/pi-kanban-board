@@ -138,7 +138,6 @@ function createStore() {
     deliverables: [],
     timeline: [],
     focus: false,
-    panels: { deliverables: false, timeline: false },
     pane: "none",
     overview: false,
     overviewRows: [],
@@ -843,15 +842,6 @@ function mount(root2, h) {
   stale.setAttribute("aria-label", "\u505C\u6EDE\u3068\u307F\u306A\u3059\u65E5\u6570");
   stale.addEventListener("change", () => h.onStaleDays(stale.valueAsNumber));
   staleWrap.append(el3("span", "lbl", "\u505C\u6EDE"), stale, el3("span", "unit", "\u65E5"));
-  const panelBtns = {
-    deliverables: el3("button", "toggle", "\u6210\u679C\u7269"),
-    timeline: el3("button", "toggle", "\u5C65\u6B74")
-  };
-  for (const [id, btn] of Object.entries(panelBtns)) {
-    btn.type = "button";
-    btn.title = id === "deliverables" ? "\u6210\u679C\u7269\u3092\u958B\u304F" : "\u6700\u8FD1\u306E\u51FA\u6765\u4E8B\u3092\u958B\u304F";
-    btn.addEventListener("click", () => h.onTogglePanel(id));
-  }
   const searchWrap = el3("div", "search");
   const q = el3("input", "q");
   q.type = "search";
@@ -939,37 +929,25 @@ function mount(root2, h) {
     applyTheme(false);
     applyDensity(false);
   }
+  const sep = () => el3("span", "sep");
   const tools = el3("div", "tools");
-  tools.id = "kb-tools";
-  tools.hidden = true;
   tools.append(
     newForm,
     focusBtn,
     staleWrap,
-    panelBtns.deliverables,
-    panelBtns.timeline,
+    sep(),
     overviewBtn,
     graphBtn,
     ganttBtn,
-    viewsBtn,
+    sep(),
     templatesBtn,
+    viewsBtn,
+    sep(),
     themeBtn,
     densityBtn,
     status
   );
-  const toolsBtn = el3("button", "toggle", "\u305D\u306E\u4ED6 \u25BE");
-  toolsBtn.type = "button";
-  toolsBtn.title = "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u30FB\u30D3\u30E5\u30FC\u30FB\u8868\u793A\u8A2D\u5B9A\u3092\u958B\u304F";
-  toolsBtn.setAttribute("aria-expanded", "false");
-  toolsBtn.setAttribute("aria-controls", "kb-tools");
-  toolsBtn.addEventListener("click", () => {
-    const open = tools.hidden;
-    tools.hidden = !open;
-    toolsBtn.textContent = open ? "\u305D\u306E\u4ED6 \u25B4" : "\u305D\u306E\u4ED6 \u25BE";
-    toolsBtn.classList.toggle("on", open);
-    toolsBtn.setAttribute("aria-expanded", String(open));
-  });
-  top.append(brand, pick2, searchWrap, el3("div", "grow"), spin, notifBtn, toolsBtn, tools);
+  top.append(brand, pick2, searchWrap, el3("div", "grow"), spin, notifBtn, tools);
   const parkPanels = () => {
     root2.style.setProperty("--top-h", `${top.offsetHeight}px`);
   };
@@ -1021,24 +999,35 @@ function mount(root2, h) {
   const focusEmpty = el3("div", "focus-empty", "\u7740\u624B\u3067\u304D\u308B\u30AB\u30FC\u30C9\u306F\u306A\u3044\uFF08\u5168\u90E8\u30D6\u30ED\u30C3\u30AF\u4E2D\u304B\u5B8C\u4E86\uFF09");
   focusEmpty.hidden = true;
   focus.append(focusHead, focusList, focusEmpty);
-  const panelWrap = el3("div", "panels");
-  const mkSidePanel = (id, title) => {
-    const aside = el3("aside", "panel");
-    aside.hidden = true;
-    const head = el3("div", "panel-h");
-    const h2 = el3("h2", void 0, title);
-    const close = el3("button", "ic", "\xD7");
-    close.type = "button";
-    close.title = "\u9589\u3058\u308B";
-    close.addEventListener("click", () => h.onTogglePanel(id));
-    head.append(h2, close);
-    const body = el3("div", "panel-body");
-    aside.append(head, body);
-    panelWrap.append(aside);
-    return { aside, head: h2, body };
-  };
-  const delivPanel = mkSidePanel("deliverables", "\u6210\u679C\u7269");
-  const histPanel = mkSidePanel("timeline", "\u5C65\u6B74");
+  const band = el3("section", "band");
+  band.id = "deliverables";
+  band.hidden = true;
+  const bandHead = el3("div", "band-h");
+  const bandBody = el3("div", "panel-body");
+  const bandCount = el3("span");
+  const bandSort = el3("button", "ic del-sort");
+  bandSort.type = "button";
+  bandSort.addEventListener("click", () => h.onToggleDelSort());
+  const bandForm = el3("form", "p-add");
+  const bandInput = el3("input");
+  bandInput.placeholder = "\u6210\u679C\u7269\u3092\u8FFD\u52A0";
+  bandInput.setAttribute("aria-label", "add deliverable");
+  const bandAdd = el3("button", void 0, "\u8FFD\u52A0");
+  bandAdd.type = "submit";
+  bandForm.append(bandInput, bandAdd);
+  bandForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const title = bandInput.value.trim();
+    if (!title) return;
+    void h.onAddDeliverable(title).then((ok) => {
+      if (ok) bandInput.value = "";
+    });
+  });
+  bandHead.append(bandCount, bandSort, el3("div", "grow"), bandForm);
+  band.append(bandHead, bandBody);
+  new ResizeObserver(() => {
+    root2.style.setProperty("--band-h", `${band.offsetHeight}px`);
+  }).observe(band);
   document.addEventListener("pointerdown", (ev) => {
     const target = ev.target;
     if (qres.hidden || !target || searchWrap.contains(target)) return;
@@ -1089,10 +1078,10 @@ function mount(root2, h) {
     graph,
     gantt,
     focus,
-    panelWrap,
     tplPane.aside,
     viewPane.aside,
     notifPane.aside,
+    band,
     toast
   );
   return {
@@ -1113,19 +1102,14 @@ function mount(root2, h) {
     focusEmpty,
     focusBtn,
     stale,
-    panelBtns,
     toast,
     toastMsg,
     toastUndo,
-    panelWrap,
-    panelDeliv: delivPanel.aside,
-    panelDelivHead: delivPanel.head,
-    panelDelivBody: delivPanel.body,
-    panelDelivSig: "",
-    panelHist: histPanel.aside,
-    panelHistHead: histPanel.head,
-    panelHistBody: histPanel.body,
-    panelHistSig: "",
+    band,
+    bandCount,
+    bandSort,
+    bandBody,
+    bandSig: "",
     q,
     qres,
     searchAllBtn,
@@ -1450,61 +1434,18 @@ function delivPanelSig(s) {
     ...s.deliverables.map((d) => `${d.id}:${d.title}:${d.kind}:${d.cardId ?? ""}`)
   ].join("");
 }
-function histPanelSig(s) {
-  return [
-    s.projectId,
-    ...s.timeline.slice(-40).map((e) => `${e.seq}:${e.kind}:${e.entityId}`)
-  ].join("");
-}
-function eventLabel(kind) {
-  const map = {
-    "project.created": "\u4F5C\u6210",
-    "project.updated": "\u66F4\u65B0",
-    "project.deleted": "\u524A\u9664",
-    "card.created": "\u30AB\u30FC\u30C9\u8FFD\u52A0",
-    "card.updated": "\u30AB\u30FC\u30C9\u66F4\u65B0",
-    "card.moved": "\u79FB\u52D5",
-    "card.deleted": "\u524A\u9664",
-    "dependency.added": "\u4F9D\u5B58\u8FFD\u52A0",
-    "dependency.removed": "\u4F9D\u5B58\u89E3\u9664",
-    "deliverable.created": "\u6210\u679C\u7269\u8FFD\u52A0",
-    "deliverable.updated": "\u6210\u679C\u7269\u66F4\u65B0",
-    "deliverable.deleted": "\u6210\u679C\u7269\u524A\u9664"
-  };
-  return map[kind] ?? kind;
-}
 function renderDelivPanel(view2, s) {
   const sig = delivPanelSig(s);
-  if (view2.panelDelivSig === sig) return;
-  view2.panelDelivSig = sig;
-  view2.panelDelivHead.textContent = "";
+  if (view2.bandSig === sig) return;
+  view2.bandSig = sig;
   const shown = panelDeliverables(s);
   const total = s.deliverables.length;
-  const sortBtn = el3("button", "ic del-sort", s.delSort === "old" ? "\u65E7\u2192\u65B0" : "\u65B0\u2192\u65E7");
-  sortBtn.type = "button";
-  sortBtn.title = s.delSort === "old" ? "\u53E4\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u65B0\u3057\u3044\u9806\uFF09" : "\u65B0\u3057\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u53E4\u3044\u9806\uFF09";
-  sortBtn.setAttribute("aria-pressed", String(s.delSort === "old"));
-  sortBtn.addEventListener("click", () => view2.h.onToggleDelSort());
-  const headText = shown.length === total ? `\u6210\u679C\u7269 ($total)` : `\u7D5E\u8FBC\u4E2D ${shown.length} / \u5168 ${total} \u679A`;
-  view2.panelDelivHead.append(el3("span", void 0, headText), sortBtn);
-  view2.panelDelivBody.textContent = "";
-  const delSec = el3("section", "p-sec");
-  const addForm = el3("form", "p-add");
-  const addInput = el3("input");
-  addInput.placeholder = "\u6210\u679C\u7269\u3092\u8FFD\u52A0";
-  addInput.setAttribute("aria-label", "add deliverable");
-  const addBtn = el3("button", void 0, "\u8FFD\u52A0");
-  addBtn.type = "submit";
-  addForm.append(addInput, addBtn);
-  addForm.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const title = addInput.value.trim();
-    if (!title) return;
-    void view2.h.onAddDeliverable(title).then((ok) => {
-      if (ok) addInput.value = "";
-    });
-  });
-  delSec.append(addForm);
+  const headText = shown.length === total ? `\u6210\u679C\u7269 (${total})` : `\u7D5E\u8FBC\u4E2D ${shown.length} / \u5168 ${total} \u679A`;
+  view2.bandCount.textContent = headText;
+  view2.bandSort.textContent = s.delSort === "old" ? "\u65E7\u2192\u65B0" : "\u65B0\u2192\u65E7";
+  view2.bandSort.title = s.delSort === "old" ? "\u53E4\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u65B0\u3057\u3044\u9806\uFF09" : "\u65B0\u3057\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u53E4\u3044\u9806\uFF09";
+  view2.bandSort.setAttribute("aria-pressed", String(s.delSort === "old"));
+  view2.bandBody.textContent = "";
   const list = el3("div", "p-list");
   if (!total) list.append(el3("div", "p-empty", "\u6210\u679C\u7269\u306F\u307E\u3060\u306A\u3044"));
   else if (!shown.length) list.append(el3("div", "p-empty", "\u4E00\u81F4\u3059\u308B\u6210\u679C\u7269\u304C\u7121\u3044"));
@@ -1539,37 +1480,7 @@ function renderDelivPanel(view2, s) {
     row.append(main, rm);
     list.append(row);
   }
-  delSec.append(list);
-  view2.panelDelivBody.append(delSec);
-}
-function renderHistPanel(view2, s) {
-  const sig = histPanelSig(s);
-  if (view2.panelHistSig === sig) return;
-  view2.panelHistSig = sig;
-  view2.panelHistBody.textContent = "";
-  const tlSec = el3("section", "p-sec");
-  const tl = el3("div", "p-list tl");
-  if (!s.timeline.length) tl.append(el3("div", "p-empty", "\u51FA\u6765\u4E8B\u306F\u307E\u3060\u306A\u3044"));
-  for (const e of s.timeline.slice(-40).reverse()) {
-    const row = el3("div", "tl-row");
-    const at = el3("span", "tl-at", e.at.slice(5, 16).replace("T", " "));
-    const what = el3("span", "tl-kind", eventLabel(e.kind));
-    row.append(at, what);
-    const target = e.entityType === "card" || e.entityType === "deliverable" ? e.entityId : "";
-    if (target) {
-      row.append(el3("span", "tl-id", target.slice(target.indexOf("#") + 1)));
-      if (e.entityType === "card") {
-        const key = e.entityId;
-        if (s.cards[key]) {
-          row.classList.add("clickable");
-          row.addEventListener("click", () => view2.h.onOpen(key));
-        }
-      }
-    }
-    tl.append(row);
-  }
-  tlSec.append(tl);
-  view2.panelHistBody.append(tlSec);
+  view2.bandBody.append(list);
 }
 function renderFocus(view2, s) {
   view2.focus.hidden = !s.focus || !s.projectId;
@@ -2099,7 +2010,7 @@ function renderSelectionBar(view2, s) {
   const bar = view2.selbar;
   if (!bar.isConnected) view2.board.parentNode?.insertBefore(bar, view2.board);
   const keys = [...s.selection].filter((k) => s.cards[k]);
-  const off = keys.length === 0 || !s.projectId || view2.board.hidden || s.focus || s.overview || s.graph || s.gantt || !view2.panelDeliv.hidden || !view2.panelHist.hidden || s.pane !== "none";
+  const off = keys.length === 0 || !s.projectId || view2.board.hidden || s.focus || s.overview || s.graph || s.gantt || s.pane !== "none";
   bar.hidden = off;
   bar.textContent = "";
   if (off) return;
@@ -2145,17 +2056,9 @@ function renderView(view2, s) {
   }
   view2.focusBtn.classList.toggle("on", s.focus);
   view2.focusBtn.setAttribute("aria-pressed", String(s.focus));
-  for (const [id, btn] of Object.entries(view2.panelBtns)) {
-    btn.classList.toggle("on", s.panels[id]);
-    btn.setAttribute("aria-pressed", String(s.panels[id]));
-  }
-  view2.panelDeliv.hidden = !s.panels.deliverables || !s.projectId;
-  view2.panelHist.hidden = !s.panels.timeline || !s.projectId;
-  view2.panelWrap.classList.toggle("both", !view2.panelDeliv.hidden && !view2.panelHist.hidden);
-  if (view2.panelDeliv.hidden) view2.panelDelivSig = "";
+  view2.band.hidden = !s.projectId;
+  if (view2.band.hidden) view2.bandSig = "";
   else renderDelivPanel(view2, s);
-  if (view2.panelHist.hidden) view2.panelHistSig = "";
-  else renderHistPanel(view2, s);
   view2.status.textContent = [
     `build ${s.buildHash ?? "\u2013"}`,
     s.version ? `v${s.version}` : null,
@@ -2857,8 +2760,6 @@ var UI_KEY = "kb.v2.ui";
 var POLL_MS = 5e3;
 var store = createStore();
 var savedUi = readSavedUi();
-store.panels.deliverables = savedUi.deliverables;
-store.panels.timeline = savedUi.timeline;
 store.doneOpen = savedUi.doneOpen;
 store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
@@ -2887,14 +2788,12 @@ function saveProject(slug) {
   }
 }
 function readSavedUi() {
-  const none = { deliverables: false, timeline: false, doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new" };
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new" };
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? "{}");
     if (!raw || typeof raw !== "object") return none;
     const o = raw;
     return {
-      deliverables: o.deliverables === true,
-      timeline: o.timeline === true,
       doneOpen: o.doneOpen === true,
       staleDays: typeof o.staleDays === "number" ? clampStale(o.staleDays) : STALE_DAYS_DEFAULT,
       // An unknown or missing value means the default, not the last of whatever was written.
@@ -2907,8 +2806,6 @@ function readSavedUi() {
 function saveUi(s) {
   try {
     localStorage.setItem(UI_KEY, JSON.stringify({
-      deliverables: s.panels.deliverables,
-      timeline: s.panels.timeline,
       doneOpen: s.doneOpen,
       staleDays: s.staleDays,
       delSort: s.delSort
@@ -3423,10 +3320,6 @@ async function loadViews() {
 }
 function openPane(pane) {
   store.pane = store.pane === pane ? "none" : pane;
-  if (store.pane !== "none") {
-    store.panels.deliverables = false;
-    store.panels.timeline = false;
-  }
   saveUi(store);
   render();
   if (store.pane === "templates") void loadTemplates();
@@ -3513,8 +3406,6 @@ async function doSaveTemplate(key) {
     render();
     return false;
   }
-  store.panels.deliverables = false;
-  store.panels.timeline = false;
   store.pane = "templates";
   saveUi(store);
   await loadTemplates();
@@ -3672,16 +3563,6 @@ var view = mount(root, {
   onOpen: (key) => detail.open(key),
   onToggleFocus: () => {
     store.focus = !store.focus;
-    render();
-  },
-  onTogglePanel: (which) => {
-    if (which) store.panels[which] = !store.panels[which];
-    else {
-      store.panels.deliverables = false;
-      store.panels.timeline = false;
-    }
-    if (store.panels.deliverables || store.panels.timeline) store.pane = "none";
-    saveUi(store);
     render();
   },
   onToggleDone: () => {
