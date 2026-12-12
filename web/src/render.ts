@@ -984,7 +984,7 @@ function renderDelivPanel(view: View, s: Store): void {
   sortBtn.title = s.delSort === 'old' ? '古い順（クリックで新しい順）' : '新しい順（クリックで古い順）';
   sortBtn.setAttribute('aria-pressed', String(s.delSort === 'old'));
   sortBtn.addEventListener('click', () => view.h.onToggleDelSort());
-  const headText = shown.length === total ? `成果物 ($total)` : `絞込中 ${shown.length} / 全 ${total} 枚`;
+  const headText = shown.length === total ? `成果物 (${total})` : `絞込中 ${shown.length} / 全 ${total} 枚`;
   view.panelDelivHead.append(el('span', undefined, headText), sortBtn);
   view.panelDelivBody.textContent = '';
 
