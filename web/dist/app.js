@@ -1542,11 +1542,13 @@ function renderDelivPanel(view2, s) {
     t.title = d.title;
     main.append(t);
     const sub = el3("div", "p-sub");
+    sub.append(el3("span", "chip cid", `#${d.id}`));
     sub.append(el3("span", "chip kind", d.kind));
     if (d.ref) sub.append(refLink(d, shown, i));
     if (d.cardId !== null && d.cardId !== void 0) {
-      const link = el3("button", "link", `#${d.cardId}`);
+      const link = el3("button", "link", `\u30AB\u30FC\u30C9 #${d.cardId}`);
       link.type = "button";
+      link.title = `\u30AB\u30FC\u30C9 #${d.cardId} \u3092\u958B\u304F`;
       link.addEventListener("click", () => {
         const key = cardKey(s.projectId, d.cardId);
         if (s.cards[key]) view2.h.onOpen(key);

@@ -166,3 +166,31 @@ test("900px 以下ではグリップを出さず、--deliv-h も高さに使わ�
   assert.match(block, /\.band\{position:static;max-height:none;height:auto;box-shadow:none\}/);
   assert.match(block, /\.band-resize\{display:none\}/);
 });
+
+test("グリップの当たり判定は 16px: 見出しの中身は padding-top で逃がす", () => {
+  const css = read("styles.css");
+  const grip = css.split("\n").find(l => l.startsWith(".band-resize{"));
+  assert.ok(grip, ".band-resize is missing from styles.css");
+  // 8px では細すぎて掴めない。translateY(-50%) のままなので境目の上下 8px ずつが当たり範囲になる。
+  assert.match(grip, /height:16px/);
+  // 見える線は .band の border-top 1px のまま。グリップの広がりは透明な当たり判定だけ。
+  assert.match(css, /\.band\{position:fixed;[^}]*border-top:1px solid var\(--line\)/);
+  // 帯の内側へ 8px 広がる以上、見出しのボタンがその帯に入ってはいけない（クリックを奪う）。
+  const head = css.split("\n").find(l => l.startsWith(".band-h{"));
+  assert.ok(head, ".band-h is missing from styles.css");
+  assert.match(head, /padding:8px 10px 0 14px/, "the head row must start below the grip's inner half");
+});
+
+test("帯のカードは自分の成果物番号を先頭に出し、カード参照は文言で見分ける", () => {
+  // sub の中身は id → kind → ref → カード の順。番号が2つ並ぶので、カード側は文言で区別する。
+  const at = render.indexOf("const sub = el('div', 'p-sub');");
+  assert.notEqual(at, -1, "renderDelivPanel lost its sub row");
+  const sub = render.slice(at, at + 700);
+  assert.match(sub, /^const sub = el\('div', 'p-sub'\);\s*sub\.append\(el\('span', 'chip cid', `#[$]\{d\.id\}`\)\);/,
+    "the deliverable's own number is the first chip");
+  assert.match(sub, /el\('span', 'chip kind', d\.kind\)/, "the kind chip stays");
+  assert.match(sub, /const link = el\('button', 'link', `カード #[$]\{d\.cardId\}`\);/, "the card sits outside the band, so it needs a word to tell it apart");
+  assert.match(sub, /link\.title = `カード #[$]\{d\.cardId\} を開く`;/);
+  // 差分描画は sig を見て飛ばす。d.id が sig に無いと番号が古いまま残る。
+  assert.match(render, /s\.deliverables\.map\(d => `[$]\{d\.id\}:/, "delivPanelSig already carries the id the sub now shows");
+});

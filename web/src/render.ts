@@ -1047,12 +1047,15 @@ function renderDelivPanel(view: View, s: Store): void {
     const t = el('div', 'p-title', d.title);
     t.title = d.title;
     main.append(t);
+    // 番号が2つ並ぶ（成果物とカード）ので、自分の番号を先頭に置き、カード側は文言で区別する。
     const sub = el('div', 'p-sub');
+    sub.append(el('span', 'chip cid', `#${d.id}`));
     sub.append(el('span', 'chip kind', d.kind));
     if (d.ref) sub.append(refLink(d, shown, i));
     if (d.cardId !== null && d.cardId !== undefined) {
-      const link = el('button', 'link', `#${d.cardId}`);
+      const link = el('button', 'link', `カード #${d.cardId}`);
       link.type = 'button';
+      link.title = `カード #${d.cardId} を開く`;
       link.addEventListener('click', () => {
         const key = cardKey(s.projectId as string, d.cardId as number);
         if (s.cards[key]) view.h.onOpen(key);

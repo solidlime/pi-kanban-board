@@ -714,7 +714,7 @@ a.chip:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px 0 14px;
+  padding: 8px 10px 0 14px;
   border-bottom: 1px solid var(--line);
   flex: 0 0 auto;
   min-height: 42px;
@@ -767,7 +767,7 @@ body.resizing-v {
   top: 0;
   left: 0;
   right: 0;
-  height: 8px;
+  height: 16px;
   transform: translateY(-50%);
   padding: 0;
   border: 0;
@@ -790,6 +790,9 @@ body.resizing-v {
 }
 .band .p-sub {
   margin-top: 3px;
+}
+.band .p-sub .cid {
+  margin-left: 0;
 }
 .band .p-row img {
   max-height: 64px;
