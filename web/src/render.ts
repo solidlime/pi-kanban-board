@@ -7,7 +7,7 @@ import type {
 import { attachmentSrc, deliverableFileSrc, type LoopInfo } from './api.js';
 import { attachmentItems, deliverableItems, sharedViewer } from './viewer.js';
 import {
-  acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed,
+  acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, clampDelivW, daysSinceMoved, isBlocked, isClosed,
   isDoneColumn, isStalled, lastActorOf, openBlockers, panelDeliverables, readyCards, DONE_PREVIEW, type CardKey, type Store,
 } from './store.js';
 import { renderGantt, type GanttScale } from './gantt.js';
@@ -36,6 +36,8 @@ export interface Handlers {
   onAddDeliverable(title: string): Promise<boolean>;
   /** 成果物パネルの並びを新↔旧で反転する（保存も呼び出し側で行う）。 */
   onToggleDelSort(): void;
+  /** 帯の列幅を離した時/キーで動かした時に保存する（幅の真実は CSS 変数）。 */
+  onDelivWidth(): void;
   onDeleteDeliverable(projectId: string, id: number): void;
   /** Search box text (the caller debounces) and closing the results overlay. */
   onSearch(q: string): void;
@@ -544,6 +546,47 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const bandSort = el('button', 'ic del-sort');
   bandSort.type = 'button';
   bandSort.addEventListener('click', () => h.onToggleDelSort());
+  // 列幅のグリップ: 幅の真実は --deliv-w の 1 本だけ。ドラッグもキーも setDelivW を通る。
+  const bandGrip = el('button', 'ic del-grip', '↔');
+  bandGrip.type = 'button';
+  bandGrip.title = 'ドラッグで幅を変える（←→キーでも）';
+  bandGrip.setAttribute('aria-label', '成果物の列幅を変える');
+  // <html> に置く: app.ts の復元と、保存側の読み取りが同じ要素を見る。
+  const delivWidth = () => clampDelivW(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--deliv-w')));
+  const setDelivW = (w: number) => { document.documentElement.style.setProperty('--deliv-w', clampDelivW(w) + 'px'); };
+  let dragFrom = 0;
+  let dragX = 0;
+  bandGrip.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    dragFrom = delivWidth();
+    dragX = ev.clientX;
+    bandGrip.setPointerCapture(ev.pointerId);
+    document.body.classList.add('resizing');
+  });
+  bandGrip.addEventListener('pointermove', (ev) => {
+    // 幅を書くだけで保存はしない: 毎 move に localStorage を書くとドラッグが重くなる。
+    if (bandGrip.hasPointerCapture(ev.pointerId)) setDelivW(dragFrom + ev.clientX - dragX);
+  });
+  const endDrag = (ev: PointerEvent) => {
+    bandGrip.releasePointerCapture(ev.pointerId);
+    document.body.classList.remove('resizing');
+    h.onDelivWidth();
+  };
+  bandGrip.addEventListener('pointerup', (ev) => {
+    if (!bandGrip.hasPointerCapture(ev.pointerId)) return;
+    setDelivW(dragFrom + ev.clientX - dragX);
+    endDrag(ev);
+  });
+  bandGrip.addEventListener('pointercancel', (ev) => {
+    if (bandGrip.hasPointerCapture(ev.pointerId)) endDrag(ev);
+  });
+  // フォーカス中の ←→ で 16px ずつ。keys.ts は defaultPrevented を見て降りるので衝突しない。
+  bandGrip.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+    ev.preventDefault();
+    setDelivW(delivWidth() + (ev.key === 'ArrowRight' ? 16 : -16));
+    h.onDelivWidth();
+  });
   const bandForm = el('form', 'p-add');
   const bandInput = el('input');
   bandInput.placeholder = '成果物を追加';
@@ -557,7 +600,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
     if (!title) return;
     void h.onAddDeliverable(title).then(ok => { if (ok) bandInput.value = ''; });
   });
-  bandHead.append(bandCount, bandSort, el('div', 'grow'), bandForm);
+  bandHead.append(bandCount, bandSort, bandGrip, el('div', 'grow'), bandForm);
   band.append(bandHead, bandBody);
   // Every surface that measures in vh subtracts this (styles.css reads --band-h). Measured, not
   // assumed: the head row wraps. offsetHeight, not the content box: padding and border count too.

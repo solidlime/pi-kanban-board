@@ -253,6 +253,9 @@ function panelDeliverables(s) {
   const dir = s.delSort === "old" ? 1 : -1;
   return [...list].sort((a, b) => (a.id - b.id) * dir);
 }
+function clampDelivW(w) {
+  return Number.isFinite(w) ? Math.min(520, Math.max(140, Math.round(w))) : 224;
+}
 var DONE_PREVIEW = 2;
 function isClosed(card) {
   return card.closedAt !== null && card.closedAt !== void 0;
@@ -1008,6 +1011,45 @@ function mount(root2, h) {
   const bandSort = el3("button", "ic del-sort");
   bandSort.type = "button";
   bandSort.addEventListener("click", () => h.onToggleDelSort());
+  const bandGrip = el3("button", "ic del-grip", "\u2194");
+  bandGrip.type = "button";
+  bandGrip.title = "\u30C9\u30E9\u30C3\u30B0\u3067\u5E45\u3092\u5909\u3048\u308B\uFF08\u2190\u2192\u30AD\u30FC\u3067\u3082\uFF09";
+  bandGrip.setAttribute("aria-label", "\u6210\u679C\u7269\u306E\u5217\u5E45\u3092\u5909\u3048\u308B");
+  const delivWidth = () => clampDelivW(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--deliv-w")));
+  const setDelivW = (w) => {
+    document.documentElement.style.setProperty("--deliv-w", clampDelivW(w) + "px");
+  };
+  let dragFrom = 0;
+  let dragX = 0;
+  bandGrip.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    dragFrom = delivWidth();
+    dragX = ev.clientX;
+    bandGrip.setPointerCapture(ev.pointerId);
+    document.body.classList.add("resizing");
+  });
+  bandGrip.addEventListener("pointermove", (ev) => {
+    if (bandGrip.hasPointerCapture(ev.pointerId)) setDelivW(dragFrom + ev.clientX - dragX);
+  });
+  const endDrag = (ev) => {
+    bandGrip.releasePointerCapture(ev.pointerId);
+    document.body.classList.remove("resizing");
+    h.onDelivWidth();
+  };
+  bandGrip.addEventListener("pointerup", (ev) => {
+    if (!bandGrip.hasPointerCapture(ev.pointerId)) return;
+    setDelivW(dragFrom + ev.clientX - dragX);
+    endDrag(ev);
+  });
+  bandGrip.addEventListener("pointercancel", (ev) => {
+    if (bandGrip.hasPointerCapture(ev.pointerId)) endDrag(ev);
+  });
+  bandGrip.addEventListener("keydown", (ev) => {
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    ev.preventDefault();
+    setDelivW(delivWidth() + (ev.key === "ArrowRight" ? 16 : -16));
+    h.onDelivWidth();
+  });
   const bandForm = el3("form", "p-add");
   const bandInput = el3("input");
   bandInput.placeholder = "\u6210\u679C\u7269\u3092\u8FFD\u52A0";
@@ -1023,7 +1065,7 @@ function mount(root2, h) {
       if (ok) bandInput.value = "";
     });
   });
-  bandHead.append(bandCount, bandSort, el3("div", "grow"), bandForm);
+  bandHead.append(bandCount, bandSort, bandGrip, el3("div", "grow"), bandForm);
   band.append(bandHead, bandBody);
   new ResizeObserver(() => {
     root2.style.setProperty("--band-h", `${band.offsetHeight}px`);
@@ -2766,6 +2808,7 @@ store.delSort = savedUi.delSort;
 var root = document.getElementById("app");
 if (!root) throw new Error("#app not found");
 root.textContent = "";
+document.documentElement.style.setProperty("--deliv-w", savedUi.delivW + "px");
 function describe(e) {
   if (e instanceof ApiError) {
     const code = e.status ? `${e.code} ${e.status}` : e.code;
@@ -2788,7 +2831,7 @@ function saveProject(slug) {
   }
 }
 function readSavedUi() {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new" };
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN) };
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? "{}");
     if (!raw || typeof raw !== "object") return none;
@@ -2797,7 +2840,9 @@ function readSavedUi() {
       doneOpen: o.doneOpen === true,
       staleDays: typeof o.staleDays === "number" ? clampStale(o.staleDays) : STALE_DAYS_DEFAULT,
       // An unknown or missing value means the default, not the last of whatever was written.
-      delSort: o.delSort === "old" ? "old" : "new"
+      delSort: o.delSort === "old" ? "old" : "new",
+      // 非数も範囲外も clampDelivW が既定と 140..520 に落とす（Number 化が境界のデコード）。
+      delivW: clampDelivW(Number(o.delivW))
     };
   } catch {
     return none;
@@ -2808,7 +2853,9 @@ function saveUi(s) {
     localStorage.setItem(UI_KEY, JSON.stringify({
       doneOpen: s.doneOpen,
       staleDays: s.staleDays,
-      delSort: s.delSort
+      delSort: s.delSort,
+      // 幅の真実は CSS 変数: 控えを別に持つと必ず片方だけ古くなる。
+      delivW: clampDelivW(parseFloat(document.documentElement.style.getPropertyValue("--deliv-w") ?? ""))
     }));
   } catch {
   }
@@ -3581,6 +3628,8 @@ var view = mount(root, {
     saveUi(store);
     render();
   },
+  // ドラッグを離した時とキーで動かした時だけ呼ばれる（pointermove では呼ばない）。
+  onDelivWidth: () => saveUi(store),
   onDeleteDeliverable: (projectId, id) => {
     void doDeleteDeliverable(projectId, id);
   },

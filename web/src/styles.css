@@ -162,7 +162,12 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .band-h .p-add{margin:0;display:flex;gap:6px}
 .band-h .p-add input{width:170px;font-size:12px}
 .band .panel-body{padding:10px 14px 14px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
-.band .p-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(224px,1fr));gap:8px}
+/* 列幅は --deliv-w（グリップのドラッグと ←→ が書く）。1fr にすると幅を変えても
+   ブレークポイントを跨ぐまで見た目が動かず、操作が死んで見える。:root には置かない —
+   theme.test.mjs は :root のカスタムプロパティを色トークンとして数える。 */
+.band .p-list{display:grid;grid-template-columns:repeat(auto-fill,var(--deliv-w,224px));gap:8px}
+.del-grip{cursor:ew-resize;touch-action:none;user-select:none;padding:0 6px}
+body.resizing{cursor:ew-resize}
 .band .p-row{background:var(--card-2);padding:8px 9px}
 .band .p-title{font-size:12.5px}
 .band .p-sub{margin-top:3px}

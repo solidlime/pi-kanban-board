@@ -231,6 +231,14 @@ export function panelDeliverables(s: Store): Deliverable[] {
   return [...list].sort((a, b) => (a.id - b.id) * dir);
 }
 
+/**
+ * 成果物ベルトの列幅。CSS 変数 --deliv-w が真実で、ここは範囲を 1 箇所に持つための clamp だけ。
+ * 非数（--deliv-w 未設定・storage の壊れた値）は既定 224 に落ちる — 呼び出し側は検査しなくてよい。
+ */
+export function clampDelivW(w: number): number {
+  return Number.isFinite(w) ? Math.min(520, Math.max(140, Math.round(w))) : 224;
+}
+
 /** How many done cards show while the column is folded. */
 export const DONE_PREVIEW = 2;
 

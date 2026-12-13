@@ -88,8 +88,41 @@ test("成果物の帯は全表示面の後ろに置かれ、project 未選択の
 
 test("帯の入力欄は描き直しで消えない", () => {
   // The band redraws on every poll, so rebuilding its head row would throw away a half-typed title.
-  assert.match(render, /bandHead\.append\(bandCount, bandSort, el\('div', 'grow'\), bandForm\);/,
+  assert.match(render, /bandHead\.append\(bandCount, bandSort, bandGrip, el\('div', 'grow'\), bandForm\);/,
     "the head row is built once, in mount()");
   assert.doesNotMatch(render, /bandHead\.textContent = ''/, "a render must never clear the head");
   assert.match(render, /view\.bandCount\.textContent = headText;/, "only the count and the sort label change");
+});
+
+test("成果物の列幅はドラッグで変わる: 1fr ではなく CSS 変数で決める", () => {
+  const css = read("styles.css");
+  const line = css.split("\n").find(l => l.startsWith(".band .p-list{"));
+  assert.ok(line, ".band .p-list is missing from styles.css");
+  // 1fr はドラッグしてもブレークポイントを跨ぐまで見た目が変わらず、操作が死んで見える。
+  assert.match(line, /repeat\(auto-fill,var\(--deliv-w,224px\)\)/);
+  assert.doesNotMatch(line, /1fr|minmax\(/);
+  assert.match(render, /clampDelivW\(/, "the drag and the keyboard share the one clamp");
+});
+
+test("--deliv-w は :root に置かない（theme テストが色トークンと読む）", () => {
+  const css = read("styles.css");
+  const at = css.indexOf(":root{");
+  assert.notEqual(at, -1);
+  assert.doesNotMatch(css.slice(at, css.indexOf("}", at)), /--deliv-w/);
+  assert.match(css, /var\(--deliv-w,224px\)/, "the fallback is the only initial value");
+});
+
+test("幅は保存され、復元で clamp され、同じキーに乗る", () => {
+  assert.match(store, /export function clampDelivW\(w: number\): number/);
+  assert.match(store, /Math\.min\(520, Math\.max\(140, Math\.round\(w\)\)\)/, "the drag and the restore share one range");
+  assert.match(store, /export function clampDelivW\(w: number\): number/);
+  assert.match(app, /delivW: clampDelivW\(Number\(o\.delivW\)\)/,
+    "a stored string or NaN is the default, and the range is enforced on read");
+  assert.match(app, /doneOpen: s\.doneOpen, staleDays: s\.staleDays, delSort: s\.delSort,\n\s*\/\/[^\n]*\n\s*delivW: clampDelivW/,
+    "the width rides in the same kb.v2.ui object");
+  // 帯の見出しを描く前に効かせる: mount() の中で当てると最初の一枚だけ既定幅で描かれる。
+  assert.match(app, /const savedUi = readSavedUi\(\);[\s\S]*?setProperty\('--deliv-w'/);
+  // 保存はドラッグを離した時だけ。pointermove のたびに書かない。
+  assert.match(app, /onDelivWidth: \(\) => saveUi\(store\)/);
+  assert.match(render, /addEventListener\('pointerup'/, "the width is committed on release, not on every move");
 });

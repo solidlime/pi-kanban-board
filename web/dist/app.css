@@ -746,8 +746,17 @@ a.chip:hover {
 }
 .band .p-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
+  grid-template-columns: repeat(auto-fill, var(--deliv-w,224px));
   gap: 8px;
+}
+.del-grip {
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  padding: 0 6px;
+}
+body.resizing {
+  cursor: ew-resize;
 }
 .band .p-row {
   background: var(--card-2);
