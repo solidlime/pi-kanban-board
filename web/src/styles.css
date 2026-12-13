@@ -159,8 +159,9 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
    内容ぶんの高さで上限 34vh、中身は帯の中でスクロールする。:root には置かない —
    theme.test.mjs は :root のカスタムプロパティを色トークンとして数える。 */
 .band{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;flex-direction:column;background:var(--panel);border-top:1px solid var(--line);height:var(--deliv-h,auto);max-height:var(--deliv-h,34vh);box-shadow:0 -8px 22px rgba(0,0,0,.18)}
-/* padding-top は グリップの内側 8px を空ける: 見出しのボタンが当たり判定に食われない。 */
-.band-h{display:flex;align-items:center;gap:8px;padding:8px 10px 0 14px;border-bottom:1px solid var(--line);flex:0 0 auto;min-height:42px}
+/* 見出しのボタンは min-height 42px の中央に来るので、グリップの内側 8px には入らない
+   （padding-top で逃がすと境目の見た目が間延びする）。 */
+.band-h{display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid var(--line);flex:0 0 auto;min-height:42px}
 .band-h h2{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .band-h .grow{flex:1}
 .band-h .p-add{margin:0;display:flex;gap:6px}
@@ -176,7 +177,11 @@ body.resizing-v{cursor:ns-resize}
 /* 板と帯の境目のグリップ。見える線は .band の border-top 1px。触れる帯だけ 16px に広げる
    （translateY(-50%) で帯の内外へ 8px ずつはみ出す）。ボタンなので Tab で届き ↑↓ が効く。 */
 .band-resize{position:absolute;top:0;left:0;right:0;height:16px;transform:translateY(-50%);padding:0;border:0;background:transparent;cursor:ns-resize;touch-action:none;user-select:none;z-index:1}
-.band-resize:hover,.band-resize:focus-visible{background:var(--accent-line)}
+/* 触れる帯は 16px のまま、見えるのは境目の上 2px の線だけ。汎用の button:hover が
+   背景を塗るので、要素側で打ち消す（打ち消さないと hover で 16px の帯が光る）。 */
+.band-resize:hover,.band-resize:focus-visible{background:transparent}
+.band-resize::after{content:'';position:absolute;left:0;right:0;top:50%;height:2px;transform:translateY(-50%);background:transparent}
+.band-resize:hover::after,.band-resize:focus-visible::after{background:var(--accent-line)}
 .band .p-row{background:var(--card-2);padding:8px 9px}
 .band .p-title{font-size:12.5px}
 .band .p-sub{margin-top:3px}

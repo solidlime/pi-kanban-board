@@ -714,7 +714,7 @@ a.chip:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px 0 14px;
+  padding: 0 10px 0 14px;
   border-bottom: 1px solid var(--line);
   flex: 0 0 auto;
   min-height: 42px;
@@ -779,6 +779,20 @@ body.resizing-v {
 }
 .band-resize:hover,
 .band-resize:focus-visible {
+  background: transparent;
+}
+.band-resize::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: transparent;
+}
+.band-resize:hover::after,
+.band-resize:focus-visible::after {
   background: var(--accent-line);
 }
 .band .p-row {

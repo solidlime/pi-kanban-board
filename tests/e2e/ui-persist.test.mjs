@@ -167,7 +167,7 @@ test("900px 以下ではグリップを出さず、--deliv-h も高さに使わ�
   assert.match(block, /\.band-resize\{display:none\}/);
 });
 
-test("グリップの当たり判定は 16px: 見出しの中身は padding-top で逃がす", () => {
+test("グリップの当たり判定は 16px、見える線は 2px だけ", () => {
   const css = read("styles.css");
   const grip = css.split("\n").find(l => l.startsWith(".band-resize{"));
   assert.ok(grip, ".band-resize is missing from styles.css");
@@ -175,10 +175,13 @@ test("グリップの当たり判定は 16px: 見出しの中身は padding-top 
   assert.match(grip, /height:16px/);
   // 見える線は .band の border-top 1px のまま。グリップの広がりは透明な当たり判定だけ。
   assert.match(css, /\.band\{position:fixed;[^}]*border-top:1px solid var\(--line\)/);
-  // 帯の内側へ 8px 広がる以上、見出しのボタンがその帯に入ってはいけない（クリックを奪う）。
+  // hover で塗るのは境目の 2px の線だけ。16px を塗るとセパレートが太く見える。
+  assert.match(css, /\.band-resize:hover::after,\.band-resize:focus-visible::after\{background:var\(--accent-line\)\}/);
+  // 見出しは min-height の中央寄せだけで逃げる。padding-top を足すと境目が間延びする。
   const head = css.split("\n").find(l => l.startsWith(".band-h{"));
   assert.ok(head, ".band-h is missing from styles.css");
-  assert.match(head, /padding:8px 10px 0 14px/, "the head row must start below the grip's inner half");
+  assert.match(head, /padding:0 10px 0 14px/, "the head row must not pad itself away from the grip");
+  assert.match(head, /min-height:42px/);
 });
 
 test("帯のカードは自分の成果物番号を先頭に出し、カード参照は文言で見分ける", () => {
