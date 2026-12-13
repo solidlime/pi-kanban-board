@@ -126,3 +126,43 @@ test("幅は保存され、復元で clamp され、同じキーに乗る", () =
   assert.match(app, /onDelivWidth: \(\) => saveUi\(store\)/);
   assert.match(render, /addEventListener\('pointerup'/, "the width is committed on release, not on every move");
 });
+
+test("帯の高さは --deliv-h 1本で決まり、未設定なら内容ぶん・上限 34vh", () => {
+  const css = read("styles.css");
+  const line = css.split("\n").find(l => l.startsWith(".band{"));
+  assert.ok(line, ".band is missing from styles.css");
+  // 未設定（--deliv-h なし）で今までどおり: 内容ぶんの高さ、上限 34vh。
+  assert.match(line, /height:var\(--deliv-h,auto\)/);
+  assert.match(line, /max-height:var\(--deliv-h,34vh\)/);
+  // グリップは .band の中: 帯は最後の表面で、独立要素にすると板との位置合わせが要る。
+  assert.match(render, /const bandResize = el\('button', 'band-resize'\)/);
+  assert.match(render, /band\.append\(bandHead, bandBody, bandResize\)/, "the grip rides inside the band");
+});
+
+test("高さの範囲は 120px〜画面の7割で、clampDelivH 1箇所が持つ", () => {
+  assert.match(store, /export function clampDelivH\(h: number\): number \| undefined/);
+  assert.match(store, /Math\.min\(max, Math\.max\(120, Math\.round\(h\)\)\)/, "the drag, the keys and the restore share one range");
+  assert.match(store, /Math\.round\([^;]*innerHeight[^;]*\* 0\.7\)/);
+});
+
+test("高さは kb.v2.ui に乗り、未設定は undefined のまま（0 で帯を潰さない）", () => {
+  assert.match(app, /delivH: clampDelivH\(Number\(o\.delivH\)\)/,
+    "a stored string or NaN is unset, and the range is enforced on read");
+  assert.match(app, /delivH: clampDelivH\(parseFloat\(document\.documentElement\.style\.getPropertyValue\('--deliv-h'\) \?\? ''\)\)/,
+    "the height rides in the same kb.v2.ui object, read off the CSS variable");
+  // 復元は最初の描画前。<html> に置くのは保存側の読み取りと同じ要素に揃えるため。
+  assert.match(app, /if \(savedUi\.delivH !== undefined\) document\.documentElement\.style\.setProperty\('--deliv-h'/);
+  assert.match(app, /onDelivHeight: \(\) => saveUi\(store\)/);
+  // 保存は離した時とキーだけ。pointermove のたびに書かない。
+  assert.match(render, /bandResize\.addEventListener\('pointerup'/);
+  assert.match(render, /if \(ev\.key !== 'ArrowUp' && ev\.key !== 'ArrowDown'\) return;/);
+});
+
+test("900px 以下ではグリップを出さず、--deliv-h も高さに使わない", () => {
+  const css = read("styles.css");
+  const at = css.indexOf("@media (max-width:900px)");
+  assert.notEqual(at, -1);
+  const block = css.slice(at);
+  assert.match(block, /\.band\{position:static;max-height:none;height:auto;box-shadow:none\}/);
+  assert.match(block, /\.band-resize\{display:none\}/);
+});

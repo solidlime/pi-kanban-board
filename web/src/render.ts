@@ -7,7 +7,7 @@ import type {
 import { attachmentSrc, deliverableFileSrc, type LoopInfo } from './api.js';
 import { attachmentItems, deliverableItems, sharedViewer } from './viewer.js';
 import {
-  acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, clampDelivW, daysSinceMoved, isBlocked, isClosed,
+  acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, clampDelivW, clampDelivH, daysSinceMoved, isBlocked, isClosed,
   isDoneColumn, isStalled, lastActorOf, openBlockers, panelDeliverables, readyCards, DONE_PREVIEW, type CardKey, type Store,
 } from './store.js';
 import { renderGantt, type GanttScale } from './gantt.js';
@@ -38,6 +38,8 @@ export interface Handlers {
   onToggleDelSort(): void;
   /** 帯の列幅を離した時/キーで動かした時に保存する（幅の真実は CSS 変数）。 */
   onDelivWidth(): void;
+  /** 帯の高さを離した時/キーで動かした時に保存する（高さの真実は CSS 変数）。 */
+  onDelivHeight(): void;
   onDeleteDeliverable(projectId: string, id: number): void;
   /** Search box text (the caller debounces) and closing the results overlay. */
   onSearch(q: string): void;
@@ -587,6 +589,53 @@ export function mount(root: HTMLElement, h: Handlers): View {
     setDelivW(delivWidth() + (ev.key === 'ArrowRight' ? 16 : -16));
     h.onDelivWidth();
   });
+  // 帯の高さ: 真実は --deliv-h の 1 本だけ。境目のグリップのドラッグと ↑↓ がここを通る。
+  // .band の中に置くのは、帯が最後の表面で板が DOM 上ずっと前にあるため — 独立要素にすると
+  // 位置合わせを毎フレームやり直すことになる。
+  const bandResize = el('button', 'band-resize');
+  bandResize.type = 'button';
+  bandResize.title = 'ドラッグで高さを変える（↑↓キーでも）';
+  bandResize.setAttribute('aria-label', '成果物の帯の高さを変える');
+  const setDelivH = (h: number) => {
+    const px = clampDelivH(h);
+    if (px === undefined) return;
+    document.documentElement.style.setProperty('--deliv-h', px + 'px');
+  };
+  let heightFrom = 0;
+  let heightY = 0;
+  bandResize.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    // 未設定の帯は内容ぶんの高さなので、今の実高さを開始値にする（ここで固定高さに切り替わる）。
+    heightFrom = band.offsetHeight;
+    heightY = ev.clientY;
+    bandResize.setPointerCapture(ev.pointerId);
+    document.body.classList.add('resizing-v');
+  });
+  bandResize.addEventListener('pointermove', (ev) => {
+    // 高さを書くだけで保存はしない: 毎 move に localStorage を書くとドラッグが重くなる。
+    if (bandResize.hasPointerCapture(ev.pointerId)) setDelivH(heightFrom + heightY - ev.clientY);
+  });
+  const endHeightDrag = (ev: PointerEvent) => {
+    bandResize.releasePointerCapture(ev.pointerId);
+    document.body.classList.remove('resizing-v');
+    h.onDelivHeight();
+  };
+  bandResize.addEventListener('pointerup', (ev) => {
+    if (!bandResize.hasPointerCapture(ev.pointerId)) return;
+    setDelivH(heightFrom + heightY - ev.clientY);
+    endHeightDrag(ev);
+  });
+  bandResize.addEventListener('pointercancel', (ev) => {
+    if (bandResize.hasPointerCapture(ev.pointerId)) endHeightDrag(ev);
+  });
+  // フォーカス中の ↑↓ で 16px ずつ。入力欄にフォーカスがある間はこのボタンに届かないので
+  // keys.ts の isTyping() とは衝突しない（加えて keys.ts は defaultPrevented を見て降りる）。
+  bandResize.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+    ev.preventDefault();
+    setDelivH(band.offsetHeight + (ev.key === 'ArrowUp' ? 16 : -16));
+    h.onDelivHeight();
+  });
   const bandForm = el('form', 'p-add');
   const bandInput = el('input');
   bandInput.placeholder = '成果物を追加';
@@ -601,7 +650,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
     void h.onAddDeliverable(title).then(ok => { if (ok) bandInput.value = ''; });
   });
   bandHead.append(bandCount, bandSort, bandGrip, el('div', 'grow'), bandForm);
-  band.append(bandHead, bandBody);
+  band.append(bandHead, bandBody, bandResize);
   // Every surface that measures in vh subtracts this (styles.css reads --band-h). Measured, not
   // assumed: the head row wraps. offsetHeight, not the content box: padding and border count too.
   new ResizeObserver(() => { root.style.setProperty('--band-h', `${band.offsetHeight}px`); }).observe(band);

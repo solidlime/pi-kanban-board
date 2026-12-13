@@ -706,7 +706,8 @@ a.chip:hover {
   flex-direction: column;
   background: var(--panel);
   border-top: 1px solid var(--line);
-  max-height: 34vh;
+  height: var(--deliv-h,auto);
+  max-height: var(--deliv-h,34vh);
   box-shadow: 0 -8px 22px rgba(0, 0, 0, .18);
 }
 .band-h {
@@ -757,6 +758,28 @@ a.chip:hover {
 }
 body.resizing {
   cursor: ew-resize;
+}
+body.resizing-v {
+  cursor: ns-resize;
+}
+.band-resize {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8px;
+  transform: translateY(-50%);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 1;
+}
+.band-resize:hover,
+.band-resize:focus-visible {
+  background: var(--accent-line);
 }
 .band .p-row {
   background: var(--card-2);
@@ -1733,7 +1756,11 @@ button.chip {
   .band {
     position: static;
     max-height: none;
+    height: auto;
     box-shadow: none;
+  }
+  .band-resize {
+    display: none;
   }
   .band .panel-body {
     overflow-y: visible;

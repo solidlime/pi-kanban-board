@@ -9,7 +9,7 @@ import {
   getLoop, startLoop, stopLoop, tickLoop, getSessions,
 } from './api.js';
 import {
-  STALE_DAYS_DEFAULT, clampDelivW, createStore, applySnapshot, upsertCard, resetBoard, setProjects, setMeta, vanishCard,
+  STALE_DAYS_DEFAULT, clampDelivW, clampDelivH, createStore, applySnapshot, upsertCard, resetBoard, setProjects, setMeta, vanishCard,
   revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, type CardKey, type Store, type SearchHit,
 } from './store.js';
 import { loopBarText, mount, renderView, showToast, type View } from './render.js';
@@ -33,6 +33,8 @@ root.textContent = '';
 // 帯の列幅: mount() が帯の見出しを描く前に効かせる。中で当てると最初の一枚だけ既定幅で描かれる。
 // <html> に置くのは、render の written 値と saveUi の読み取りを同じ要素に揃えるため。
 document.documentElement.style.setProperty('--deliv-w', savedUi.delivW + 'px');
+// 高さは未設定なら何も書かない: 帯は CSS のフォールバック（内容ぶん・上限 34vh）のまま。
+if (savedUi.delivH !== undefined) document.documentElement.style.setProperty('--deliv-h', savedUi.delivH + 'px');
 
 function describe(e: unknown): string {
   if (e instanceof ApiError) {
@@ -57,8 +59,8 @@ function saveProject(slug: string | null): void {
  * value means the default. A key the UI no longer has (the old side-panel toggles) is ignored
  * rather than migrated: nothing reads it, so it costs one stale field in storage and no code.
  */
-function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number } {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN) };
+function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined } {
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN) };
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
     if (!raw || typeof raw !== 'object') return none;
@@ -70,6 +72,8 @@ function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' |
       delSort: o.delSort === 'old' ? 'old' : 'new',
       // 非数も範囲外も clampDelivW が既定と 140..520 に落とす（Number 化が境界のデコード）。
       delivW: clampDelivW(Number(o.delivW)),
+      // 非数は未設定のまま（undefined）: 0 や NaN を高さにすると帯が潰れる。
+      delivH: clampDelivH(Number(o.delivH)),
     };
   } catch { return none; }
 }
@@ -79,6 +83,8 @@ function saveUi(s: Store): void {
       doneOpen: s.doneOpen, staleDays: s.staleDays, delSort: s.delSort,
       // 幅の真実は CSS 変数: 控えを別に持つと必ず片方だけ古くなる。
       delivW: clampDelivW(parseFloat(document.documentElement.style.getPropertyValue('--deliv-w') ?? '')),
+      // 高さも同じ: 控えを別に持つと必ず片方だけ古くなる。未設定は undefined で JSON から落ちる。
+      delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue('--deliv-h') ?? '')),
     }));
   } catch { /* private mode: the toggles just won't persist */ }
 }
@@ -836,6 +842,7 @@ const view: View = mount(root, {
   },
   // ドラッグを離した時とキーで動かした時だけ呼ばれる（pointermove では呼ばない）。
   onDelivWidth: () => saveUi(store),
+  onDelivHeight: () => saveUi(store),
   onDeleteDeliverable: (projectId, id) => { void doDeleteDeliverable(projectId, id); },
   onSearch: q => onSearchInput(q),
   onCloseSearch,

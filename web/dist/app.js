@@ -256,6 +256,10 @@ function panelDeliverables(s) {
 function clampDelivW(w) {
   return Number.isFinite(w) ? Math.min(520, Math.max(140, Math.round(w))) : 224;
 }
+function clampDelivH(h) {
+  const max = Math.round((globalThis.innerHeight || 900) * 0.7);
+  return Number.isFinite(h) ? Math.min(max, Math.max(120, Math.round(h))) : void 0;
+}
 var DONE_PREVIEW = 2;
 function isClosed(card) {
   return card.closedAt !== null && card.closedAt !== void 0;
@@ -1050,6 +1054,46 @@ function mount(root2, h) {
     setDelivW(delivWidth() + (ev.key === "ArrowRight" ? 16 : -16));
     h.onDelivWidth();
   });
+  const bandResize = el3("button", "band-resize");
+  bandResize.type = "button";
+  bandResize.title = "\u30C9\u30E9\u30C3\u30B0\u3067\u9AD8\u3055\u3092\u5909\u3048\u308B\uFF08\u2191\u2193\u30AD\u30FC\u3067\u3082\uFF09";
+  bandResize.setAttribute("aria-label", "\u6210\u679C\u7269\u306E\u5E2F\u306E\u9AD8\u3055\u3092\u5909\u3048\u308B");
+  const setDelivH = (h2) => {
+    const px = clampDelivH(h2);
+    if (px === void 0) return;
+    document.documentElement.style.setProperty("--deliv-h", px + "px");
+  };
+  let heightFrom = 0;
+  let heightY = 0;
+  bandResize.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    heightFrom = band.offsetHeight;
+    heightY = ev.clientY;
+    bandResize.setPointerCapture(ev.pointerId);
+    document.body.classList.add("resizing-v");
+  });
+  bandResize.addEventListener("pointermove", (ev) => {
+    if (bandResize.hasPointerCapture(ev.pointerId)) setDelivH(heightFrom + heightY - ev.clientY);
+  });
+  const endHeightDrag = (ev) => {
+    bandResize.releasePointerCapture(ev.pointerId);
+    document.body.classList.remove("resizing-v");
+    h.onDelivHeight();
+  };
+  bandResize.addEventListener("pointerup", (ev) => {
+    if (!bandResize.hasPointerCapture(ev.pointerId)) return;
+    setDelivH(heightFrom + heightY - ev.clientY);
+    endHeightDrag(ev);
+  });
+  bandResize.addEventListener("pointercancel", (ev) => {
+    if (bandResize.hasPointerCapture(ev.pointerId)) endHeightDrag(ev);
+  });
+  bandResize.addEventListener("keydown", (ev) => {
+    if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
+    ev.preventDefault();
+    setDelivH(band.offsetHeight + (ev.key === "ArrowUp" ? 16 : -16));
+    h.onDelivHeight();
+  });
   const bandForm = el3("form", "p-add");
   const bandInput = el3("input");
   bandInput.placeholder = "\u6210\u679C\u7269\u3092\u8FFD\u52A0";
@@ -1066,7 +1110,7 @@ function mount(root2, h) {
     });
   });
   bandHead.append(bandCount, bandSort, bandGrip, el3("div", "grow"), bandForm);
-  band.append(bandHead, bandBody);
+  band.append(bandHead, bandBody, bandResize);
   new ResizeObserver(() => {
     root2.style.setProperty("--band-h", `${band.offsetHeight}px`);
   }).observe(band);
@@ -2809,6 +2853,7 @@ var root = document.getElementById("app");
 if (!root) throw new Error("#app not found");
 root.textContent = "";
 document.documentElement.style.setProperty("--deliv-w", savedUi.delivW + "px");
+if (savedUi.delivH !== void 0) document.documentElement.style.setProperty("--deliv-h", savedUi.delivH + "px");
 function describe(e) {
   if (e instanceof ApiError) {
     const code = e.status ? `${e.code} ${e.status}` : e.code;
@@ -2831,7 +2876,7 @@ function saveProject(slug) {
   }
 }
 function readSavedUi() {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN) };
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN) };
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? "{}");
     if (!raw || typeof raw !== "object") return none;
@@ -2842,7 +2887,9 @@ function readSavedUi() {
       // An unknown or missing value means the default, not the last of whatever was written.
       delSort: o.delSort === "old" ? "old" : "new",
       // 非数も範囲外も clampDelivW が既定と 140..520 に落とす（Number 化が境界のデコード）。
-      delivW: clampDelivW(Number(o.delivW))
+      delivW: clampDelivW(Number(o.delivW)),
+      // 非数は未設定のまま（undefined）: 0 や NaN を高さにすると帯が潰れる。
+      delivH: clampDelivH(Number(o.delivH))
     };
   } catch {
     return none;
@@ -2855,7 +2902,9 @@ function saveUi(s) {
       staleDays: s.staleDays,
       delSort: s.delSort,
       // 幅の真実は CSS 変数: 控えを別に持つと必ず片方だけ古くなる。
-      delivW: clampDelivW(parseFloat(document.documentElement.style.getPropertyValue("--deliv-w") ?? ""))
+      delivW: clampDelivW(parseFloat(document.documentElement.style.getPropertyValue("--deliv-w") ?? "")),
+      // 高さも同じ: 控えを別に持つと必ず片方だけ古くなる。未設定は undefined で JSON から落ちる。
+      delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue("--deliv-h") ?? ""))
     }));
   } catch {
   }
@@ -3630,6 +3679,7 @@ var view = mount(root, {
   },
   // ドラッグを離した時とキーで動かした時だけ呼ばれる（pointermove では呼ばない）。
   onDelivWidth: () => saveUi(store),
+  onDelivHeight: () => saveUi(store),
   onDeleteDeliverable: (projectId, id) => {
     void doDeleteDeliverable(projectId, id);
   },

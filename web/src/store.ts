@@ -239,6 +239,17 @@ export function clampDelivW(w: number): number {
   return Number.isFinite(w) ? Math.min(520, Math.max(140, Math.round(w))) : 224;
 }
 
+/**
+ * 成果物ベルトの高さ。真実は CSS 変数 --deliv-h で、ここは範囲（120px〜画面の7割）を 1 箇所に
+ * 持つための clamp だけ。非数（--deliv-h 未設定・storage の壊れた値）は undefined = 未設定に落ちる
+ * — 呼び出し側は検査しなくてよい。0 や NaN を高さにして帯を潰さないため、既定は CSS の
+ * フォールバック（内容ぶん・34vh）に任せる。
+ */
+export function clampDelivH(h: number): number | undefined {
+  const max = Math.round((globalThis.innerHeight || 900) * 0.7);
+  return Number.isFinite(h) ? Math.min(max, Math.max(120, Math.round(h))) : undefined;
+}
+
 /** How many done cards show while the column is folded. */
 export const DONE_PREVIEW = 2;
 

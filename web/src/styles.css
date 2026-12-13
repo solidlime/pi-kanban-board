@@ -155,7 +155,10 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 
 /* 成果物 belt: pinned to the bottom edge, always on screen, its own height measured into
    --band-h so no surface has to guess how much room is left. */
-.band{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;flex-direction:column;background:var(--panel);border-top:1px solid var(--line);max-height:34vh;box-shadow:0 -8px 22px rgba(0,0,0,.18)}
+/* 高さは --deliv-h（境目のグリップのドラッグと ↑↓ が書く）。未設定なら今までどおり:
+   内容ぶんの高さで上限 34vh、中身は帯の中でスクロールする。:root には置かない —
+   theme.test.mjs は :root のカスタムプロパティを色トークンとして数える。 */
+.band{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;flex-direction:column;background:var(--panel);border-top:1px solid var(--line);height:var(--deliv-h,auto);max-height:var(--deliv-h,34vh);box-shadow:0 -8px 22px rgba(0,0,0,.18)}
 .band-h{display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid var(--line);flex:0 0 auto;min-height:42px}
 .band-h h2{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .band-h .grow{flex:1}
@@ -168,6 +171,11 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .band .p-list{display:grid;grid-template-columns:repeat(auto-fill,var(--deliv-w,224px));gap:8px}
 .del-grip{cursor:ew-resize;touch-action:none;user-select:none;padding:0 6px}
 body.resizing{cursor:ew-resize}
+body.resizing-v{cursor:ns-resize}
+/* 板と帯の境目のグリップ。見える線は .band の border-top 1px。触れる帯だけ 8px に広げる
+   （translateY(-50%) で帯の外へ半分はみ出す）。ボタンなので Tab で届き ↑↓ が効く。 */
+.band-resize{position:absolute;top:0;left:0;right:0;height:8px;transform:translateY(-50%);padding:0;border:0;background:transparent;cursor:ns-resize;touch-action:none;user-select:none;z-index:1}
+.band-resize:hover,.band-resize:focus-visible{background:var(--accent-line)}
 .band .p-row{background:var(--card-2);padding:8px 9px}
 .band .p-title{font-size:12.5px}
 .band .p-sub{margin-top:3px}
@@ -383,7 +391,8 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .col{max-height:none}
   /* 縦積みでは帯を固定しない: 板の後ろに流し、--band-h を見る計算をすべて素の値に戻す。 */
   #app{padding-bottom:0}
-  .band{position:static;max-height:none;box-shadow:none}
+  .band{position:static;max-height:none;height:auto;box-shadow:none}
+  .band-resize{display:none}
   .band .panel-body{overflow-y:visible;overscroll-behavior:auto}
   .panel{bottom:0}
   .selbar,.toast{bottom:16px}
