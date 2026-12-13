@@ -352,6 +352,10 @@ function kindOf(name, mime) {
   if (m.startsWith("text/") || m === "application/json" || DOC.test(name)) return "markdown";
   return "other";
 }
+function openHref(item) {
+  const kind = kindOf(item.name, item.mime);
+  return kind === "markdown" || kind === "html" || kind === "pdf" ? item.viewSrc : item.fileSrc;
+}
 function deliverableItems(list) {
   return list.map((d) => ({
     title: d.title,
@@ -384,7 +388,12 @@ function mountViewer(root2) {
   closeBtn.type = "button";
   closeBtn.textContent = "\xD7";
   closeBtn.title = "\u9589\u3058\u308B";
-  head.append(cap, count, closeBtn);
+  const openLink = el("a", "v-open");
+  openLink.textContent = "\u2197 \u5225\u30BF\u30D6\u3067\u958B\u304F";
+  openLink.target = "_blank";
+  openLink.rel = "noopener noreferrer";
+  openLink.title = "\u65B0\u3057\u3044\u30BF\u30D6\u3067\u958B\u304F";
+  head.append(cap, count, openLink, closeBtn);
   const body = el("div", "v-body");
   dlg.append(head, body);
   root2.append(dlg);
@@ -427,12 +436,14 @@ function mountViewer(root2) {
     cap.title = item.title;
     count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : "";
     count.hidden = list.length <= 1;
+    openLink.href = openHref(item);
   }
   function reset() {
     list = [];
     body.replaceChildren();
     cap.textContent = "";
     count.textContent = "";
+    openLink.removeAttribute("href");
   }
   function close() {
     reset();

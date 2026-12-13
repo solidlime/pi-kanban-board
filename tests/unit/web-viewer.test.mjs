@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import "./_load.mjs";
 
-const { kindOf } = await import("../../web/src/viewer.ts");
+const { kindOf, openHref } = await import("../../web/src/viewer.ts");
 
 test("an extension picks the box: image / video / pdf / markdown / html / other", () => {
   for (const n of ["a.png", "a.JPG", "a.jpeg", "a.gif", "a.webp"]) assert.equal(kindOf(n), "image", n);
@@ -65,6 +65,27 @@ test("html and markdown are sandboxed; a pdf is not", () => {
   // v1 #91: the pdf plugin does not paint inside a sandboxed frame, so the pdf branch gets none.
   const sandboxAttrs = [...viewer.matchAll(/setAttribute\('sandbox'/g)].length;
   assert.equal(sandboxAttrs, 2, 'exactly the html and markdown frames carry a sandbox');
+});
+
+const item = (name, mime) => ({ title: name, name, mime, fileSrc: "/file/1", viewSrc: "/view/1" });
+
+test("別タブで開く先: html/md/pdf は viewSrc、それ以外は fileSrc", () => {
+  // html は viewSrc でなければならない: /file は CSP 無しで同オリジンの text/html を返すため、
+  // 信頼できないアップロードのスクリプトがこのオリジンで走る。
+  assert.equal(openHref(item("notes.md")), "/view/1");
+  assert.equal(openHref(item("page.html")), "/view/1");
+  assert.equal(openHref(item("doc.pdf")), "/view/1");
+  for (const n of ["a.png", "clip.mp4", "pack.zip"]) assert.equal(openHref(item(n)), "/file/1", n);
+  assert.equal(openHref(item("x", "text/html; charset=utf-8")), "/view/1", "mime beats the name");
+  assert.equal(openHref(item("photo.bin", "video/mp4")), "/file/1");
+});
+
+test("ヘッダのリンクは新しいタブで開き、show が href を追う", () => {
+  assert.match(viewer, /target = '_blank'/);
+  assert.match(viewer, /rel = 'noopener noreferrer'/);
+  assert.match(viewer, /openLink\.href = openHref\(item\)/);
+  assert.match(viewer, /function reset\(\)[\s\S]*?openLink\.removeAttribute\('href'\)/,
+    "a closed viewer must not keep pointing at a gone item");
 });
 
 test("the deliverable list and the image thumbnails both go through the viewer", () => {

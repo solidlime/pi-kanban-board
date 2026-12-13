@@ -11,7 +11,8 @@ export interface ViewerItem {
   name: string;
   /** Raw bytes: the <img>, the <video>, the download link. */
   fileSrc: string;
-  /** The readable page: markdown, html, pdf. */
+  /** The readable page: markdown, html, pdf. Opening a new tab goes here for html too: /file ships
+   *  no CSP, so a bare text/html there would run on this origin. */
   viewSrc: string;
   /** Attachments are sniffed on upload, so their stored mime beats the name. */
   mime?: string;
@@ -34,6 +35,12 @@ export function kindOf(name: string, mime?: string): ViewerKind {
   if (m === 'text/html' || /\.html?$/i.test(name)) return 'html';
   if (m.startsWith('text/') || m === 'application/json' || DOC.test(name)) return 'markdown';
   return 'other';
+}
+
+/** Where "open in a new tab" goes: the sandboxed /view page for what it renders, the bytes otherwise. */
+export function openHref(item: ViewerItem): string {
+  const kind = kindOf(item.name, item.mime);
+  return kind === 'markdown' || kind === 'html' || kind === 'pdf' ? item.viewSrc : item.fileSrc;
 }
 
 /** `ref` is a path on the server's disk; the extension is the only kind a deliverable carries. */
@@ -79,7 +86,13 @@ export function mountViewer(root: HTMLElement): ViewerView {
   closeBtn.type = 'button';
   closeBtn.textContent = '×';
   closeBtn.title = '閉じる';
-  head.append(cap, count, closeBtn);
+  // count carries margin-left:auto, so it is what pushes this link (and the ✕) to the right.
+  const openLink = el('a', 'v-open');
+  openLink.textContent = '↗ 別タブで開く';
+  openLink.target = '_blank';
+  openLink.rel = 'noopener noreferrer';
+  openLink.title = '新しいタブで開く';
+  head.append(cap, count, openLink, closeBtn);
   const body = el('div', 'v-body');
   dlg.append(head, body);
   root.append(dlg);
@@ -131,6 +144,7 @@ export function mountViewer(root: HTMLElement): ViewerView {
     cap.title = item.title;
     count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : '';
     count.hidden = list.length <= 1;
+    openLink.href = openHref(item);
   }
 
   function reset() {
@@ -138,6 +152,7 @@ export function mountViewer(root: HTMLElement): ViewerView {
     body.replaceChildren();
     cap.textContent = '';
     count.textContent = '';
+    openLink.removeAttribute('href');
   }
 
   function close() {

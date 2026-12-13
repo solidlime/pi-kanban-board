@@ -376,6 +376,8 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 .v-h{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
 .v-cap{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .v-count{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* flex:0 0 auto: cap gets the ellipsis, this link must not. */
+.v-open{display:flex;align-items:center;flex:0 0 auto;font-size:12px;color:var(--accent);text-decoration:none;white-space:nowrap}
 .v-body{display:flex;align-items:center;justify-content:center;padding:10px;min-height:180px;max-height:calc(92vh - 48px);overflow:auto}
 .v-img{max-width:100%;max-height:calc(92vh - 72px);border-radius:8px;background:var(--bg)}
 .v-media{max-width:100%;max-height:calc(92vh - 72px);border-radius:8px;background:var(--bg)}
@@ -410,6 +412,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .toggle,.ic,.mv,.q-hit,.link,.d-foot button,.p-add button,.newproj button,.addrow button,.loop button{min-height:44px}
   .ic{min-width:44px}
   .thumb-x{min-width:0;min-height:0}
+  .v-open{min-height:44px}
   .card{padding:10px 12px}
   .q-hit{padding:10px 12px}
   .qres{max-height:min(70vh,520px)}
