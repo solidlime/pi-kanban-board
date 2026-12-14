@@ -58,11 +58,42 @@ test("中央の表は6列で、見出しは貼り付き・数字は等幅", () =
   assert.match(css, /@media \(max-width:1100px\)\{\s*\.rv\{grid-template-columns:minmax\(0,1fr\)\}/, "3 columns collapse to 1");
 });
 
-test("帯はタブ内の相対ブロック1本だけ: 画面下に貼り付く古い規則は消えている", () => {
-  const bands = css.split("\n").filter(l => l.startsWith(".band{"));
-  assert.equal(bands.length, 1, "a second .band rule wins by cascade and pins the band to the viewport");
-  assert.match(bands[0], /position:relative/);
-  assert.doesNotMatch(css, /\.band\{position:fixed/);
+test("帯は廃止: 成果物はレビュー欄のツールバーに集約されている", () => {
+  assert.doesNotMatch(render, /el\('section', 'band'\)/, "the tab no longer builds a band");
+  assert.doesNotMatch(render, /view\.band\.hidden/, "nothing gates a band on the tab toggle");
+  assert.doesNotMatch(css, /\.band\{/, "no .band rule survives in styles.css");
+  assert.match(render, /deliv\.append\(review\);/, "the tab holds the review surface only");
+});
+
+test("ツールバー: 追加欄・並び・表示切替がレビュー表の上に 1 行で並ぶ", () => {
+  assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
+  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup\);/);
+  assert.match(render, /rvMain\.append\(rvBar, delivTable, delivThumbs\);/, "the bar sits inside the scrolling column");
+  assert.match(render, /delivAddForm\.addEventListener\('submit'[\s\S]{0,200}onAddDeliverable/, "the band's add handler moved over unchanged");
+  assert.match(css, /\.rv-bar\{position:sticky;top:0/, "add and the toggles stay reachable down a long list");
+});
+
+test("表示切替は kb-deliv-mode に乗り、欠けた値は詳細へ戻る", () => {
+  assert.match(store, /delivMode: DelivMode;/);
+  assert.match(store, /delivMode: 'table',/, "a fresh store opens on the table");
+  assert.match(app, /const DELIV_MODE_KEY = 'kb-deliv-mode';/);
+  assert.match(app, /localStorage\.getItem\(DELIV_MODE_KEY\) === 'thumb' \? 'thumb' : 'table'/, "unknown or missing means the table");
+  assert.match(app, /store\.delivMode = readDelivMode\(\);/);
+  assert.match(app, /onDelivMode: mode => \{[\s\S]{0,120}saveDelivMode\(mode\);/, "the handler persists before drawing");
+  assert.match(render, /modeTable\.addEventListener\('click', \(\) => h\.onDelivMode\('table'\)\);/);
+  assert.match(render, /markMode\(view\.delivMode\.thumb, thumbs\);/, "the pressed button is the current view");
+  assert.match(render, /s\.projectId, s\.delivFilter, s\.delSort, s\.delivMode,/, "the mode is part of the redraw signature");
+});
+
+test("サムネ表示: 1 セル = 1 カードで、判定とコメントは詳細表と同じ部品", () => {
+  assert.match(render, /const linked = previewFor\(card, s\.deliverables\);[\s\S]{0,200}thumbButton\(linked\[0\], linked, 0\)/, "the first linked file is the cover");
+  assert.match(render, /if \(thumbs\) renderReviewThumbs\(view, s, cards, filter\);[\s\S]{0,60}else renderReviewTable\(view, s, cards, filter\);/, "only the visible view is built");
+  assert.match(render, /cell\.append\(title, meta, segs, bodyInput\(view, card, key\)\);/);
+  assert.match(render, /td\.append\(bodyInput\(view, card, key\)\);/, "the table reads the same comment helper");
+  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(view, card, key\)\);/, "no second copy of the verdict segments");
+  assert.match(render, /if \(used\.has\(d\.id\)\) continue;/, "orphan deliverables are the ones no card previews");
+  assert.match(render, /el\('div', 'rv-dim', '成果物なし'\)/);
+  assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(180px,1fr\)\)/);
 });
 
 test("フィルタ空欄は review: ラベル（大小無視）のカードを並べる", () => {

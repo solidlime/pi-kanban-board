@@ -80,44 +80,50 @@ test("テンプレート/ビューの画面入口は無い: テーマと密度�
   assert.match(render, /top\.append\(brand, pick, searchWrap, el\('div', 'grow'\), spin, notifBtn, themeBtn, densityBtn, tools\);/);
 });
 
-test("成果物の帯はタブの頭に移り、タブが閉じている間だけ隠れる", () => {
-  assert.match(render, /band\.id = 'deliverables';/);
-  // 板の下に残すと、全面タブの裏で帯だけが覗く。行き先はタブの一番上、Review Board の上。
-  assert.match(render, /deliv\.append\(band, review\);/,
-    "the band is the tab's top strip, not a sibling of the board");
-  assert.match(render, /root\.append\([\s\S]*?notifPane\.aside, deliv, toast\);/,
-    "the tab is the last surface in root");
+test("成果物タブはツールバー 1 行が唯一の操作列で、タブが閉じている間だけ隠れる", () => {
+  const css = read("styles.css");
+  // 帯は廃止: 中列のツールバー（追加・並び・表示切替）が唯一の操作列になった。
+  assert.doesNotMatch(render, /band\.id = 'deliverables';/, "the band is gone from render.ts");
+  assert.doesNotMatch(css, /\.band\{/, "and gone from styles.css");
+  assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
+  assert.match(render, /deliv\.append\(review\);/, "the tab holds the review surface and nothing above it");
+  assert.match(render, /root\.append\([\s\S]*?notifPane\.aside, deliv, toast\);/, "the tab is the last surface in root");
   assert.match(render, /const delivOn = s\.deliv && !s\.overview && !s\.graph && !s\.gantt && Boolean\(s\.projectId\);/);
-  assert.match(render, /view\.band\.hidden = !delivOn;/, "the band lives and dies with the tab");
-  // 全面表示の間は板も焦点も引っ込む: 帯だけ残すとタブの裏で板が覗く。
+  assert.match(render, /view\.deliv\.hidden = !delivOn;/, "the toolbar lives and dies with the tab");
+  // 全面表示の間は板も焦点も引っ込む: ツールバーだけ残すとタブの裏で板が覗く。
   assert.match(render, /if \(s\.focus \|\| s\.graph \|\| s\.overview \|\| s\.gantt \|\| s\.deliv\) view\.board\.hidden = true;/);
-  assert.match(render, /const shown = panelDeliverables\(s\);/, "the band keeps the old row generator");
 });
 
-test("帯の入力欄は描き直しで消えない", () => {
-  // The band redraws on every poll, so rebuilding its head row would throw away a half-typed title.
-  assert.match(render, /bandHead\.append\(bandCount, bandSort, bandGrip, el\('div', 'grow'\), bandForm\);/,
-    "the head row is built once, in mount()");
-  assert.doesNotMatch(render, /bandHead\.textContent = ''/, "a render must never clear the head");
-  assert.match(render, /view\.bandCount\.textContent = headText;/, "only the count and the sort label change");
+test("ツールバーの追加欄は描き直しで消えない", () => {
+  // The toolbar is built once, in mount(): rebuilding it on every poll would throw away a half-typed title.
+  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup\);/,
+    "the bar row is built once, in mount()");
+  assert.doesNotMatch(render, /rvBar\.textContent = ''/, "a render must never clear the bar");
+  assert.doesNotMatch(render, /delivAddForm\.textContent = ''/, "nor the add form");
+  assert.match(render, /view\.delivSort\.textContent = s\.delSort === 'old' \? '旧→新' : '新→旧';/,
+    "only the sort label and the mode marks change");
+  assert.match(render, /if \(!title\) return;[\s\S]{0,120}if \(ok\) delivAddInput\.value = '';/,
+    "the box is emptied on a successful add, never by a redraw");
 });
 
-test("成果物の列幅はドラッグで変わる: 1fr ではなく CSS 変数で決める", () => {
+test("サムネのグリッドは列数を固定せず、幅に応じて列を決める", () => {
   const css = read("styles.css");
-  const line = css.split("\n").find(l => l.startsWith(".band .p-list{"));
-  assert.ok(line, ".band .p-list is missing from styles.css");
-  // 1fr はドラッグしてもブレークポイントを跨ぐまで見た目が変わらず、操作が死んで見える。
-  assert.match(line, /repeat\(auto-fill,var\(--deliv-w,224px\)\)/);
-  assert.doesNotMatch(line, /1fr|minmax\(/);
-  assert.match(render, /clampDelivW\(/, "the drag and the keyboard share the one clamp");
+  const line = css.split("\n").find(l => l.startsWith(".rv-thumbs{"));
+  assert.ok(line, ".rv-thumbs is missing from styles.css");
+  // 固定の列数は中列の幅で潰れる。列は幅から決める（帯の列幅ドラッグの代わり）。
+  assert.match(line, /repeat\(auto-fill,minmax\(180px,1fr\)\)/);
+  assert.doesNotMatch(line, /repeat\(\d/, "a fixed column count collapses on a narrow tab");
+  // 900px 以下では同じ auto-fill のままセルを 140px まで縮める。
+  const narrow = css.slice(css.indexOf("@media (max-width:900px)"), css.indexOf("@media (max-width:600px)"));
+  assert.match(narrow, /\.rv-thumbs\{grid-template-columns:repeat\(auto-fill,minmax\(140px,1fr\)\)\}/);
 });
 
-test("--deliv-w は :root に置かない（theme テストが色トークンと読む）", () => {
-  const css = read("styles.css");
-  const at = css.indexOf(":root{");
-  assert.notEqual(at, -1);
-  assert.doesNotMatch(css.slice(at, css.indexOf("}", at)), /--deliv-w/);
-  assert.match(css, /var\(--deliv-w,224px\)/, "the fallback is the only initial value");
+test("表示切替は表示中の片方だけを組み、書きかけのコメントで描き直しを止める", () => {
+  assert.match(render, /view\.delivTable\.hidden = thumbs;\s*view\.delivThumbs\.hidden = !thumbs;/,
+    "exactly one of the two views is visible");
+  assert.match(render, /if \(view\.delivSig === sig\) return;/, "an unchanged signature is never rebuilt");
+  // 打っている最中に組み直すと入力が消える: 書きかけがある間は描き直さない（モード切替でも同じ）。
+  assert.match(render, /ae\.classList\.contains\('rv-body'\) && view\.deliv\.contains\(ae\) && ae\.value !== \(ae\.dataset\.saved \?\? ''\)/);
 });
 
 test("幅は保存され、復元で clamp され、同じキーに乗る", () => {
@@ -135,16 +141,20 @@ test("幅は保存され、復元で clamp され、同じキーに乗る", () =
   assert.match(render, /addEventListener\('pointerup'/, "the width is committed on release, not on every move");
 });
 
-test("帯の高さは --deliv-h 1本で決まり、未設定なら内容ぶん・上限 34vh", () => {
+test("中列は自前でスクロールし、ツールバーは上に貼り付く", () => {
   const css = read("styles.css");
-  const line = css.split("\n").find(l => l.startsWith(".band{"));
-  assert.ok(line, ".band is missing from styles.css");
-  // 未設定（--deliv-h なし）で今までどおり: 内容ぶんの高さ、上限 34vh。
-  assert.match(line, /height:var\(--deliv-h,auto\)/);
-  assert.match(line, /max-height:var\(--deliv-h,34vh\)/);
-  // グリップは .band の中: 帯は最後の表面で、独立要素にすると板との位置合わせが要る。
-  assert.match(render, /const bandResize = el\('button', 'band-resize'\)/);
-  assert.match(render, /band\.append\(bandHead, bandBody, bandResize\)/, "the grip rides inside the band");
+  const main = css.split("\n").find(l => l.startsWith(".rv-main{"));
+  assert.ok(main, ".rv-main is missing from styles.css");
+  assert.match(main, /overflow:auto/);
+  // 帯が高さを宣言した代わりに、中列が自分の高さに上限を持ってスクロールする。
+  assert.match(main, /max-height:70vh/);
+  const bar = css.split("\n").find(l => l.startsWith(".rv-bar{"));
+  assert.ok(bar, ".rv-bar is missing from styles.css");
+  assert.match(bar, /position:sticky;top:0/, "the bar rides the top of the column it scrolls in");
+  assert.match(render, /rvMain\.append\(rvBar, delivTable, delivThumbs\);/, "the bar is inside the scrolling column");
+  // グリップも高さ変数も無い: 帯を掴む要素は残っていない。
+  assert.doesNotMatch(render, /bandResize|bandGrip/);
+  assert.doesNotMatch(css, /\.band-resize/);
 });
 
 test("高さの範囲は 120px〜画面の7割で、clampDelivH 1箇所が持つ", () => {
@@ -153,58 +163,51 @@ test("高さの範囲は 120px〜画面の7割で、clampDelivH 1箇所が持つ
   assert.match(store, /Math\.round\([^;]*innerHeight[^;]*\* 0\.7\)/);
 });
 
-test("高さは kb.v2.ui に乗り、未設定は undefined のまま（0 で帯を潰さない）", () => {
-  assert.match(app, /delivH: clampDelivH\(Number\(o\.delivH\)\)/,
-    "a stored string or NaN is unset, and the range is enforced on read");
-  assert.match(app, /delivH: clampDelivH\(parseFloat\(document\.documentElement\.style\.getPropertyValue\('--deliv-h'\) \?\? ''\)\)/,
-    "the height rides in the same kb.v2.ui object, read off the CSS variable");
-  // 復元は最初の描画前。<html> に置くのは保存側の読み取りと同じ要素に揃えるため。
-  assert.match(app, /if \(savedUi\.delivH !== undefined\) document\.documentElement\.style\.setProperty\('--deliv-h'/);
-  assert.match(app, /onDelivHeight: \(\) => saveUi\(store\)/);
-  // 保存は離した時とキーだけ。pointermove のたびに書かない。
-  assert.match(render, /bandResize\.addEventListener\('pointerup'/);
-  assert.match(render, /if \(ev\.key !== 'ArrowUp' && ev\.key !== 'ArrowDown'\) return;/);
+test("表示モードは専用キーに乗り、kb.v2.ui には混ぜない", () => {
+  // 幅と高さは帯と一緒に消えた。残るのはモードだけで、寿命が違うのでキーを分ける。
+  assert.match(app, /const DELIV_MODE_KEY = 'kb-deliv-mode';/);
+  assert.doesNotMatch(app, /delivMode: s\.delivMode/, "the mode is not written into kb.v2.ui");
+  assert.doesNotMatch(app, /delivMode: o\.delivMode/, "and not read from it");
+  // 値は 'thumb' か 'table' の 2 つだけ: 壊れた値も未設定も詳細に戻る。
+  assert.match(app, /function saveDelivMode\(mode: DelivMode\): void \{[\s\S]{0,120}localStorage\.setItem\(DELIV_MODE_KEY, mode\)/);
+  assert.match(app, /catch \{ return 'table'; \}/, "a denied store means the table, not a crash on load");
 });
 
-test("900px 以下ではグリップを出さず、--deliv-h も高さに使わない", () => {
+test("1100px 以下ではレビュー 3 列を 1 列に積み、中列の高さ上限を外す", () => {
   const css = read("styles.css");
-  const at = css.indexOf("@media (max-width:900px)");
+  const at = css.indexOf("@media (max-width:1100px)");
   assert.notEqual(at, -1);
   const block = css.slice(at);
-  assert.match(block, /\.band\{position:static;max-height:none;height:auto;box-shadow:none\}/);
-  assert.match(block, /\.band-resize\{display:none\}/);
+  // 3 列のまま狭くすると表が潰れて読めない。狭いときは積む。
+  assert.match(block, /\.rv\{grid-template-columns:minmax\(0,1fr\)\}/);
+  assert.match(block, /\.rv-cards,\.rv-ev\{max-height:34vh\}/);
+  assert.match(block, /\.rv-main\{max-height:none\}/, "the column gives its height back when it is stacked");
 });
 
-test("グリップの当たり判定は 16px、見える線は 2px だけ", () => {
+test("ツールバーの境目は 1px の線だけ、詳細/サムネの 2 ボタンは 1 つの輪郭", () => {
   const css = read("styles.css");
-  const grip = css.split("\n").find(l => l.startsWith(".band-resize{"));
-  assert.ok(grip, ".band-resize is missing from styles.css");
-  // 8px では細すぎて掴めない。帯の下端に translateY(50%) なので、境目の上下 8px ずつが当たり範囲になる。
-  assert.match(grip, /height:16px/);
-  assert.match(grip, /bottom:0/, "the grip rides the band's bottom edge, between the strip and the table");
-  // 見える線は .band の下端 1px。グリップの広がりは透明な当たり判定だけ。
-  assert.match(css, /\.band\{position:relative;[^}]*border:1px solid var\(--line\)/);
-  // hover で塗るのは境目の 2px の線だけ。16px を塗るとセパレートが太く見える。
-  assert.match(css, /\.band-resize:hover::after,\.band-resize:focus-visible::after\{background:var\(--accent-line\)\}/);
-  // 見出しは min-height の中央寄せだけで逃げる。padding-top を足すと境目が間延びする。
-  const head = css.split("\n").find(l => l.startsWith(".band-h{"));
-  assert.ok(head, ".band-h is missing from styles.css");
-  assert.match(head, /padding:0 10px 0 14px/, "the head row must not pad itself away from the grip");
-  assert.match(head, /min-height:42px/);
+  const bar = css.split("\n").find(l => l.startsWith(".rv-bar{"));
+  assert.ok(bar, ".rv-bar is missing from styles.css");
+  // 帯との境目は 1px の線だけ。区切りを太らせると表が窮屈になる。
+  assert.match(bar, /border-bottom:1px solid var\(--line\)/);
+  assert.match(bar, /padding:8px 10px/);
+  // 2 ボタンは 1 つの輪郭: 端だけ丸め、間は角のまま（境目の線を増やさない）。
+  assert.match(css, /\.rv-mode\{display:inline-flex\}/);
+  assert.match(css, /\.rv-mode \.rv-seg\{margin:0;border-radius:0\}/);
+  assert.match(css, /\.rv-mode \.rv-seg:first-child\{border-radius:999px 0 0 999px\}/);
+  assert.match(css, /\.rv-mode \.rv-seg:last-child\{border-radius:0 999px 999px 0\}/);
 });
 
-test("帯のカードは自分の成果物番号を先頭に出し、カード参照は文言で見分ける", () => {
-  // sub の中身は id → kind → ref → カード の順。番号が2つ並ぶので、カード側は文言で区別する。
-  const at = render.indexOf("const sub = el('div', 'p-sub');");
-  assert.notEqual(at, -1, "renderDelivPanel lost its sub row");
-  const sub = render.slice(at, at + 700);
-  assert.match(sub, /^const sub = el\('div', 'p-sub'\);\s*sub\.append\(el\('span', 'chip cid', `#[$]\{d\.id\}`\)\);/,
-    "the deliverable's own number is the first chip");
-  assert.match(sub, /el\('span', 'chip kind', d\.kind\)/, "the kind chip stays");
-  assert.match(sub, /const link = el\('button', 'link', `カード #[$]\{d\.cardId\}`\);/, "the card sits outside the band, so it needs a word to tell it apart");
-  assert.match(sub, /link\.title = `カード #[$]\{d\.cardId\} を開く`;/);
-  // 差分描画は sig を見て飛ばす。d.id が sig に無いと番号が古いまま残る。
-  assert.match(render, /s\.deliverables\.map\(d => `[$]\{d\.id\}:/, "delivPanelSig already carries the id the sub now shows");
+test("詳細表の行は自分のカード番号と版を持ち、成果物は表紙の 1 枚から開く", () => {
+  // 帯のカードは行そのものになったので、カード参照の文言は要らなくなった。
+  assert.match(render, /td\.append\(el\('span', 'cid', '#' \+ card\.id\), el\('span', 'rv-v', 'v' \+ card\.version\)\);/,
+    "the row's own number leads the 更新 cell");
+  assert.doesNotMatch(render, /カード #/, "the word-based card reference is gone with the band");
+  assert.match(render, /const linked = deliverables\.filter\(d => d\.cardId === card\.id\);/, "the link is the cardId, not a chip");
+  assert.match(render, /if \(linked\.length\) cell\.append\(thumbButton\(linked\[0\], linked, 0\)\);/, "one cover per thumb cell");
+  // 差分描画は sig を見て飛ばす。id が sig に無いと番号が古いまま残る。
+  assert.match(render, /cards\.map\(c => \[c\.id, c\.version\]\)/, "the signature carries the card id the row shows");
+  assert.match(render, /s\.deliverables\.map\(d => \[d\.id, d\.cardId \?\? '', d\.kind, d\.ref\]\)/, "and the deliverable id");
 });
 
 // 390px 級ではヘッダーが画面の半分近くを食う。畳まずに全ボタンを残すのが確定仕様なので、
@@ -233,8 +236,8 @@ test("ヘッダーの入力は 16px のまま（iOS の focus ズームを避け
   assert.match(block, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select,textarea\{font-size:16px;min-height:44px\}/);
   // 高さだけ 32px に落とす。font-size は書かない（汎用規則の 16px を継承させる）。
   assert.match(block, /\.top input:not\(\[type=checkbox\]\):not\(\[type=radio\]\)\{min-height:32px;padding:3px 8px\}/);
-  assert.match(block, /\.band-h \.p-add input\{width:auto;min-width:0;min-height:36px\}/,
-    "170px fixed width pushes the band header past 390px");
+  assert.match(block, /\.rv-bar \.p-add input\{width:auto;min-width:0;min-height:36px\}/,
+    "the 170px fixed width in .rv-bar .p-add input pushes the toolbar past 390px");
 });
 
 test("検索結果行とカード追加ボタンは 44px のまま", () => {

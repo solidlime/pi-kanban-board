@@ -153,42 +153,18 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .fr-h{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
 .fr-h .grow{flex:1}
 
-/* 成果物タブ: 帯（成果物ストリップ）を一番上に、その下に Review Board。板の代わりに全面を
-   使い、帯は板の下ではなくタブの頭に置く（成果物を見てから判定する順に読める）。 */
-/* 高さは --deliv-h（境目のグリップのドラッグと ↑↓ が書く）。未設定なら今までどおり:
-   内容ぶんの高さで上限 34vh、中身は帯の中でスクロールする。:root には置かない —
-   theme.test.mjs は :root のカスタムプロパティを色トークンとして数える。 */
+/* 成果物タブ: レビュー面が全面。帯は無い —— ツールバー 1 行（追加・並び・表示切替）が唯一の操作列。 */
 .deliv{display:flex;flex-direction:column;gap:12px;padding:12px 16px 16px;min-height:0}
-.band{position:relative;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:10px;height:var(--deliv-h,auto);max-height:var(--deliv-h,34vh)}
-/* 見出しのボタンは min-height 42px の中央に来るので、グリップの内側 8px には入らない
-   （padding-top で逃がすと境目の見た目が間延びする）。 */
-.band-h{display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid var(--line);flex:0 0 auto;min-height:42px}
-.band-h h2{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
-.band-h .grow{flex:1}
-.band-h .p-add{margin:0;display:flex;gap:6px}
-.band-h .p-add input{width:170px;font-size:12px}
-.band .panel-body{padding:10px 14px 14px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
-/* 列幅は --deliv-w（グリップのドラッグと ←→ が書く）。1fr にすると幅を変えても
-   ブレークポイントを跨ぐまで見た目が動かず、操作が死んで見える。:root には置かない —
-   theme.test.mjs は :root のカスタムプロパティを色トークンとして数える。 */
-.band .p-list{display:grid;grid-template-columns:repeat(auto-fill,var(--deliv-w,224px));gap:8px}
-.del-grip{cursor:ew-resize;touch-action:none;user-select:none;padding:0 6px}
-body.resizing{cursor:ew-resize}
-body.resizing-v{cursor:ns-resize}
-/* 帯と Review Board の境目のグリップ。見える線は .band の border-bottom 1px。
-   （translateY(-50%) で帯の内外へ 8px ずつはみ出す）。ボタンなので Tab で届き ↑↓ が効く。 */
-.band-resize{position:absolute;bottom:0;left:0;right:0;height:16px;transform:translateY(50%);padding:0;border:0;background:transparent;cursor:ns-resize;touch-action:none;user-select:none;z-index:1}
-/* 触れる帯は 16px のまま、見えるのは境目の上 2px の線だけ。汎用の button:hover が
-   背景を塗るので、要素側で打ち消す（打ち消さないと hover で 16px の帯が光る）。 */
-.band-resize:hover,.band-resize:focus-visible{background:transparent}
-.band-resize::after{content:'';position:absolute;left:0;right:0;top:50%;height:2px;transform:translateY(-50%);background:transparent}
-.band-resize:hover::after,.band-resize:focus-visible::after{background:var(--accent-line)}
-.band .p-row{background:var(--card-2);padding:8px 9px}
-.band .p-title{font-size:12.5px}
-.band .p-sub{margin-top:3px}
-/* .p-row .cid は右寄せだが、帯の sub では成果物番号を先頭に置く。 */
-.band .p-sub .cid{margin-left:0}
-.band .p-row img{max-height:64px;width:100%;object-fit:cover;border-radius:4px;margin-top:6px}
+/* ツールバーは表の上に貼り付く: 長い一覧を送っても切替と追加が消えない。 */
+.rv-bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--card)}
+.rv-bar .grow{flex:1}
+.rv-bar .p-add{margin:0;display:flex;gap:6px}
+.rv-bar .p-add input{width:170px;font-size:12px}
+/* 詳細/サムネの 2 ボタンは 1 つの輪郭に見せる（.rv-seg の丸は端だけ残す）。 */
+.rv-mode{display:inline-flex}
+.rv-mode .rv-seg{margin:0;border-radius:0}
+.rv-mode .rv-seg:first-child{border-radius:999px 0 0 999px}
+.rv-mode .rv-seg:last-child{border-radius:0 999px 999px 0}
 
 /* Review Board: 左=ラベルで絞ったカード、中=成果物と判定の表、右=イベント。
    3 列は 1100px で畳む（下の @media）。 */
@@ -234,6 +210,16 @@ body.resizing-v{cursor:ns-resize}
 .rv-upd{white-space:nowrap;font-size:11.5px;color:var(--muted)}
 .rv-upd .cid{margin-right:6px}
 .rv-v{font-variant-numeric:tabular-nums;color:var(--muted)}
+/* サムネ表示: 1 セル = 1 カード。表と同じ部品（判定・コメント）を縦に積むだけ。 */
+.rv-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;padding:10px 12px}
+.rv-tc{display:flex;flex-direction:column;gap:5px;min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card-2)}
+.rv-tc.picked{border-color:var(--accent-line);box-shadow:inset 2px 0 0 var(--accent)}
+/* 孤立成果物: カードに紐付かないもの。破線で「判定の対象ではない」ことを示す。 */
+.rv-tc.orphan{border-style:dashed}
+.rv-tc .rv-thumb{width:100%;height:96px;margin:0}
+.rv-tc .rv-dim{display:flex;align-items:center;justify-content:center;height:96px;border:1px dashed var(--line);border-radius:6px}
+.rv-tc .rv-title{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-tmeta{display:flex;flex-wrap:wrap;gap:4px}
 .rv-ev{display:flex;flex-direction:column;gap:4px;max-height:60vh;overflow-y:auto;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
 .rv-ev-row{display:flex;flex-wrap:wrap;gap:6px;padding:4px 6px;border-radius:6px;background:var(--card-2)}
 .rv-ev-k{color:var(--accent)}
@@ -451,11 +437,8 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .top{padding:5px 8px;gap:5px}
   .board{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);overflow-x:visible;height:auto;min-height:0;padding:12px;gap:10px}
   .col{max-height:none}
-  /* 縦積みでは帯を固定しない: 板の後ろに流し、--band-h を見る計算をすべて素の値に戻す。 */
+  /* 縦積みでは板の後ろに流す: --band-h を見る計算を素の値に戻す。 */
   #app{padding-bottom:0}
-  .band{position:static;max-height:none;height:auto;box-shadow:none}
-  .band-resize{display:none}
-  .band .panel-body{overflow-y:visible;overscroll-behavior:auto}
   .panel{bottom:0}
   .selbar,.toast{bottom:16px}
   .cards{overflow-y:visible}
@@ -477,7 +460,8 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .d-foot{flex-wrap:wrap}
   .d-foot select{max-width:45vw}
   .p-add button{min-height:36px}
-  .band-h .p-add input{width:auto;min-width:0;min-height:36px}
+  .rv-bar .p-add input{width:auto;min-width:0;min-height:36px}
+  .rv-thumbs{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
   .v-open{min-height:36px}
   /* ヘッダーは 390px では固定費。畳まない（全ボタン常設）代わりに高さだけ落とす。
      44px の汎用規則と特異度が並ぶので、必ずその後に置くこと。 */

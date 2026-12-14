@@ -162,6 +162,7 @@ function createStore() {
     ganttScale: "week",
     deliv: false,
     delivFilter: "",
+    delivMode: "table",
     q: "",
     hits: null,
     searchAll: false,
@@ -257,12 +258,6 @@ function cardsInColumn(s, columnId) {
     if (c.columnId === columnId && c.projectId === s.projectId) out.push(c);
   }
   return out.sort((a, b) => b.priority - a.priority || a.id - b.id);
-}
-function panelDeliverables(s) {
-  const q = s.q.trim().toLowerCase();
-  const list = q ? s.deliverables.filter((d) => d.title.toLowerCase().includes(q)) : s.deliverables;
-  const dir = s.delSort === "old" ? 1 : -1;
-  return [...list].sort((a, b) => (a.id - b.id) * dir);
 }
 function clampDelivW(w) {
   return Number.isFinite(w) ? Math.min(520, Math.max(140, Math.round(w))) : 224;
@@ -1020,111 +1015,6 @@ function mount(root2, h) {
   const focusEmpty = el3("div", "focus-empty", "\u7740\u624B\u3067\u304D\u308B\u30AB\u30FC\u30C9\u306F\u306A\u3044\uFF08\u5168\u90E8\u30D6\u30ED\u30C3\u30AF\u4E2D\u304B\u5B8C\u4E86\uFF09");
   focusEmpty.hidden = true;
   focus.append(focusHead, focusList, focusEmpty);
-  const band = el3("section", "band");
-  band.id = "deliverables";
-  band.hidden = true;
-  const bandHead = el3("div", "band-h");
-  const bandBody = el3("div", "panel-body");
-  const bandCount = el3("span");
-  const bandSort = el3("button", "ic del-sort");
-  bandSort.type = "button";
-  bandSort.addEventListener("click", () => h.onToggleDelSort());
-  const bandGrip = el3("button", "ic del-grip", "\u2194");
-  bandGrip.type = "button";
-  bandGrip.title = "\u30C9\u30E9\u30C3\u30B0\u3067\u5E45\u3092\u5909\u3048\u308B\uFF08\u2190\u2192\u30AD\u30FC\u3067\u3082\uFF09";
-  bandGrip.setAttribute("aria-label", "\u6210\u679C\u7269\u306E\u5217\u5E45\u3092\u5909\u3048\u308B");
-  const delivWidth = () => clampDelivW(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--deliv-w")));
-  const setDelivW = (w) => {
-    document.documentElement.style.setProperty("--deliv-w", clampDelivW(w) + "px");
-  };
-  let dragFrom = 0;
-  let dragX = 0;
-  bandGrip.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0) return;
-    dragFrom = delivWidth();
-    dragX = ev.clientX;
-    bandGrip.setPointerCapture(ev.pointerId);
-    document.body.classList.add("resizing");
-  });
-  bandGrip.addEventListener("pointermove", (ev) => {
-    if (bandGrip.hasPointerCapture(ev.pointerId)) setDelivW(dragFrom + ev.clientX - dragX);
-  });
-  const endDrag = (ev) => {
-    bandGrip.releasePointerCapture(ev.pointerId);
-    document.body.classList.remove("resizing");
-    h.onDelivWidth();
-  };
-  bandGrip.addEventListener("pointerup", (ev) => {
-    if (!bandGrip.hasPointerCapture(ev.pointerId)) return;
-    setDelivW(dragFrom + ev.clientX - dragX);
-    endDrag(ev);
-  });
-  bandGrip.addEventListener("pointercancel", (ev) => {
-    if (bandGrip.hasPointerCapture(ev.pointerId)) endDrag(ev);
-  });
-  bandGrip.addEventListener("keydown", (ev) => {
-    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
-    ev.preventDefault();
-    setDelivW(delivWidth() + (ev.key === "ArrowRight" ? 16 : -16));
-    h.onDelivWidth();
-  });
-  const bandResize = el3("button", "band-resize");
-  bandResize.type = "button";
-  bandResize.title = "\u30C9\u30E9\u30C3\u30B0\u3067\u9AD8\u3055\u3092\u5909\u3048\u308B\uFF08\u2191\u2193\u30AD\u30FC\u3067\u3082\uFF09";
-  bandResize.setAttribute("aria-label", "\u6210\u679C\u7269\u306E\u5E2F\u306E\u9AD8\u3055\u3092\u5909\u3048\u308B");
-  const setDelivH = (h2) => {
-    const px = clampDelivH(h2);
-    if (px === void 0) return;
-    document.documentElement.style.setProperty("--deliv-h", px + "px");
-  };
-  let heightFrom = 0;
-  let heightY = 0;
-  bandResize.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0) return;
-    heightFrom = band.offsetHeight;
-    heightY = ev.clientY;
-    bandResize.setPointerCapture(ev.pointerId);
-    document.body.classList.add("resizing-v");
-  });
-  bandResize.addEventListener("pointermove", (ev) => {
-    if (bandResize.hasPointerCapture(ev.pointerId)) setDelivH(heightFrom + heightY - ev.clientY);
-  });
-  const endHeightDrag = (ev) => {
-    bandResize.releasePointerCapture(ev.pointerId);
-    document.body.classList.remove("resizing-v");
-    h.onDelivHeight();
-  };
-  bandResize.addEventListener("pointerup", (ev) => {
-    if (!bandResize.hasPointerCapture(ev.pointerId)) return;
-    setDelivH(heightFrom + heightY - ev.clientY);
-    endHeightDrag(ev);
-  });
-  bandResize.addEventListener("pointercancel", (ev) => {
-    if (bandResize.hasPointerCapture(ev.pointerId)) endHeightDrag(ev);
-  });
-  bandResize.addEventListener("keydown", (ev) => {
-    if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
-    ev.preventDefault();
-    setDelivH(band.offsetHeight + (ev.key === "ArrowUp" ? 16 : -16));
-    h.onDelivHeight();
-  });
-  const bandForm = el3("form", "p-add");
-  const bandInput = el3("input");
-  bandInput.placeholder = "\u6210\u679C\u7269\u3092\u8FFD\u52A0";
-  bandInput.setAttribute("aria-label", "add deliverable");
-  const bandAdd = el3("button", void 0, "\u8FFD\u52A0");
-  bandAdd.type = "submit";
-  bandForm.append(bandInput, bandAdd);
-  bandForm.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const title = bandInput.value.trim();
-    if (!title) return;
-    void h.onAddDeliverable(title).then((ok) => {
-      if (ok) bandInput.value = "";
-    });
-  });
-  bandHead.append(bandCount, bandSort, bandGrip, el3("div", "grow"), bandForm);
-  band.append(bandHead, bandBody, bandResize);
   const deliv = el3("section", "deliv");
   deliv.hidden = true;
   const review = el3("div", "rv");
@@ -1139,6 +1029,36 @@ function mount(root2, h) {
   delivFilter.addEventListener("input", () => h.onDelivFilter(delivFilter.value));
   const delivCards = el3("div", "rv-cards");
   rvSide.append(rvSideHead, delivFilter, delivCards);
+  const rvBar = el3("div", "rv-bar");
+  const delivAddForm = el3("form", "p-add");
+  const delivAddInput = el3("input");
+  delivAddInput.placeholder = "\u6210\u679C\u7269\u3092\u8FFD\u52A0";
+  delivAddInput.setAttribute("aria-label", "add deliverable");
+  const delivAddBtn = el3("button", void 0, "\u8FFD\u52A0");
+  delivAddBtn.type = "submit";
+  delivAddForm.append(delivAddInput, delivAddBtn);
+  delivAddForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const title = delivAddInput.value.trim();
+    if (!title) return;
+    void h.onAddDeliverable(title).then((ok) => {
+      if (ok) delivAddInput.value = "";
+    });
+  });
+  const delivSort = el3("button", "ic del-sort");
+  delivSort.type = "button";
+  delivSort.addEventListener("click", () => h.onToggleDelSort());
+  const modeTable = el3("button", "rv-seg", "\u8A73\u7D30");
+  modeTable.type = "button";
+  modeTable.title = "\u8868\u3067\u8868\u793A";
+  modeTable.addEventListener("click", () => h.onDelivMode("table"));
+  const modeThumb = el3("button", "rv-seg", "\u30B5\u30E0\u30CD");
+  modeThumb.type = "button";
+  modeThumb.title = "\u30B5\u30E0\u30CD\u30A4\u30EB\u3067\u8868\u793A";
+  modeThumb.addEventListener("click", () => h.onDelivMode("thumb"));
+  const modeGroup = el3("div", "rv-mode");
+  modeGroup.append(modeTable, modeThumb);
+  rvBar.append(delivAddForm, el3("div", "grow"), delivSort, modeGroup);
   const delivTable = el3("table", "rv-table");
   const rvThead = el3("thead");
   const rvHrow = el3("tr");
@@ -1146,15 +1066,17 @@ function mount(root2, h) {
   rvThead.append(rvHrow);
   const delivBody = el3("tbody");
   delivTable.append(rvThead, delivBody);
+  const delivThumbs = el3("div", "rv-thumbs");
+  delivThumbs.hidden = true;
   const rvMain = el3("section", "rv-main");
-  rvMain.append(delivTable);
+  rvMain.append(rvBar, delivTable, delivThumbs);
   const rvEvents = el3("section", "rv-events");
   const rvEventsHead = el3("div", "rv-h");
   rvEventsHead.append(el3("h2", void 0, "\u30A4\u30D9\u30F3\u30C8"));
   const delivEvents = el3("div", "rv-ev");
   rvEvents.append(rvEventsHead, delivEvents);
   review.append(rvSide, rvMain, rvEvents);
-  deliv.append(band, review);
+  deliv.append(review);
   document.addEventListener("pointerdown", (ev) => {
     const target = ev.target;
     if (qres.hidden || !target || searchWrap.contains(target)) return;
@@ -1228,14 +1150,12 @@ function mount(root2, h) {
     toast,
     toastMsg,
     toastUndo,
-    band,
-    bandCount,
-    bandSort,
-    bandBody,
-    bandSig: "",
     deliv,
     delivBtn,
     delivFilter,
+    delivSort,
+    delivMode: { table: modeTable, thumb: modeThumb },
+    delivThumbs,
     delivCount,
     delivCards,
     delivTable,
@@ -1554,64 +1474,6 @@ function focusRow(key, h) {
   row.append(head, title, meta, moves);
   return row;
 }
-function delivPanelSig(s) {
-  return [
-    s.projectId,
-    s.delSort,
-    s.q,
-    ...s.deliverables.map((d) => `${d.id}:${d.title}:${d.kind}:${d.cardId ?? ""}`)
-  ].join("");
-}
-function renderDelivPanel(view2, s) {
-  const sig = delivPanelSig(s);
-  if (view2.bandSig === sig) return;
-  view2.bandSig = sig;
-  const shown = panelDeliverables(s);
-  const total = s.deliverables.length;
-  const headText = shown.length === total ? `\u6210\u679C\u7269 (${total})` : `\u7D5E\u8FBC\u4E2D ${shown.length} / \u5168 ${total} \u679A`;
-  view2.bandCount.textContent = headText;
-  view2.bandSort.textContent = s.delSort === "old" ? "\u65E7\u2192\u65B0" : "\u65B0\u2192\u65E7";
-  view2.bandSort.title = s.delSort === "old" ? "\u53E4\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u65B0\u3057\u3044\u9806\uFF09" : "\u65B0\u3057\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u53E4\u3044\u9806\uFF09";
-  view2.bandSort.setAttribute("aria-pressed", String(s.delSort === "old"));
-  view2.bandBody.textContent = "";
-  const list = el3("div", "p-list");
-  if (!total) list.append(el3("div", "p-empty", "\u6210\u679C\u7269\u306F\u307E\u3060\u306A\u3044"));
-  else if (!shown.length) list.append(el3("div", "p-empty", "\u4E00\u81F4\u3059\u308B\u6210\u679C\u7269\u304C\u7121\u3044"));
-  for (const [i, d] of shown.entries()) {
-    const row = el3("div", "p-row");
-    const main = el3("div", "p-main");
-    const t = el3("div", "p-title", d.title);
-    t.title = d.title;
-    main.append(t);
-    const sub = el3("div", "p-sub");
-    sub.append(el3("span", "chip cid", `#${d.id}`));
-    sub.append(el3("span", "chip kind", d.kind));
-    if (d.ref) sub.append(refLink(d, shown, i));
-    if (d.cardId !== null && d.cardId !== void 0) {
-      const link = el3("button", "link", `\u30AB\u30FC\u30C9 #${d.cardId}`);
-      link.type = "button";
-      link.title = `\u30AB\u30FC\u30C9 #${d.cardId} \u3092\u958B\u304F`;
-      link.addEventListener("click", () => {
-        const key = cardKey(s.projectId, d.cardId);
-        if (s.cards[key]) view2.h.onOpen(key);
-        else showToast(view2, `\u30AB\u30FC\u30C9 #${d.cardId} \u306F\u3082\u3046\u7121\u3044`);
-      });
-      sub.append(link);
-    }
-    main.append(sub);
-    const shot = refImageThumb(d, shown, i);
-    if (shot) main.append(shot);
-    const thumbs = thumbStrip(s.attachments.filter((a) => a.deliverableId === d.id), d.projectId);
-    if (thumbs) main.append(thumbs);
-    const rm = el3("button", "ic", "\xD7");
-    rm.type = "button";
-    rm.title = "\u6210\u679C\u7269\u3092\u524A\u9664";
-    rm.addEventListener("click", () => view2.h.onDeleteDeliverable(d.projectId, d.id));
-    row.append(main, rm);
-    list.append(row);
-  }
-  view2.bandBody.append(list);
-}
 var VERDICTS = [
   { label: "pass", text: "\u5408\u683C" },
   { label: "retake", text: "\u30EA\u30C6\u30A4\u30AF" },
@@ -1633,20 +1495,34 @@ function renderReview(view2, s) {
     s.projectId,
     s.delivFilter,
     s.delSort,
+    s.delivMode,
     cards.map((c) => [c.id, c.version]),
     s.deliverables.map((d) => [d.id, d.cardId ?? "", d.kind, d.ref]),
     s.timeline.slice(-40).map((e) => [e.seq ?? 0, e.kind])
   ]);
   if (view2.delivSig === sig) return;
   const ae = document.activeElement;
-  if (ae instanceof HTMLInputElement && ae.classList.contains("rv-body") && view2.delivTable.contains(ae) && ae.value !== (ae.dataset.saved ?? "")) return;
+  if (ae instanceof HTMLInputElement && ae.classList.contains("rv-body") && view2.deliv.contains(ae) && ae.value !== (ae.dataset.saved ?? "")) return;
   view2.delivSig = sig;
   if (document.activeElement !== view2.delivFilter) view2.delivFilter.value = s.delivFilter;
-  renderReviewCards(view2, s, cards, filter);
-  renderReviewTable(view2, s, cards, filter);
+  view2.delivSort.textContent = s.delSort === "old" ? "\u65E7\u2192\u65B0" : "\u65B0\u2192\u65E7";
+  view2.delivSort.title = s.delSort === "old" ? "\u53E4\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u65B0\u3057\u3044\u9806\uFF09" : "\u65B0\u3057\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u53E4\u3044\u9806\uFF09";
+  view2.delivSort.setAttribute("aria-pressed", String(s.delSort === "old"));
+  const thumbs = s.delivMode === "thumb";
+  const markMode = (b, on) => {
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+  };
+  markMode(view2.delivMode.table, !thumbs);
+  markMode(view2.delivMode.thumb, thumbs);
+  view2.delivTable.hidden = thumbs;
+  view2.delivThumbs.hidden = !thumbs;
+  renderReviewCards(view2, cards, filter);
+  if (thumbs) renderReviewThumbs(view2, s, cards, filter);
+  else renderReviewTable(view2, s, cards, filter);
   renderReviewEvents(view2, s);
 }
-function renderReviewCards(view2, s, cards, filter) {
+function renderReviewCards(view2, cards, filter) {
   const tally = { pass: 0, retake: 0, hold: 0 };
   for (const c of cards) {
     const v = verdictOf(c);
@@ -1677,7 +1553,7 @@ function renderReviewCards(view2, s, cards, filter) {
     row.addEventListener("click", () => {
       rvPicked = key;
       for (const n of view2.delivCards.querySelectorAll(".rv-card")) n.classList.toggle("picked", n === row);
-      for (const tr of rvRows.values()) tr.classList.toggle("picked", tr.dataset.key === key);
+      for (const cell of rvRows.values()) cell.classList.toggle("picked", cell.dataset.key === key);
       rvRows.get(key)?.scrollIntoView({ block: "center" });
     });
     view2.delivCards.append(row);
@@ -1710,12 +1586,70 @@ function renderReviewTable(view2, s, cards, filter) {
     view2.delivBody.append(tr);
   }
 }
+function renderReviewThumbs(view2, s, cards, filter) {
+  view2.delivThumbs.textContent = "";
+  rvRows = /* @__PURE__ */ new Map();
+  if (!cards.length) {
+    view2.delivThumbs.append(el3("div", "rv-empty", filter ? "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044" : "review: \u30E9\u30D9\u30EB\u306E\u30AB\u30FC\u30C9\u304C\u7121\u3044"));
+  }
+  for (const card of cards) {
+    const key = cardKey(card.projectId, card.id);
+    const cell = el3("div", "rv-tc" + (rvPicked === key ? " picked" : ""));
+    cell.dataset.key = key;
+    const linked = previewFor(card, s.deliverables);
+    if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
+    else cell.append(el3("div", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
+    const title = el3("div", "rv-title", card.title);
+    title.title = card.title;
+    const meta = el3("div", "rv-tmeta");
+    const run = labelValue(card, "run:");
+    if (run) meta.append(el3("span", "chip run", run));
+    meta.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
+    const segs = el3("div", "rv-verdict");
+    segs.append(...verdictSegs(view2, card, key));
+    cell.append(title, meta, segs, bodyInput(view2, card, key));
+    rvRows.set(key, cell);
+    view2.delivThumbs.append(cell);
+  }
+  const used = /* @__PURE__ */ new Set();
+  for (const c of Object.values(s.cards)) for (const d of previewFor(c, s.deliverables)) used.add(d.id);
+  for (const d of s.deliverables) {
+    if (used.has(d.id)) continue;
+    const cell = el3("div", "rv-tc orphan");
+    const title = el3("div", "rv-title", d.title);
+    title.title = d.title;
+    cell.append(title, thumbButton(d, [d], 0));
+    view2.delivThumbs.append(cell);
+  }
+}
 function previewFor(card, deliverables) {
   const linked = deliverables.filter((d) => d.cardId === card.id);
   if (linked.length) return linked;
   const v = (labelValue(card, "run:") ?? card.title).toLowerCase();
   const hit = v ? deliverables.find((d) => d.ref.toLowerCase().includes(v) || d.title.toLowerCase().includes(v)) : void 0;
   return hit ? [hit] : [];
+}
+function thumbButton(d, list, index) {
+  const open = el3("button", "rv-thumb");
+  open.type = "button";
+  open.title = d.title;
+  if (REF_IMAGE.test(d.ref)) {
+    const img = el3("img");
+    img.loading = "lazy";
+    img.src = deliverableFileSrc(d.projectId, d.id);
+    img.alt = d.title;
+    open.append(img);
+  } else if (REF_VIDEO.test(d.ref)) {
+    const vid = el3("video");
+    vid.muted = true;
+    vid.preload = "metadata";
+    vid.src = deliverableFileSrc(d.projectId, d.id);
+    open.append(vid);
+  } else {
+    open.append(el3("span", "chip kind", d.kind));
+  }
+  open.addEventListener("click", () => theViewer().open(deliverableItems(list), index));
+  return open;
 }
 function delivCell(s, card) {
   const td = el3("td", "rv-deliv");
@@ -1724,29 +1658,7 @@ function delivCell(s, card) {
     td.append(el3("span", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
     return td;
   }
-  const items = deliverableItems(linked);
-  for (const [i, d] of linked.entries()) {
-    const open = el3("button", "rv-thumb");
-    open.type = "button";
-    open.title = d.title;
-    if (REF_IMAGE.test(d.ref)) {
-      const img = el3("img");
-      img.loading = "lazy";
-      img.src = deliverableFileSrc(d.projectId, d.id);
-      img.alt = d.title;
-      open.append(img);
-    } else if (REF_VIDEO.test(d.ref)) {
-      const vid = el3("video");
-      vid.muted = true;
-      vid.preload = "metadata";
-      vid.src = deliverableFileSrc(d.projectId, d.id);
-      open.append(vid);
-    } else {
-      open.append(el3("span", "chip kind", d.kind));
-    }
-    open.addEventListener("click", () => theViewer().open(items, i));
-    td.append(open);
-  }
+  for (const [i, d] of linked.entries()) td.append(thumbButton(d, linked, i));
   return td;
 }
 function whatCell(card) {
@@ -1763,22 +1675,24 @@ function stageCell(s, card) {
   td.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
   return td;
 }
-function verdictCell(view2, card, key) {
-  const td = el3("td", "rv-verdict");
+function verdictSegs(view2, card, key) {
   const active = verdictOf(card);
-  for (const v of VERDICTS) {
+  return VERDICTS.map((v) => {
     const on = active === v.label;
     const b = el3("button", "rv-seg" + (on ? " on " + v.label : ""), v.text);
     b.type = "button";
     b.setAttribute("aria-pressed", String(on));
     b.title = on ? "\u3082\u3046\u4E00\u5EA6\u62BC\u3059\u3068\u5224\u5B9A\u3092\u5916\u3059" : v.text + " \u306B\u3059\u308B";
     b.addEventListener("click", () => view2.h.onVerdict(key, on ? null : v.label));
-    td.append(b);
-  }
+    return b;
+  });
+}
+function verdictCell(view2, card, key) {
+  const td = el3("td", "rv-verdict");
+  td.append(...verdictSegs(view2, card, key));
   return td;
 }
-function bodyCell(view2, card, key) {
-  const td = el3("td");
+function bodyInput(view2, card, key) {
   const input = el3("input", "rv-body");
   input.value = card.body ?? "";
   input.placeholder = "\u30B3\u30E1\u30F3\u30C8\uFF08Enter \u304B\u6B04\u5916\u30AF\u30EA\u30C3\u30AF\u3067\u4FDD\u5B58\uFF09";
@@ -1796,7 +1710,11 @@ function bodyCell(view2, card, key) {
     }
   });
   input.addEventListener("blur", commit);
-  td.append(input);
+  return input;
+}
+function bodyCell(view2, card, key) {
+  const td = el3("td");
+  td.append(bodyInput(view2, card, key));
   return td;
 }
 function updatedCell(card) {
@@ -1867,62 +1785,7 @@ function renderFocus(view2, s) {
   }
 }
 var REF_IMAGE = /\.(png|jpe?g|gif|webp)$/i;
-var refName = (ref) => ref.split(/[\\/]/).pop() || ref;
 var theViewer = sharedViewer;
-function refLink(d, list, index) {
-  const link = el3("button", "chip", refName(d.ref));
-  link.type = "button";
-  link.title = d.ref;
-  link.addEventListener("click", () => theViewer().open(deliverableItems(list), index));
-  return link;
-}
-function refImageThumb(d, list, index) {
-  if (!REF_IMAGE.test(d.ref)) return null;
-  const a = el3("button", "thumb-w");
-  a.type = "button";
-  a.title = d.ref;
-  const img = el3("img", "thumb");
-  img.src = deliverableFileSrc(d.projectId, d.id);
-  img.alt = refName(d.ref);
-  img.loading = "lazy";
-  a.append(img);
-  a.addEventListener("click", () => theViewer().open(deliverableItems(list), index));
-  return a;
-}
-function thumbStrip(list, projectId) {
-  if (!list.length) return null;
-  const items = attachmentItems(projectId, list);
-  const wrap = el3("div", "thumbs");
-  for (const [i, a] of list.entries()) {
-    if (a.mime.startsWith("image/")) {
-      const btn = el3("button", "thumb-w");
-      btn.type = "button";
-      btn.title = a.name;
-      const img = el3("img", "thumb");
-      img.loading = "lazy";
-      img.src = attachmentSrc(projectId, a.id);
-      img.alt = a.name;
-      btn.append(img);
-      btn.addEventListener("click", () => theViewer().open(items, i));
-      wrap.append(btn);
-    } else {
-      const doc = el3("button", "thumb doc");
-      doc.type = "button";
-      doc.textContent = docLabel(a.mime);
-      doc.title = a.name;
-      doc.addEventListener("click", () => theViewer().open(items, i));
-      wrap.append(doc);
-    }
-  }
-  return wrap;
-}
-function docLabel(mime) {
-  if (mime === "application/pdf") return "PDF";
-  if (mime.startsWith("video/")) return "\u52D5\u753B";
-  if (mime.startsWith("audio/")) return "\u97F3\u58F0";
-  if (mime.includes("zip")) return "ZIP";
-  return "\u6587\u66F8";
-}
 function renderSearch(view2, s) {
   const hits = s.hits;
   view2.qres.hidden = hits === null;
@@ -2295,14 +2158,8 @@ function renderView(view2, s) {
   view2.focusBtn.setAttribute("aria-pressed", String(s.focus));
   const delivOn = s.deliv && !s.overview && !s.graph && !s.gantt && Boolean(s.projectId);
   view2.deliv.hidden = !delivOn;
-  view2.band.hidden = !delivOn;
-  if (delivOn) {
-    renderDelivPanel(view2, s);
-    renderReview(view2, s);
-  } else {
-    view2.bandSig = "";
-    view2.delivSig = "";
-  }
+  if (delivOn) renderReview(view2, s);
+  else view2.delivSig = "";
   view2.status.textContent = [
     `build ${s.buildHash ?? "\u2013"}`,
     s.version ? `v${s.version}` : null,
@@ -2805,7 +2662,7 @@ function mountDetail(root2, h) {
     }
     if (prev && depTarget.querySelector(`option[value="${prev}"]`)) depTarget.value = prev;
   }
-  const docLabel2 = (mime) => {
+  const docLabel = (mime) => {
     if (mime === "application/pdf") return "PDF";
     if (mime.startsWith("video/")) return "\u52D5\u753B";
     if (mime.startsWith("audio/")) return "\u97F3\u58F0";
@@ -2826,7 +2683,7 @@ function mountDetail(root2, h) {
       link.href = attachmentViewSrc(projectId, a.id);
       link.target = "_blank";
       link.rel = "noopener";
-      link.textContent = docLabel2(a.mime);
+      link.textContent = docLabel(a.mime);
       link.title = `${a.name}\uFF08${Math.max(1, Math.round(a.size / 1024))} KB\uFF09`;
       wrap.append(link);
     }
@@ -2990,6 +2847,7 @@ function mountDetail(root2, h) {
 // web/src/app.ts
 var PROJECT_KEY = "kb.v2.project";
 var UI_KEY = "kb.v2.ui";
+var DELIV_MODE_KEY = "kb-deliv-mode";
 var POLL_MS = 5e3;
 var store = createStore();
 var savedUi = readSavedUi();
@@ -2997,6 +2855,7 @@ store.doneOpen = savedUi.doneOpen;
 store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
 store.delivFilter = savedUi.delivFilter;
+store.delivMode = readDelivMode();
 var root = document.getElementById("app");
 if (!root) throw new Error("#app not found");
 root.textContent = "";
@@ -3057,6 +2916,19 @@ function saveUi(s) {
       delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue("--deliv-h") ?? "")),
       delivFilter: s.delivFilter
     }));
+  } catch {
+  }
+}
+function readDelivMode() {
+  try {
+    return localStorage.getItem(DELIV_MODE_KEY) === "thumb" ? "thumb" : "table";
+  } catch {
+    return "table";
+  }
+}
+function saveDelivMode(mode) {
+  try {
+    localStorage.setItem(DELIV_MODE_KEY, mode);
   } catch {
   }
 }
@@ -3805,6 +3677,11 @@ var view = mount(root, {
   onDelivFilter: (text) => {
     store.delivFilter = text;
     saveUi(store);
+    render();
+  },
+  onDelivMode: (mode) => {
+    store.delivMode = mode;
+    saveDelivMode(mode);
     render();
   },
   onVerdict: (key, label) => doVerdict(key, label),

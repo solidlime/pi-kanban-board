@@ -2,13 +2,13 @@
 // The v1 regression this prevents: a full innerHTML wipe on every poll, which threw away focus,
 // scroll position, and let stale nodes survive with the previous board's data.
 import type {
-  Attachment, Card, ColumnDef, Deliverable, GraphLayout, GraphNode, NotificationLevel, SearchHit,
+  Card, ColumnDef, Deliverable, GraphLayout, GraphNode, NotificationLevel, SearchHit,
 } from '../../src/shared/dto.js';
-import { attachmentSrc, deliverableFileSrc, type LoopInfo } from './api.js';
-import { attachmentItems, deliverableItems, sharedViewer } from './viewer.js';
+import { deliverableFileSrc, type LoopInfo } from './api.js';
+import { deliverableItems, sharedViewer } from './viewer.js';
 import {
-  acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, clampDelivW, clampDelivH, daysSinceMoved, isBlocked, isClosed,
-  isDoneColumn, isStalled, lastActorOf, openBlockers, panelDeliverables, readyCards, DONE_PREVIEW, type CardKey, type Store,
+  acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed,
+  isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, DONE_PREVIEW, type CardKey, type DelivMode, type Store,
 } from './store.js';
 import { renderGantt, type GanttScale } from './gantt.js';
 
@@ -68,6 +68,8 @@ export interface Handlers {
   onToggleDeliv(): void;
   /** 左列のラベル絞込。保存は呼び出し側（saveUi）。 */
   onDelivFilter(text: string): void;
+  /** 成果物タブの表示切替（詳細 / サムネ）。app.ts が kb-deliv-mode に書く。 */
+  onDelivMode(mode: DelivMode): void;
   /** 判定を1つだけ残す。null は3つとも外す。 */
   onVerdict(key: CardKey, label: Verdict | null): void;
   /** コメント = カードの body。値が変わった時だけ呼ばれる。 */
@@ -110,11 +112,6 @@ export interface View {
   /** Days-in-DOING threshold for the 停滞 flag; persisted with the other UI prefs. */
   stale: HTMLInputElement;
   /** 成果物: a fixed strip at the bottom of the window, mounted once, drawn per project. */
-  band: HTMLElement;
-  bandCount: HTMLElement;
-  bandSort: HTMLButtonElement;
-  bandBody: HTMLElement;
-  bandSig: string;
   toast: HTMLElement;
   toastMsg: HTMLElement;
   toastUndo: HTMLButtonElement;
@@ -149,6 +146,10 @@ export interface View {
   deliv: HTMLElement;
   delivBtn: HTMLButtonElement;
   delivFilter: HTMLInputElement;
+  delivSort: HTMLButtonElement;
+  /** 詳細 / サムネの 2 ボタン。.on が今の表示。 */
+  delivMode: { table: HTMLButtonElement; thumb: HTMLButtonElement };
+  delivThumbs: HTMLElement;
   delivCount: HTMLElement;
   delivCards: HTMLElement;
   delivTable: HTMLTableElement;
@@ -544,126 +545,8 @@ export function mount(root: HTMLElement, h: Handlers): View {
   focusEmpty.hidden = true;
   focus.append(focusHead, focusList, focusEmpty);
 
-  // 成果物 lives in a strip pinned to the bottom edge: the one place always visible and never
-  // over a column. It is the last surface in root, so a static (mobile) band flows below every
-  // view instead of landing between two of them.
-  const band = el('section', 'band');
-  band.id = 'deliverables';
-  band.hidden = true;
-  const bandHead = el('div', 'band-h');
-  const bandBody = el('div', 'panel-body');
-  // Built once: the count and the sort label change on every poll, and rebuilding this row would
-  // wipe whatever is half-typed in the add box.
-  const bandCount = el('span');
-  const bandSort = el('button', 'ic del-sort');
-  bandSort.type = 'button';
-  bandSort.addEventListener('click', () => h.onToggleDelSort());
-  // 列幅のグリップ: 幅の真実は --deliv-w の 1 本だけ。ドラッグもキーも setDelivW を通る。
-  const bandGrip = el('button', 'ic del-grip', '↔');
-  bandGrip.type = 'button';
-  bandGrip.title = 'ドラッグで幅を変える（←→キーでも）';
-  bandGrip.setAttribute('aria-label', '成果物の列幅を変える');
-  // <html> に置く: app.ts の復元と、保存側の読み取りが同じ要素を見る。
-  const delivWidth = () => clampDelivW(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--deliv-w')));
-  const setDelivW = (w: number) => { document.documentElement.style.setProperty('--deliv-w', clampDelivW(w) + 'px'); };
-  let dragFrom = 0;
-  let dragX = 0;
-  bandGrip.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0) return;
-    dragFrom = delivWidth();
-    dragX = ev.clientX;
-    bandGrip.setPointerCapture(ev.pointerId);
-    document.body.classList.add('resizing');
-  });
-  bandGrip.addEventListener('pointermove', (ev) => {
-    // 幅を書くだけで保存はしない: 毎 move に localStorage を書くとドラッグが重くなる。
-    if (bandGrip.hasPointerCapture(ev.pointerId)) setDelivW(dragFrom + ev.clientX - dragX);
-  });
-  const endDrag = (ev: PointerEvent) => {
-    bandGrip.releasePointerCapture(ev.pointerId);
-    document.body.classList.remove('resizing');
-    h.onDelivWidth();
-  };
-  bandGrip.addEventListener('pointerup', (ev) => {
-    if (!bandGrip.hasPointerCapture(ev.pointerId)) return;
-    setDelivW(dragFrom + ev.clientX - dragX);
-    endDrag(ev);
-  });
-  bandGrip.addEventListener('pointercancel', (ev) => {
-    if (bandGrip.hasPointerCapture(ev.pointerId)) endDrag(ev);
-  });
-  // フォーカス中の ←→ で 16px ずつ。keys.ts は defaultPrevented を見て降りるので衝突しない。
-  bandGrip.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
-    ev.preventDefault();
-    setDelivW(delivWidth() + (ev.key === 'ArrowRight' ? 16 : -16));
-    h.onDelivWidth();
-  });
-  // 帯の高さ: 真実は --deliv-h の 1 本だけ。境目のグリップのドラッグと ↑↓ がここを通る。
-  // .band の中に置くのは、帯が最後の表面で板が DOM 上ずっと前にあるため — 独立要素にすると
-  // 位置合わせを毎フレームやり直すことになる。
-  const bandResize = el('button', 'band-resize');
-  bandResize.type = 'button';
-  bandResize.title = 'ドラッグで高さを変える（↑↓キーでも）';
-  bandResize.setAttribute('aria-label', '成果物の帯の高さを変える');
-  const setDelivH = (h: number) => {
-    const px = clampDelivH(h);
-    if (px === undefined) return;
-    document.documentElement.style.setProperty('--deliv-h', px + 'px');
-  };
-  let heightFrom = 0;
-  let heightY = 0;
-  bandResize.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0) return;
-    // 未設定の帯は内容ぶんの高さなので、今の実高さを開始値にする（ここで固定高さに切り替わる）。
-    heightFrom = band.offsetHeight;
-    heightY = ev.clientY;
-    bandResize.setPointerCapture(ev.pointerId);
-    document.body.classList.add('resizing-v');
-  });
-  bandResize.addEventListener('pointermove', (ev) => {
-    // 高さを書くだけで保存はしない: 毎 move に localStorage を書くとドラッグが重くなる。
-    if (bandResize.hasPointerCapture(ev.pointerId)) setDelivH(heightFrom + heightY - ev.clientY);
-  });
-  const endHeightDrag = (ev: PointerEvent) => {
-    bandResize.releasePointerCapture(ev.pointerId);
-    document.body.classList.remove('resizing-v');
-    h.onDelivHeight();
-  };
-  bandResize.addEventListener('pointerup', (ev) => {
-    if (!bandResize.hasPointerCapture(ev.pointerId)) return;
-    setDelivH(heightFrom + heightY - ev.clientY);
-    endHeightDrag(ev);
-  });
-  bandResize.addEventListener('pointercancel', (ev) => {
-    if (bandResize.hasPointerCapture(ev.pointerId)) endHeightDrag(ev);
-  });
-  // フォーカス中の ↑↓ で 16px ずつ。入力欄にフォーカスがある間はこのボタンに届かないので
-  // keys.ts の isTyping() とは衝突しない（加えて keys.ts は defaultPrevented を見て降りる）。
-  bandResize.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
-    ev.preventDefault();
-    setDelivH(band.offsetHeight + (ev.key === 'ArrowUp' ? 16 : -16));
-    h.onDelivHeight();
-  });
-  const bandForm = el('form', 'p-add');
-  const bandInput = el('input');
-  bandInput.placeholder = '成果物を追加';
-  bandInput.setAttribute('aria-label', 'add deliverable');
-  const bandAdd = el('button', undefined, '追加');
-  bandAdd.type = 'submit';
-  bandForm.append(bandInput, bandAdd);
-  bandForm.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const title = bandInput.value.trim();
-    if (!title) return;
-    void h.onAddDeliverable(title).then(ok => { if (ok) bandInput.value = ''; });
-  });
-  bandHead.append(bandCount, bandSort, bandGrip, el('div', 'grow'), bandForm);
-  band.append(bandHead, bandBody, bandResize);
 
-  // ---- 成果物タブ: 帯（成果物ストリップ）＋ Review Board。板の代わりに全面を使う。
-  // 帯はタブの一番上: 成果物を見てから判定する順に読める。板の下にはもう出さない。
+  // ---- 成果物タブ: Review Board 全面。ツールバー（追加・並び・表示切替）＋詳細表 / サムネ。
   const deliv = el('section', 'deliv');
   deliv.hidden = true;
   const review = el('div', 'rv');
@@ -680,7 +563,37 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const delivCards = el('div', 'rv-cards');
   rvSide.append(rvSideHead, delivFilter, delivCards);
 
-  // 中央: 1 行 = 1 カード。見出しは sticky なので、長い列でも何の列か見失わない。
+  // ツールバーは 1 度だけ組む: 描き直しで追加欄の打ちかけを消さない（帯の見出しと同じ理由）。
+  const rvBar = el('div', 'rv-bar');
+  const delivAddForm = el('form', 'p-add');
+  const delivAddInput = el('input');
+  delivAddInput.placeholder = '成果物を追加';
+  delivAddInput.setAttribute('aria-label', 'add deliverable');
+  const delivAddBtn = el('button', undefined, '追加');
+  delivAddBtn.type = 'submit';
+  delivAddForm.append(delivAddInput, delivAddBtn);
+  delivAddForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const title = delivAddInput.value.trim();
+    if (!title) return;
+    void h.onAddDeliverable(title).then(ok => { if (ok) delivAddInput.value = ''; });
+  });
+  const delivSort = el('button', 'ic del-sort');
+  delivSort.type = 'button';
+  delivSort.addEventListener('click', () => h.onToggleDelSort());
+  const modeTable = el('button', 'rv-seg', '詳細');
+  modeTable.type = 'button';
+  modeTable.title = '表で表示';
+  modeTable.addEventListener('click', () => h.onDelivMode('table'));
+  const modeThumb = el('button', 'rv-seg', 'サムネ');
+  modeThumb.type = 'button';
+  modeThumb.title = 'サムネイルで表示';
+  modeThumb.addEventListener('click', () => h.onDelivMode('thumb'));
+  const modeGroup = el('div', 'rv-mode');
+  modeGroup.append(modeTable, modeThumb);
+  rvBar.append(delivAddForm, el('div', 'grow'), delivSort, modeGroup);
+
+  // 中央: 詳細は 1 行 = 1 カード。見出しは sticky なので、長い列でも何の列か見失わない。
   const delivTable = el('table', 'rv-table');
   const rvThead = el('thead');
   const rvHrow = el('tr');
@@ -688,8 +601,10 @@ export function mount(root: HTMLElement, h: Handlers): View {
   rvThead.append(rvHrow);
   const delivBody = el('tbody');
   delivTable.append(rvThead, delivBody);
+  const delivThumbs = el('div', 'rv-thumbs');
+  delivThumbs.hidden = true;
   const rvMain = el('section', 'rv-main');
-  rvMain.append(delivTable);
+  rvMain.append(rvBar, delivTable, delivThumbs);
 
   const rvEvents = el('section', 'rv-events');
   const rvEventsHead = el('div', 'rv-h');
@@ -698,7 +613,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   rvEvents.append(rvEventsHead, delivEvents);
 
   review.append(rvSide, rvMain, rvEvents);
-  deliv.append(band, review);
+  deliv.append(review);
 
   // Outside click / Escape close the search overlay (the box keeps its text).
   document.addEventListener('pointerdown', (ev) => {
@@ -746,8 +661,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
-    band, bandCount, bandSort, bandBody, bandSig: '',
-    deliv, delivBtn, delivFilter, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
+    deliv, delivBtn, delivFilter, delivSort, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
     q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
@@ -1059,69 +973,6 @@ function focusRow(key: CardKey, h: Handlers): HTMLElement {
   return row;
 }
 
-function delivPanelSig(s: Store): string {
-  return [
-    s.projectId,
-    s.delSort,
-    s.q,
-    ...s.deliverables.map(d => `${d.id}:${d.title}:${d.kind}:${d.cardId ?? ''}`),
-  ].join('\u0001');
-}
-
-function renderDelivPanel(view: View, s: Store): void {
-  const sig = delivPanelSig(s);
-  if (view.bandSig === sig) return;
-  view.bandSig = sig;
-  const shown = panelDeliverables(s);
-  const total = s.deliverables.length;
-  const headText = shown.length === total ? `成果物 (${total})` : `絞込中 ${shown.length} / 全 ${total} 枚`;
-  view.bandCount.textContent = headText;
-  view.bandSort.textContent = s.delSort === 'old' ? '旧→新' : '新→旧';
-  view.bandSort.title = s.delSort === 'old' ? '古い順（クリックで新しい順）' : '新しい順（クリックで古い順）';
-  view.bandSort.setAttribute('aria-pressed', String(s.delSort === 'old'));
-
-  view.bandBody.textContent = '';
-  const list = el('div', 'p-list');
-  if (!total) list.append(el('div', 'p-empty', '成果物はまだない'));
-  // 絞込で0件なのと、そもそも0件なのは別のこと。同じ文言だと何をすればいいか分からない。
-  else if (!shown.length) list.append(el('div', 'p-empty', '一致する成果物が無い'));
-  for (const [i, d] of shown.entries()) {
-    const row = el('div', 'p-row');
-    const main = el('div', 'p-main');
-    const t = el('div', 'p-title', d.title);
-    t.title = d.title;
-    main.append(t);
-    // 番号が2つ並ぶ（成果物とカード）ので、自分の番号を先頭に置き、カード側は文言で区別する。
-    const sub = el('div', 'p-sub');
-    sub.append(el('span', 'chip cid', `#${d.id}`));
-    sub.append(el('span', 'chip kind', d.kind));
-    if (d.ref) sub.append(refLink(d, shown, i));
-    if (d.cardId !== null && d.cardId !== undefined) {
-      const link = el('button', 'link', `カード #${d.cardId}`);
-      link.type = 'button';
-      link.title = `カード #${d.cardId} を開く`;
-      link.addEventListener('click', () => {
-        const key = cardKey(s.projectId as string, d.cardId as number);
-        if (s.cards[key]) view.h.onOpen(key);
-        else showToast(view, `カード #${d.cardId} はもう無い`);
-      });
-      sub.append(link);
-    }
-    main.append(sub);
-    const shot = refImageThumb(d, shown, i);
-    if (shot) main.append(shot);
-    const thumbs = thumbStrip(s.attachments.filter(a => a.deliverableId === d.id), d.projectId);
-    if (thumbs) main.append(thumbs);
-    const rm = el('button', 'ic', '×');
-    rm.type = 'button';
-    rm.title = '成果物を削除';
-    rm.addEventListener('click', () => view.h.onDeleteDeliverable(d.projectId, d.id));
-    row.append(main, rm);
-    list.append(row);
-  }
-  view.bandBody.append(list);
-}
-
 // ---------------------------------------------------------------- 成果物タブ (Review Board)
 
 const VERDICTS: { label: Verdict; text: string }[] = [
@@ -1134,7 +985,7 @@ const REF_VIDEO = /[.](mp4|webm|mov|m4v|ogv)$/i;
 /** 左の一覧で選んだ行。view ではなくモジュール変数: どの描画でも同じ 1 行だけが光る。 */
 let rvPicked: CardKey | null = null;
 /** key -> 中央の行。左のクリックで中央を探すのに、セレクタの文字列化は使わない。 */
-let rvRows = new Map<CardKey, HTMLTableRowElement>();
+let rvRows = new Map<CardKey, HTMLElement>();
 
 const verdictOf = (card: Card): Verdict | null =>
   VERDICTS.find(v => (card.labels ?? []).includes(v.label))?.label ?? null;
@@ -1154,7 +1005,7 @@ function renderReview(view: View, s: Store): void {
       filter ? l.toLowerCase().includes(filter) : l.toLowerCase().startsWith('review:')))
     .sort((a, b) => a.id - b.id);
   const sig = JSON.stringify([
-    s.projectId, s.delivFilter, s.delSort,
+    s.projectId, s.delivFilter, s.delSort, s.delivMode,
     cards.map(c => [c.id, c.version]),
     s.deliverables.map(d => [d.id, d.cardId ?? '', d.kind, d.ref]),
     s.timeline.slice(-40).map(e => [e.seq ?? 0, e.kind]),
@@ -1162,16 +1013,32 @@ function renderReview(view: View, s: Store): void {
   if (view.delivSig === sig) return;
   // 打っている最中に組み直すと入力が消える。下げるのは書きかけのコメント欄があるときだけ
   // —— セグメントのフォーカスは描き直しの理由にならない（判定のハイライトがあとに延びる）。
+  // コメント欄は詳細表にもサムネにも出るので、判定は「タブの中」で見る。
   const ae = document.activeElement;
-  if (ae instanceof HTMLInputElement && ae.classList.contains('rv-body') && view.delivTable.contains(ae) && ae.value !== (ae.dataset.saved ?? '')) return;
+  if (ae instanceof HTMLInputElement && ae.classList.contains('rv-body') && view.deliv.contains(ae) && ae.value !== (ae.dataset.saved ?? '')) return;
   view.delivSig = sig;
   if (document.activeElement !== view.delivFilter) view.delivFilter.value = s.delivFilter;
-  renderReviewCards(view, s, cards, filter);
-  renderReviewTable(view, s, cards, filter);
+  // 並びと表示の見出しも作り直さず、言葉だけ差し替える。
+  view.delivSort.textContent = s.delSort === 'old' ? '旧→新' : '新→旧';
+  view.delivSort.title = s.delSort === 'old' ? '古い順（クリックで新しい順）' : '新しい順（クリックで古い順）';
+  view.delivSort.setAttribute('aria-pressed', String(s.delSort === 'old'));
+  const thumbs = s.delivMode === 'thumb';
+  const markMode = (b: HTMLButtonElement, on: boolean): void => {
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  };
+  markMode(view.delivMode.table, !thumbs);
+  markMode(view.delivMode.thumb, thumbs);
+  view.delivTable.hidden = thumbs;
+  view.delivThumbs.hidden = !thumbs;
+  renderReviewCards(view, cards, filter);
+  // 組むのは表示中の 1 つだけ: sig に delivMode が乗っているので、切り替えると必ずここを通る。
+  if (thumbs) renderReviewThumbs(view, s, cards, filter);
+  else renderReviewTable(view, s, cards, filter);
   renderReviewEvents(view, s);
 }
 
-function renderReviewCards(view: View, s: Store, cards: Card[], filter: string): void {
+function renderReviewCards(view: View, cards: Card[], filter: string): void {
   const tally: Record<Verdict, number> = { pass: 0, retake: 0, hold: 0 };
   for (const c of cards) { const v = verdictOf(c); if (v) tally[v] += 1; }
   view.delivCount.textContent = (filter ? cards.length + ' 件' : 'review: ラベル ' + cards.length + ' 件')
@@ -1197,7 +1064,7 @@ function renderReviewCards(view: View, s: Store, cards: Card[], filter: string):
     row.addEventListener('click', () => {
       rvPicked = key;
       for (const n of view.delivCards.querySelectorAll('.rv-card')) n.classList.toggle('picked', n === row);
-      for (const tr of rvRows.values()) tr.classList.toggle('picked', tr.dataset.key === key);
+      for (const cell of rvRows.values()) cell.classList.toggle('picked', cell.dataset.key === key);
       rvRows.get(key)?.scrollIntoView({ block: 'center' });
     });
     view.delivCards.append(row);
@@ -1229,6 +1096,50 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
 }
 
 /**
+ * サムネ表示: フィルタ済みカードを 1 セルずつ並べる。判定とコメントは表と同じ部品
+ * （verdictSegs / bodyInput）を共有する —— 二重実装にすると片方だけ直る。
+ */
+function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string): void {
+  view.delivThumbs.textContent = '';
+  rvRows = new Map();
+  if (!cards.length) {
+    view.delivThumbs.append(el('div', 'rv-empty', filter ? '一致するカードが無い' : 'review: ラベルのカードが無い'));
+  }
+  for (const card of cards) {
+    const key = cardKey(card.projectId, card.id);
+    const cell = el('div', 'rv-tc' + (rvPicked === key ? ' picked' : ''));
+    cell.dataset.key = key;
+    const linked = previewFor(card, s.deliverables);
+    // 表の 1 枚目と同じく、出すのは先頭 1 件だけ（残りはビューアで送れる）。
+    if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
+    else cell.append(el('div', 'rv-dim', '成果物なし'));
+    const title = el('div', 'rv-title', card.title);
+    title.title = card.title;
+    const meta = el('div', 'rv-tmeta');
+    const run = labelValue(card, 'run:');
+    if (run) meta.append(el('span', 'chip run', run));
+    meta.append(el('span', 'chip', labelValue(card, 'stage:') ?? s.columns[card.columnId]?.name ?? card.columnId));
+    const segs = el('div', 'rv-verdict');
+    segs.append(...verdictSegs(view, card, key));
+    cell.append(title, meta, segs, bodyInput(view, card, key));
+    rvRows.set(key, cell);
+    view.delivThumbs.append(cell);
+  }
+  // 孤立成果物: どのカードのプレビューにも出ないもの。カードとは無関係なので全カードで数え、
+  // フィルタにも関係なく末尾へ出す（帯が全件を並べていたのと同じ見え方）。
+  const used = new Set<number>();
+  for (const c of Object.values(s.cards)) for (const d of previewFor(c, s.deliverables)) used.add(d.id);
+  for (const d of s.deliverables) {
+    if (used.has(d.id)) continue;
+    const cell = el('div', 'rv-tc orphan');
+    const title = el('div', 'rv-title', d.title);
+    title.title = d.title;
+    cell.append(title, thumbButton(d, [d], 0));
+    view.delivThumbs.append(cell);
+  }
+}
+
+/**
  * プレビューに出す成果物。cardId の紐付けが正で、無いときだけ run: の値（無ければタイトル）を
  * ref/title に含む 1 件で代用する —— 紐付けを省いたカードでも成果物が見えるように。
  */
@@ -1240,34 +1151,36 @@ function previewFor(card: Card, deliverables: Deliverable[]): Deliverable[] {
   return hit ? [hit] : [];
 }
 
-/** 成果物: 画像はサムネ、動画は metadata だけ読む <video>、それ以外は kind の札。 */
+/** 成果物 1 件のサムネ: 画像は img、動画は metadata だけ読む video、それ以外は kind の札。 */
+function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number): HTMLElement {
+  const open = el('button', 'rv-thumb');
+  open.type = 'button';
+  open.title = d.title;
+  if (REF_IMAGE.test(d.ref)) {
+    const img = el('img');
+    img.loading = 'lazy';
+    img.src = deliverableFileSrc(d.projectId, d.id);
+    img.alt = d.title;
+    open.append(img);
+  } else if (REF_VIDEO.test(d.ref)) {
+    const vid = el('video');
+    vid.muted = true;
+    vid.preload = 'metadata';
+    vid.src = deliverableFileSrc(d.projectId, d.id);
+    open.append(vid);
+  } else {
+    open.append(el('span', 'chip kind', d.kind));
+  }
+  open.addEventListener('click', () => theViewer().open(deliverableItems(list), index));
+  return open;
+}
+
+/** 成果物: 表でもサムネでも同じボタンを並べる（先頭の 1 件が表紙）。 */
 function delivCell(s: Store, card: Card): HTMLElement {
   const td = el('td', 'rv-deliv');
   const linked = previewFor(card, s.deliverables);
   if (!linked.length) { td.append(el('span', 'rv-dim', '成果物なし')); return td; }
-  const items = deliverableItems(linked);
-  for (const [i, d] of linked.entries()) {
-    const open = el('button', 'rv-thumb');
-    open.type = 'button';
-    open.title = d.title;
-    if (REF_IMAGE.test(d.ref)) {
-      const img = el('img');
-      img.loading = 'lazy';
-      img.src = deliverableFileSrc(d.projectId, d.id);
-      img.alt = d.title;
-      open.append(img);
-    } else if (REF_VIDEO.test(d.ref)) {
-      const vid = el('video');
-      vid.muted = true;
-      vid.preload = 'metadata';
-      vid.src = deliverableFileSrc(d.projectId, d.id);
-      open.append(vid);
-    } else {
-      open.append(el('span', 'chip kind', d.kind));
-    }
-    open.addEventListener('click', () => theViewer().open(items, i));
-    td.append(open);
-  }
+  for (const [i, d] of linked.entries()) td.append(thumbButton(d, linked, i));
   return td;
 }
 
@@ -1288,29 +1201,35 @@ function stageCell(s: Store, card: Card): HTMLElement {
 }
 
 /** 3 つのセグメントは排他: 押すと自分だけが残り、もう一度押すと 3 つとも外れる。 */
-function verdictCell(view: View, card: Card, key: CardKey): HTMLElement {
-  const td = el('td', 'rv-verdict');
+function verdictSegs(view: View, card: Card, key: CardKey): HTMLButtonElement[] {
   const active = verdictOf(card);
-  for (const v of VERDICTS) {
+  return VERDICTS.map(v => {
     const on = active === v.label;
     const b = el('button', 'rv-seg' + (on ? ' on ' + v.label : ''), v.text);
     b.type = 'button';
     b.setAttribute('aria-pressed', String(on));
     b.title = on ? 'もう一度押すと判定を外す' : v.text + ' にする';
     b.addEventListener('click', () => view.h.onVerdict(key, on ? null : v.label));
-    td.append(b);
-  }
+    return b;
+  });
+}
+
+function verdictCell(view: View, card: Card, key: CardKey): HTMLElement {
+  const td = el('td', 'rv-verdict');
+  td.append(...verdictSegs(view, card, key));
   return td;
 }
 
-function bodyCell(view: View, card: Card, key: CardKey): HTMLElement {
-  const td = el('td');
+/**
+ * コメント欄（表とサムネで共有）。送った値は element に持たせる: Enter の後に blur が続けて
+ * 発火しても 2本目の PATCH は出ない（古い version で 409 になっていた）。変わっていない値を
+ * PATCH すると、要らない version を 1 つ進めて他の編集を 409 にする。
+ */
+function bodyInput(view: View, card: Card, key: CardKey): HTMLInputElement {
   const input = el('input', 'rv-body');
   input.value = card.body ?? '';
   input.placeholder = 'コメント（Enter か欄外クリックで保存）';
   input.setAttribute('aria-label', '#' + card.id + ' のコメント');
-  // 送った値は element に持たせる: Enter の後に blur が続けて発火しても 2本目の PATCH は出ない（古い version で 409 になっていた）。
-  // 変わっていない値を PATCH すると、要らない version を 1 つ進めて他の編集を 409 にする。
   input.dataset.saved = card.body ?? '';
   const commit = (): void => {
     if (input.value === input.dataset.saved) return;
@@ -1319,10 +1238,14 @@ function bodyCell(view: View, card: Card, key: CardKey): HTMLElement {
   };
   input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); commit(); } });
   input.addEventListener('blur', commit);
-  td.append(input);
-  return td;
+  return input;
 }
 
+function bodyCell(view: View, card: Card, key: CardKey): HTMLElement {
+  const td = el('td');
+  td.append(bodyInput(view, card, key));
+  return td;
+}
 function updatedCell(card: Card): HTMLElement {
   const td = el('td', 'rv-upd');
   td.append(el('span', 'cid', '#' + card.id), el('span', 'rv-v', 'v' + card.version));
@@ -1395,74 +1318,9 @@ function renderFocus(view: View, s: Store): void {
 
 const REF_IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
-/** `ref` is a full path: the chip shows the file name and keeps the path in the tooltip. */
-const refName = (ref: string): string => ref.split(/[\\/]/).pop() || ref;
-
 // #16/#19: the board and the card dialog share one viewer, made on first use. The dialog lives in
 // the top layer, so Esc closes it and leaves whatever was behind it open.
 const theViewer = sharedViewer;
-
-/** The chip opens the readable view in place — no new tab, no page change. */
-function refLink(d: Deliverable, list: readonly Deliverable[], index: number): HTMLElement {
-  const link = el('button', 'chip', refName(d.ref));
-  link.type = 'button';
-  link.title = d.ref;
-  link.addEventListener('click', () => theViewer().open(deliverableItems(list), index));
-  return link;
-}
-
-/** An image ref gets a thumbnail too; its `src` is the raw bytes, the click opens the viewer. */
-function refImageThumb(d: Deliverable, list: readonly Deliverable[], index: number): HTMLElement | null {
-  if (!REF_IMAGE.test(d.ref)) return null;
-  const a = el('button', 'thumb-w');
-  a.type = 'button';
-  a.title = d.ref;
-  const img = el('img', 'thumb');
-  img.src = deliverableFileSrc(d.projectId, d.id);
-  img.alt = refName(d.ref);
-  img.loading = 'lazy';
-  a.append(img);
-  a.addEventListener('click', () => theViewer().open(deliverableItems(list), index));
-  return a;
-}
-
-export function thumbStrip(list: Attachment[], projectId: string): HTMLElement | null {
-  if (!list.length) return null;
-  const items = attachmentItems(projectId, list);
-  const wrap = el('div', 'thumbs');
-  for (const [i, a] of list.entries()) {
-    if (a.mime.startsWith('image/')) {
-      const btn = el('button', 'thumb-w');
-      btn.type = 'button';
-      btn.title = a.name;
-      const img = el('img', 'thumb');
-      img.loading = 'lazy';
-      img.src = attachmentSrc(projectId, a.id);
-      img.alt = a.name;
-      btn.append(img);
-      btn.addEventListener('click', () => theViewer().open(items, i));
-      wrap.append(btn);
-    } else {
-      // Same split as the detail strip: only images paint, everything else opens through /view.
-      const doc = el('button', 'thumb doc');
-      doc.type = 'button';
-      doc.textContent = docLabel(a.mime);
-      doc.title = a.name;
-      doc.addEventListener('click', () => theViewer().open(items, i));
-      wrap.append(doc);
-    }
-  }
-  return wrap;
-}
-
-function docLabel(mime: string): string {
-  if (mime === 'application/pdf') return 'PDF';
-  if (mime.startsWith('video/')) return '動画';
-  if (mime.startsWith('audio/')) return '音声';
-  if (mime.includes('zip')) return 'ZIP';
-  return '文書';
-}
-
 // ---------------------------------------------------------------- v2 surfaces
 
 function renderSearch(view: View, s: Store): void {
@@ -1864,9 +1722,8 @@ export function renderView(view: View, s: Store): void {
   // 成果物タブは板と同じ排他面。帯も Review Board もタブの中でだけ生きる（板の下には出さない）。
   const delivOn = s.deliv && !s.overview && !s.graph && !s.gantt && Boolean(s.projectId);
   view.deliv.hidden = !delivOn;
-  view.band.hidden = !delivOn;
-  if (delivOn) { renderDelivPanel(view, s); renderReview(view, s); }
-  else { view.bandSig = ''; view.delivSig = ''; }
+  if (delivOn) renderReview(view, s);
+  else view.delivSig = '';
 
   view.status.textContent = [
     `build ${s.buildHash ?? '–'}`,

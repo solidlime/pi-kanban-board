@@ -65,6 +65,8 @@ export interface Store {
   deliv: boolean;
   /** 成果物タブの左列のラベル絞込。Persisted with the other UI prefs. */
   delivFilter: string;
+  /** 中列の表示: 表（1 行 = 1 カード）か、サムネのグリッドか。Persisted（kb-deliv-mode）。 */
+  delivMode: DelivMode;
   /** Search box text; `hits === null` means the results overlay is closed. */
   q: string;
   hits: SearchHit[] | null;
@@ -97,6 +99,8 @@ export interface Store {
 }
 
 export type Pane = 'none' | 'notifications';
+/** 成果物タブ中列の表示モード。Persisted（kb-deliv-mode）。 */
+export type DelivMode = 'table' | 'thumb';
 
 export function createStore(): Store {
   return {
@@ -107,7 +111,7 @@ export function createStore(): Store {
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,
     delSort: 'new',
-    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '',
+    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '', delivMode: 'table',
     q: '', hits: null, searchAll: false, qFocus: false, notifications: [], attachments: [], locks: [], loop: null,
     generation: null, buildHash: null, version: null,
     loaded: false, loading: false, error: null, pending: new Set(), selection: new Set(), vanishing: new Set(),

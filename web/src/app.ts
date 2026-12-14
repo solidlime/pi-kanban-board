@@ -10,7 +10,7 @@ import {
 } from './api.js';
 import {
   STALE_DAYS_DEFAULT, clampDelivW, clampDelivH, createStore, applySnapshot, upsertCard, resetBoard, setProjects, setMeta, vanishCard,
-  revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, type CardKey, type Store, type SearchHit,
+  revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, type CardKey, type DelivMode, type Store, type SearchHit,
 } from './store.js';
 import { loopBarText, mount, renderView, showToast, type Verdict, type View } from './render.js';
 import { installKeys } from './keys.js';
@@ -20,6 +20,7 @@ import type { Card, LoopState } from '../../src/shared/dto.js';
 
 const PROJECT_KEY = 'kb.v2.project';
 const UI_KEY = 'kb.v2.ui';
+const DELIV_MODE_KEY = 'kb-deliv-mode';
 const POLL_MS = 5000;
 
 const store: Store = createStore();
@@ -28,6 +29,7 @@ store.doneOpen = savedUi.doneOpen;
 store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
 store.delivFilter = savedUi.delivFilter;
+store.delivMode = readDelivMode();
 const root = document.getElementById('app');
 if (!root) throw new Error('#app not found');
 root.textContent = '';
@@ -91,6 +93,13 @@ function saveUi(s: Store): void {
       delivFilter: s.delivFilter,
     }));
   } catch { /* private mode: the toggles just won't persist */ }
+}
+/** 表示モードは別キー: 帯の幅とは寿命が違う（タブを畳んで開き直しても好みは残す）。 */
+function readDelivMode(): DelivMode {
+  try { return localStorage.getItem(DELIV_MODE_KEY) === 'thumb' ? 'thumb' : 'table'; } catch { return 'table'; }
+}
+function saveDelivMode(mode: DelivMode): void {
+  try { localStorage.setItem(DELIV_MODE_KEY, mode); } catch { /* private mode: 表示の好みは残らない */ }
 }
 /** 0 disables the flag; the field is one integer, so anything else snaps to the default. */
 function clampStale(days: number): number {
@@ -815,6 +824,11 @@ const view: View = mount(root, {
   onDelivFilter: text => {
     store.delivFilter = text;
     saveUi(store);
+    render();
+  },
+  onDelivMode: mode => {
+    store.delivMode = mode;
+    saveDelivMode(mode);
     render();
   },
   onVerdict: (key, label) => doVerdict(key, label),
