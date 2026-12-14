@@ -353,7 +353,7 @@ function cardMatches(card, q) {
 
 // web/src/viewer.ts
 var IMAGE = /\.(png|jpe?g|gif|webp)$/i;
-var VIDEO = /\.(mp4|webm|mov)$/i;
+var VIDEO = /\.(mp4|webm|mov|m4v|ogv)$/i;
 var DOC = /\.(md|markdown|txt|csv|json|log|ya?ml)$/i;
 function kindOf(name, mime) {
   const m = (mime ?? "").split(";")[0]?.trim() ?? "";
@@ -1511,7 +1511,6 @@ var VERDICTS = [
   { label: "retake", text: "\u30EA\u30C6\u30A4\u30AF" },
   { label: "hold", text: "\u4FDD\u7559" }
 ];
-var REF_VIDEO = /[.](mp4|webm|mov|m4v|ogv)$/i;
 var rvPicked = null;
 var rvRows = /* @__PURE__ */ new Map();
 var verdictIn = (values) => VERDICTS.find((v) => values.includes(v.label))?.label ?? null;
@@ -1770,8 +1769,9 @@ function cardRefThumb(card) {
   const open = el3("button", "rv-thumb");
   open.type = "button";
   open.title = card.title;
-  const video = REF_VIDEO.test(ref);
-  if (REF_IMAGE.test(ref)) {
+  const kind = kindOf(ref);
+  const video = kind === "video";
+  if (kind === "image") {
     const img = el3("img");
     img.loading = "lazy";
     img.decoding = "async";
@@ -1781,6 +1781,8 @@ function cardRefThumb(card) {
   } else if (video) {
     open.append(videoThumb(src));
     open.title = card.title + "\uFF08\u30C0\u30D6\u30EB\u30AF\u30EA\u30C3\u30AF\u3067\u62E1\u5927\uFF09";
+  } else if (kind === "html" || kind === "pdf") {
+    embedThumb(open, src, kind === "html");
   } else {
     open.append(el3("span", "chip kind", "ref"));
   }
@@ -1813,13 +1815,29 @@ function videoThumb(src) {
   for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
   return wrap;
 }
+function embedThumb(host, src, sandbox) {
+  const fr = el3("iframe", "rv-emb");
+  fr.dataset.src = src;
+  fr.loading = "lazy";
+  fr.tabIndex = -1;
+  if (sandbox) fr.setAttribute("sandbox", "");
+  const load = () => {
+    const url = fr.dataset.src;
+    if (!url) return;
+    fr.src = url;
+    for (const ev of VLOAD_EVENTS) host.removeEventListener(ev, load);
+  };
+  for (const ev of VLOAD_EVENTS) host.addEventListener(ev, load);
+  host.append(fr);
+}
 function thumbButton(d, list, index) {
   const open = el3("button", "rv-thumb");
   open.type = "button";
   open.title = d.title;
   const src = deliverableFileSrc(d.projectId, d.id);
-  const video = REF_VIDEO.test(d.ref);
-  if (REF_IMAGE.test(d.ref)) {
+  const kind = kindOf(d.ref);
+  const video = kind === "video";
+  if (kind === "image") {
     const img = el3("img");
     img.loading = "lazy";
     img.decoding = "async";
@@ -1829,6 +1847,12 @@ function thumbButton(d, list, index) {
   } else if (video) {
     open.append(videoThumb(src));
     open.title = d.title + "\uFF08\u30C0\u30D6\u30EB\u30AF\u30EA\u30C3\u30AF\u3067\u62E1\u5927\uFF09";
+  } else if (kind === "markdown") {
+    embedThumb(open, deliverableViewSrc(d.projectId, d.id), true);
+  } else if (kind === "html") {
+    embedThumb(open, src, true);
+  } else if (kind === "pdf") {
+    embedThumb(open, src, false);
   } else {
     open.append(el3("span", "chip kind", d.kind));
   }
@@ -1967,7 +1991,6 @@ function renderFocus(view2, s) {
     view2.focusRows.delete(key);
   }
 }
-var REF_IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 var theViewer = sharedViewer;
 function renderSearch(view2, s) {
   const hits = s.hits;

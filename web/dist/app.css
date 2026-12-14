@@ -885,6 +885,7 @@ a.chip:hover {
   white-space: nowrap;
 }
 .rv-thumb {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -926,6 +927,18 @@ a.chip:hover {
   border-width: 7px 0 7px 13px;
   border-color: transparent transparent transparent var(--fg);
   opacity: .85;
+  pointer-events: none;
+}
+.rv-emb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 400%;
+  height: 400%;
+  border: 0;
+  background: var(--card-2);
+  transform: scale(.25);
+  transform-origin: 0 0;
   pointer-events: none;
 }
 .rv-dim {

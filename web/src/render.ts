@@ -4,8 +4,8 @@
 import type {
   Card, ColumnDef, Deliverable, GraphLayout, GraphNode, NotificationLevel, SearchHit,
 } from '../../src/shared/dto.js';
-import { cardRefFileSrc, deliverableFileSrc, type LoopInfo } from './api.js';
-import { deliverableItems, sharedViewer } from './viewer.js';
+import { cardRefFileSrc, deliverableFileSrc, deliverableViewSrc, type LoopInfo } from './api.js';
+import { deliverableItems, kindOf, sharedViewer } from './viewer.js';
 import {
   acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed,
   isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, DONE_PREVIEW, type CardKey, type DelivMode, type Store,
@@ -1004,7 +1004,6 @@ const VERDICTS: { label: Verdict; text: string }[] = [
   { label: 'retake', text: 'リテイク' },
   { label: 'hold', text: '保留' },
 ];
-const REF_VIDEO = /[.](mp4|webm|mov|m4v|ogv)$/i;
 
 /** 左の一覧で選んだ行。view ではなくモジュール変数: どの描画でも同じ 1 行だけが光る。 */
 let rvPicked: CardKey | null = null;
@@ -1322,8 +1321,9 @@ function cardRefThumb(card: Card): HTMLElement | null {
   const open = el('button', 'rv-thumb');
   open.type = 'button';
   open.title = card.title;
-  const video = REF_VIDEO.test(ref);
-  if (REF_IMAGE.test(ref)) {
+  const kind = kindOf(ref);
+  const video = kind === 'video';
+  if (kind === 'image') {
     const img = el('img');
     img.loading = 'lazy';
     img.decoding = 'async';
@@ -1333,6 +1333,9 @@ function cardRefThumb(card: Card): HTMLElement | null {
   } else if (video) {
     open.append(videoThumb(src));
     open.title = card.title + '（ダブルクリックで拡大）';
+  } else if (kind === 'html' || kind === 'pdf') {
+    // カードの ref には /view が無い（生の text/markdown は iframe で描けず落ちてくる）ので md は札のまま。
+    embedThumb(open, src, kind === 'html');
   } else {
     open.append(el('span', 'chip kind', 'ref'));
   }
@@ -1373,14 +1376,37 @@ function videoThumb(src: string): HTMLElement {
   return wrap;
 }
 
-/** 成果物 1 件のサムネ: 画像は img、動画は videoThumb、それ以外は kind の札。 */
+/**
+ * ページ文書（md / html / pdf）のサムネ: iframe をセルいっぱいに敷き、CSS で縮小する。
+ * 実 URL は data-src に置き、動画と同じ 3 つの契機で 1 回だけ読む。iframe は pointer-events:none
+ * なので契機はボタン側で受ける。sandbox="" はページのスクリプトを丸ごと止める。
+ * （pdf は sandbox 付きだとビューアが描けない —— viewer.ts:141 と同じ理由。）
+ */
+function embedThumb(host: HTMLElement, src: string, sandbox: boolean): void {
+  const fr = el('iframe', 'rv-emb');
+  fr.dataset.src = src;
+  fr.loading = 'lazy';
+  fr.tabIndex = -1;
+  if (sandbox) fr.setAttribute('sandbox', '');
+  const load = (): void => {
+    const url = fr.dataset.src;
+    if (!url) return; // 2 回目以降は合図ごと外れている
+    fr.src = url;
+    for (const ev of VLOAD_EVENTS) host.removeEventListener(ev, load);
+  };
+  for (const ev of VLOAD_EVENTS) host.addEventListener(ev, load);
+  host.append(fr);
+}
+
+/** 成果物 1 件のサムネ: 画像は img、動画は videoThumb、md / html / pdf は縮小 iframe、それ以外は kind の札。 */
 function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number): HTMLElement {
   const open = el('button', 'rv-thumb');
   open.type = 'button';
   open.title = d.title;
   const src = deliverableFileSrc(d.projectId, d.id);
-  const video = REF_VIDEO.test(d.ref);
-  if (REF_IMAGE.test(d.ref)) {
+  const kind = kindOf(d.ref);
+  const video = kind === 'video';
+  if (kind === 'image') {
     const img = el('img');
     img.loading = 'lazy';
     img.decoding = 'async';
@@ -1390,6 +1416,13 @@ function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number
   } else if (video) {
     open.append(videoThumb(src));
     open.title = d.title + '（ダブルクリックで拡大）';
+  } else if (kind === 'markdown') {
+    // サーバーが描いた /view をそのまま縮める: ブラウザ側に 2 つ目の md レンダラを持たない。
+    embedThumb(open, deliverableViewSrc(d.projectId, d.id), true);
+  } else if (kind === 'html') {
+    embedThumb(open, src, true);
+  } else if (kind === 'pdf') {
+    embedThumb(open, src, false);
   } else {
     open.append(el('span', 'chip kind', d.kind));
   }
@@ -1540,8 +1573,6 @@ function renderFocus(view: View, s: Store): void {
     view.focusRows.delete(key);
   }
 }
-
-const REF_IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
 // #16/#19: the board and the card dialog share one viewer, made on first use. The dialog lives in
 // the top layer, so Esc closes it and leaves whatever was behind it open.

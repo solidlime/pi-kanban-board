@@ -210,11 +210,10 @@ test("動画サムネは初期表示で読み込まず、ホバー/フォーカ�
   assert.match(body, /play\.remove\(\);/, "読込んだらプレースホルダを消す");
   assert.match(body, /vid\.addEventListener\('click', e => e\.stopPropagation\(\)\);/, "a control click must not reach the button");
   assert.doesNotMatch(render, /\.muted = true;/, "the thumbnail keeps its audio for the controls");
-  // 二重実装にしない: 成果物もカードの ref も同じ helper を通る。
-  assert.match(render, /const video = REF_VIDEO\.test\(d\.ref\);\s*if \(REF_IMAGE\.test\(d\.ref\)\)[\s\S]{0,240}open\.append\(videoThumb\(src\)\);/,
-    "thumbButton uses the helper");
-  assert.match(render, /const video = REF_VIDEO\.test\(ref\);\s*if \(REF_IMAGE\.test\(ref\)\)[\s\S]{0,240}open\.append\(videoThumb\(src\)\);/,
-    "cardRefThumb uses the same helper");
+  // 二重実装にしない: 成果物もカードの ref も同じ helper と kindOf を通る。
+  assert.equal(render.match(/open\.append\(videoThumb\(src\)\);\n/g)?.length, 2, "thumbButton uses the helper");
+  assert.equal(render.match(/const kind = kindOf\(/g)?.length, 2, "both paths ask the viewer's kindOf");
+  assert.doesNotMatch(render, /const REF_(IMAGE|VIDEO) =/, "a second extension table is how m4v/ogv drifted apart");
   assert.match(render, /open\.addEventListener\(video \? 'dblclick' : 'click'/,
     "videos open the viewer on double click; images keep the single click");
   assert.match(render, /ダブルクリックで拡大/, "the video title says how to enlarge");
@@ -231,6 +230,39 @@ test("画像サムネは loading=lazy / decoding=async", () => {
     assert.match(block, /img\.loading = 'lazy';/, "off-screen thumbs must not be fetched");
     assert.match(block, /img\.decoding = 'async';/, "decode off the main thread");
   }
+});
+
+// #53: previewable deliverables all get a thumbnail. md/html/pdf shrink a page into the cell; the
+// real URL sits in data-src so the first paint reads nothing (#51).
+test("md / html / pdf のサムネは縮小 iframe で、初期表示では読まない", () => {
+  assert.match(render, /import \{ deliverableItems, kindOf, sharedViewer \} from '\.\/viewer\.js';/,
+    "kind judgement comes from the viewer, not a third table");
+  const fn = render.match(/function embedThumb\([\s\S]*?\n\}/);
+  assert.ok(fn, "embedThumb が render.ts に無い");
+  const body = fn[0];
+  assert.match(body, /function embedThumb\(host: HTMLElement, src: string, sandbox: boolean\): void \{/,
+    "an iframe with pointer-events:none cannot hear the hover — the button hosts the listener");
+  assert.match(body, /fr\.dataset\.src = src;/, "実URLは data-src に持つ");
+  assert.doesNotMatch(body, /fr\.src = src;/, "生成直後には読まない");
+  assert.match(body, /const url = fr\.dataset\.src;/, "読むのは data-src の中身");
+  assert.match(body, /fr\.src = url;/, "that URL goes to src only on the first call");
+  assert.match(body, /fr\.loading = 'lazy';/);
+  assert.match(body, /if \(sandbox\) fr\.setAttribute\('sandbox', ''\);/, "an empty sandbox refuses every script");
+  assert.match(body, /for \(const ev of VLOAD_EVENTS\) host\.addEventListener\(ev, load\);/, "the video's three triggers");
+  assert.match(body, /host\.removeEventListener\(ev, load\)/, "and taken off once the page is loaded");
+  assert.match(body, /host\.append\(fr\);/, "the iframe lands in the button it listens on");
+  assert.match(render, /kind === 'markdown'\) \{[\s\S]{0,200}?embedThumb\(open, deliverableViewSrc\(d\.projectId, d\.id\), true\);/,
+    "md reuses the server's rendered page: no second markdown renderer in the browser");
+  assert.match(render, /kind === 'html'\) \{[\s\S]{0,60}?embedThumb\(open, src, true\);/, "html keeps its scripts out");
+  assert.match(render, /kind === 'pdf'\) \{[\s\S]{0,60}?embedThumb\(open, src, false\);/, "a pdf does not paint in a sandboxed frame");
+  assert.match(render, /kind === 'html' \|\| kind === 'pdf'\) \{[\s\S]{0,200}?embedThumb\(open, src, kind === 'html'\);/,
+    "a card ref has no /view page: html and pdf still shrink, md keeps the chip");
+  assert.match(render, /\} else \{\s*open\.append\(el\('span', 'chip kind'/, "everything else keeps the chip");
+  assert.match(css, /\.rv-thumb\{[^}]*position:relative/, "the iframe is positioned against the cell");
+  assert.match(css, /\.rv-emb\{[^}]*position:absolute[^}]*pointer-events:none/,
+    "the page fills the cell and swallows no click — the button keeps opening the viewer");
+  assert.match(css, /\.rv-emb\{[^}]*transform:scale\(/, "the page is shrunk, not re-laid out at 72px");
+  assert.match(css, /\.rv-emb\{[^}]*transform-origin:0 0/);
 });
 
 test("新旧ソートはカードの並びも孤立成果物の並びも反転させる", () => {

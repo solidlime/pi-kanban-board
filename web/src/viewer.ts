@@ -21,7 +21,8 @@ export interface ViewerItem {
 export type ViewerKind = 'image' | 'video' | 'pdf' | 'markdown' | 'html' | 'other';
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
-const VIDEO = /\.(mp4|webm|mov)$/i;
+// m4v/ogv: the review thumbnails used to keep their own table and accepted what this one did not.
+const VIDEO = /\.(mp4|webm|mov|m4v|ogv)$/i;
 // sendFileView (src/api/routes.ts:634) renders text/* and application/json as a markdown article.
 const DOC = /\.(md|markdown|txt|csv|json|log|ya?ml)$/i;
 

@@ -12,7 +12,8 @@ const { kindOf, openHref } = await import("../../web/src/viewer.ts");
 
 test("an extension picks the box: image / video / pdf / markdown / html / other", () => {
   for (const n of ["a.png", "a.JPG", "a.jpeg", "a.gif", "a.webp"]) assert.equal(kindOf(n), "image", n);
-  for (const n of ["clip.mp4", "clip.webm", "clip.mov"]) assert.equal(kindOf(n), "video", n);
+  // #53: the review thumbnails once kept their own table (m4v/ogv); one table now serves both.
+  for (const n of ["clip.mp4", "clip.webm", "clip.mov", "clip.m4v", "clip.ogv"]) assert.equal(kindOf(n), "video", n);
   assert.equal(kindOf("doc.pdf"), "pdf");
   assert.equal(kindOf("notes.md"), "markdown");
   assert.equal(kindOf("notes.markdown"), "markdown");

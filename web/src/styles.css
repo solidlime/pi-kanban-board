@@ -193,12 +193,14 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-table tr.picked td{background:var(--card-2)}
 .rv-table tr.picked td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .rv-deliv{white-space:nowrap}
-.rv-thumb{display:inline-flex;align-items:center;justify-content:center;width:72px;height:46px;margin:0 4px 4px 0;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:var(--card-2);vertical-align:top}
+.rv-thumb{position:relative;display:inline-flex;align-items:center;justify-content:center;width:72px;height:46px;margin:0 4px 4px 0;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:var(--card-2);vertical-align:top}
 .rv-thumb img,.rv-thumb video{display:block;width:100%;height:100%;object-fit:cover}
 .rv-thumb:hover{border-color:var(--accent-line)}
 /* 動画は未読込の間ここが暗い面になる: 三角は再生の合図（絵文字は使わない）。 */
 .rv-vwrap{position:relative;display:block;width:100%;height:100%;background:var(--card-2)}
 .rv-vplay{position:absolute;left:50%;top:50%;width:0;height:0;margin:-7px 0 0 -5px;border-style:solid;border-width:7px 0 7px 13px;border-color:transparent transparent transparent var(--fg);opacity:.85;pointer-events:none}
+/* md / html / pdf: ページを 4 倍の枠に描いて 1/4 に縮める。pointer-events:none で操作は外側のボタンへ。 */
+.rv-emb{position:absolute;left:0;top:0;width:400%;height:400%;border:0;background:var(--card-2);transform:scale(.25);transform-origin:0 0;pointer-events:none}
 .rv-dim{color:var(--muted);font-size:12px}
 .rv-title{font-weight:600;overflow-wrap:anywhere}
 .rv-what .chip{margin-top:4px}
