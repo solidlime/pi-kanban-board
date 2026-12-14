@@ -12,6 +12,7 @@ const read = f => readFileSync(path.resolve(here, "../../web/src", f), "utf8");
 const render = read("render.ts");
 const app = read("app.ts");
 const store = read("store.ts");
+const viewer = read("viewer.ts");
 
 test("the done column folds to its newest few, and only a done-kind column folds", () => {
   assert.match(store, /export const DONE_PREVIEW = \d+;/);
@@ -275,4 +276,21 @@ test("詳細表の孤立行はカード行の後ろに並び、グループの�
   assert.match(render, /return groups\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups are ordered by their newest id, in the stored direction");
   const orphanFns = render.slice(render.indexOf("function orphanDeliverables"), render.indexOf("function versBadge"));
   assert.equal(orphanFns.split("const dir = s.delSort === 'old' ? 1 : -1;").length - 1, 2, "the orphan list and the group list both follow the stored direction");
+});
+
+// ビューアは ←/→ キーだけだった: マウスだけの手には前後へ移る手段が無かった。
+test("ビューアは ‹ › で前後の成果物へ移り、1 件のときは出さない", () => {
+  assert.match(viewer, /const prevBtn = el\('button', 'ic'\);/, "one icon button, like the ✕");
+  assert.match(viewer, /prevBtn\.textContent = '‹';/);
+  assert.match(viewer, /prevBtn\.setAttribute\('aria-label', '前の成果物'\);/);
+  assert.match(viewer, /const nextBtn = el\('button', 'ic'\);/);
+  assert.match(viewer, /nextBtn\.textContent = '›';/);
+  assert.match(viewer, /nextBtn\.setAttribute\('aria-label', '次の成果物'\);/);
+  assert.match(viewer, /prevBtn\.addEventListener\('click', \(\) => show\(at - 1\)\);/, "the same show() the arrow key calls");
+  assert.match(viewer, /nextBtn\.addEventListener\('click', \(\) => show\(at \+ 1\)\);/);
+  assert.match(viewer, /head\.append\(cap, prevBtn, count, nextBtn, openLink, closeBtn\);/, "the arrows sit around the counter");
+  assert.match(viewer, /count\.hidden = prevBtn\.hidden = nextBtn\.hidden = list\.length <= 1;/,
+    "one item: the arrows go down with the counter");
+  assert.match(viewer, /if \(ev\.key === 'ArrowLeft'\) \{ ev\.preventDefault\(\); show\(at - 1\); return; \}/,
+    "the arrow keys keep their own path");
 });

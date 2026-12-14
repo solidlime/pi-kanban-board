@@ -1322,6 +1322,7 @@ function cardRefThumb(card: Card): HTMLElement | null {
   if (REF_IMAGE.test(ref)) {
     const img = el('img');
     img.loading = 'lazy';
+    img.decoding = 'async';
     img.src = src;
     img.alt = card.title;
     open.append(img);
@@ -1337,18 +1338,35 @@ function cardRefThumb(card: Card): HTMLElement | null {
   return open;
 }
 
+/** 読み込みの契機: マウス、キーボード、タップ。どれか 1 回で足りる。 */
+const VLOAD_EVENTS = ['pointerenter', 'focusin', 'click'] as const;
+
 /**
- * 動画のサムネ: コントロール付きでその場で再生できる。拡大はダブルクリック。
+ * 動画のサムネ: 初期表示では 1 バイトも読まない（全セルが metadata を読むと固まる）。
+ * 実 URL は data-src に置き、ホバー・フォーカス・クリックのどれか 1 回で src を付けて読む。
+ * 未読込の間は暗い面に再生の三角を出す（CSS、絵文字は使わない）。拡大はダブルクリック。
  * video へのクリックは止める —— 再生ボタンの操作でビューアが開いては邪魔になる。
  */
-function videoThumb(src: string): HTMLVideoElement {
+function videoThumb(src: string): HTMLElement {
+  const wrap = el('span', 'rv-vwrap');
   const vid = el('video');
-  vid.controls = true;
   vid.playsInline = true;
-  vid.preload = 'metadata';
-  vid.src = src;
-  vid.addEventListener('click', e => e.stopPropagation());
-  return vid;
+  vid.preload = 'none';
+  vid.dataset.src = src;
+  const play = el('span', 'rv-vplay');
+  wrap.append(vid, play);
+  const load = (): void => {
+    const url = vid.dataset.src;
+    if (!url) return; // 2 回目以降は合図ごと外れている
+    vid.src = url;
+    vid.controls = true;
+    vid.load();
+    play.remove();
+    for (const ev of VLOAD_EVENTS) wrap.removeEventListener(ev, load);
+    vid.addEventListener('click', e => e.stopPropagation());
+  };
+  for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
+  return wrap;
 }
 
 /** 成果物 1 件のサムネ: 画像は img、動画は videoThumb、それ以外は kind の札。 */
@@ -1361,6 +1379,7 @@ function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number
   if (REF_IMAGE.test(d.ref)) {
     const img = el('img');
     img.loading = 'lazy';
+    img.decoding = 'async';
     img.src = src;
     img.alt = d.title;
     open.append(img);

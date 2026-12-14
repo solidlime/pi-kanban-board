@@ -92,7 +92,18 @@ export function mountViewer(root: HTMLElement): ViewerView {
   openLink.target = '_blank';
   openLink.rel = 'noopener noreferrer';
   openLink.title = '新しいタブで開く';
-  head.append(cap, count, openLink, closeBtn);
+  // 前/次: キーの ←/→ と同じ show() を呼ぶ。1 件のときはカウンタと同じく下ろす。
+  const prevBtn = el('button', 'ic');
+  prevBtn.type = 'button';
+  prevBtn.textContent = '‹';
+  prevBtn.title = '前の成果物';
+  prevBtn.setAttribute('aria-label', '前の成果物');
+  const nextBtn = el('button', 'ic');
+  nextBtn.type = 'button';
+  nextBtn.textContent = '›';
+  nextBtn.title = '次の成果物';
+  nextBtn.setAttribute('aria-label', '次の成果物');
+  head.append(cap, prevBtn, count, nextBtn, openLink, closeBtn);
   const body = el('div', 'v-body');
   dlg.append(head, body);
   root.append(dlg);
@@ -143,7 +154,7 @@ export function mountViewer(root: HTMLElement): ViewerView {
     cap.textContent = item.title;
     cap.title = item.title;
     count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : '';
-    count.hidden = list.length <= 1;
+    count.hidden = prevBtn.hidden = nextBtn.hidden = list.length <= 1;
     openLink.href = openHref(item);
   }
 
@@ -168,6 +179,8 @@ export function mountViewer(root: HTMLElement): ViewerView {
     dlg.focus();
   }
 
+  prevBtn.addEventListener('click', () => show(at - 1));
+  nextBtn.addEventListener('click', () => show(at + 1));
   closeBtn.addEventListener('click', close);
   dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
   dlg.addEventListener('close', reset);

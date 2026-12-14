@@ -405,7 +405,17 @@ function mountViewer(root2) {
   openLink.target = "_blank";
   openLink.rel = "noopener noreferrer";
   openLink.title = "\u65B0\u3057\u3044\u30BF\u30D6\u3067\u958B\u304F";
-  head.append(cap, count, openLink, closeBtn);
+  const prevBtn = el("button", "ic");
+  prevBtn.type = "button";
+  prevBtn.textContent = "\u2039";
+  prevBtn.title = "\u524D\u306E\u6210\u679C\u7269";
+  prevBtn.setAttribute("aria-label", "\u524D\u306E\u6210\u679C\u7269");
+  const nextBtn = el("button", "ic");
+  nextBtn.type = "button";
+  nextBtn.textContent = "\u203A";
+  nextBtn.title = "\u6B21\u306E\u6210\u679C\u7269";
+  nextBtn.setAttribute("aria-label", "\u6B21\u306E\u6210\u679C\u7269");
+  head.append(cap, prevBtn, count, nextBtn, openLink, closeBtn);
   const body = el("div", "v-body");
   dlg.append(head, body);
   root2.append(dlg);
@@ -447,7 +457,7 @@ function mountViewer(root2) {
     cap.textContent = item.title;
     cap.title = item.title;
     count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : "";
-    count.hidden = list.length <= 1;
+    count.hidden = prevBtn.hidden = nextBtn.hidden = list.length <= 1;
     openLink.href = openHref(item);
   }
   function reset() {
@@ -468,6 +478,8 @@ function mountViewer(root2) {
     if (!dlg.open) dlg.showModal();
     dlg.focus();
   }
+  prevBtn.addEventListener("click", () => show(at - 1));
+  nextBtn.addEventListener("click", () => show(at + 1));
   closeBtn.addEventListener("click", close);
   dlg.addEventListener("cancel", (ev) => {
     ev.preventDefault();
@@ -1759,6 +1771,7 @@ function cardRefThumb(card) {
   if (REF_IMAGE.test(ref)) {
     const img = el3("img");
     img.loading = "lazy";
+    img.decoding = "async";
     img.src = src;
     img.alt = card.title;
     open.append(img);
@@ -1775,14 +1788,27 @@ function cardRefThumb(card) {
   );
   return open;
 }
+var VLOAD_EVENTS = ["pointerenter", "focusin", "click"];
 function videoThumb(src) {
+  const wrap = el3("span", "rv-vwrap");
   const vid = el3("video");
-  vid.controls = true;
   vid.playsInline = true;
-  vid.preload = "metadata";
-  vid.src = src;
-  vid.addEventListener("click", (e) => e.stopPropagation());
-  return vid;
+  vid.preload = "none";
+  vid.dataset.src = src;
+  const play = el3("span", "rv-vplay");
+  wrap.append(vid, play);
+  const load = () => {
+    const url = vid.dataset.src;
+    if (!url) return;
+    vid.src = url;
+    vid.controls = true;
+    vid.load();
+    play.remove();
+    for (const ev of VLOAD_EVENTS) wrap.removeEventListener(ev, load);
+    vid.addEventListener("click", (e) => e.stopPropagation());
+  };
+  for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
+  return wrap;
 }
 function thumbButton(d, list, index) {
   const open = el3("button", "rv-thumb");
@@ -1793,6 +1819,7 @@ function thumbButton(d, list, index) {
   if (REF_IMAGE.test(d.ref)) {
     const img = el3("img");
     img.loading = "lazy";
+    img.decoding = "async";
     img.src = src;
     img.alt = d.title;
     open.append(img);

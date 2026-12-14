@@ -189,11 +189,26 @@ test("狭画面でもサムネはスライダーの幅に従い、高さはセ�
   assert.doesNotMatch(css, /\.rv-tc \.rv-thumb\{[^}]*height:calc/, "the slider value no longer sets the height directly");
 });
 
-test("動画サムネはその場で再生でき、拡大はダブルクリック", () => {
-  assert.match(render, /function videoThumb\(src: string\): HTMLVideoElement \{\s*const vid = el\('video'\);\s*vid\.controls = true;\s*vid\.playsInline = true;\s*vid\.preload = 'metadata';/,
-    "controls + playsInline + metadata only");
-  assert.match(render, /vid\.addEventListener\('click', e => e\.stopPropagation\(\)\);/,
-    "a control click must not reach the button");
+test("動画サムネは初期表示で読み込まず、ホバー/フォーカス/クリックで 1 回だけ読む", () => {
+  const fn = render.match(/function videoThumb\([\s\S]*?\n\}/);
+  assert.ok(fn, "videoThumb が render.ts に無い");
+  const body = fn[0];
+  assert.doesNotMatch(body, /vid\.src = src;/, "生成直後に src を付けない（metadata すら読みに行かせない）");
+  assert.match(body, /vid\.preload = 'none';/);
+  assert.match(body, /vid\.dataset\.src = src;/, "実URLは data-src に持つ");
+  assert.doesNotMatch(body, /vid\.controls = true;[\s\S]{0,80}vid\.playsInline/, "the controls are not set while unloaded");
+  assert.match(body, /el\('span', 'rv-vplay'\)/, "未読込のプレースホルダは CSS の三角");
+  assert.match(render, /const VLOAD_EVENTS = \['pointerenter', 'focusin', 'click'\] as const;/,
+    "ホバー・フォーカス・クリックの 3 つが契機");
+  assert.match(body, /for \(const ev of VLOAD_EVENTS\) wrap\.addEventListener\(ev, load\);/, "all three are wired once");
+  assert.match(body, /wrap\.removeEventListener\(ev, load\)/, "and taken off once the video is loaded");
+  assert.match(body, /const url = vid\.dataset\.src;/, "読むのは data-src の中身");
+  assert.match(body, /vid\.src = url;/, "that URL goes to src only on the first call");
+  assert.ok(body.indexOf("vid.controls = true;") > body.indexOf("vid.src = url;"),
+    "コントロールは読めてから出す");
+  assert.match(body, /vid\.load\(\);/, "src を付けたら load() を呼ぶ");
+  assert.match(body, /play\.remove\(\);/, "読込んだらプレースホルダを消す");
+  assert.match(body, /vid\.addEventListener\('click', e => e\.stopPropagation\(\)\);/, "a control click must not reach the button");
   assert.doesNotMatch(render, /\.muted = true;/, "the thumbnail keeps its audio for the controls");
   // 二重実装にしない: 成果物もカードの ref も同じ helper を通る。
   assert.match(render, /const video = REF_VIDEO\.test\(d\.ref\);\s*if \(REF_IMAGE\.test\(d\.ref\)\)[\s\S]{0,240}open\.append\(videoThumb\(src\)\);/,
@@ -203,6 +218,19 @@ test("動画サムネはその場で再生でき、拡大はダブルクリッ�
   assert.match(render, /open\.addEventListener\(video \? 'dblclick' : 'click'/,
     "videos open the viewer on double click; images keep the single click");
   assert.match(render, /ダブルクリックで拡大/, "the video title says how to enlarge");
+  assert.match(css, /\.rv-vwrap\{[^}]*position:relative/, "the placeholder is positioned over the video");
+  assert.match(css, /\.rv-vplay\{[^}]*border-width:[^}]*transparent/, "the play mark is a CSS triangle, not an emoji");
+  assert.doesNotMatch(render, /▶/, "no emoji glyph in the markup");
+});
+
+test("画像サムネは loading=lazy / decoding=async", () => {
+  const imgs = render.split("const img = el('img');").slice(1);
+  assert.equal(imgs.length, 2, "thumbButton と cardRefThumb の両方が img を作る");
+  for (const after of imgs) {
+    const block = after.slice(0, 200);
+    assert.match(block, /img\.loading = 'lazy';/, "off-screen thumbs must not be fetched");
+    assert.match(block, /img\.decoding = 'async';/, "decode off the main thread");
+  }
 });
 
 test("新旧ソートはカードの並びも孤立成果物の並びも反転させる", () => {

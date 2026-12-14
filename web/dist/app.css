@@ -908,6 +908,26 @@ a.chip:hover {
 .rv-thumb:hover {
   border-color: var(--accent-line);
 }
+.rv-vwrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--card-2);
+}
+.rv-vplay {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin: -7px 0 0 -5px;
+  border-style: solid;
+  border-width: 7px 0 7px 13px;
+  border-color: transparent transparent transparent var(--fg);
+  opacity: .85;
+  pointer-events: none;
+}
 .rv-dim {
   color: var(--muted);
   font-size: 12px;
