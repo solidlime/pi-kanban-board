@@ -207,11 +207,11 @@ const mobile = () => {
   return css.slice(at, css.indexOf("@media (max-width:600px)", at));
 };
 
-test("モバイルのヘッダーは 36px に詰める（畳まない・格納しない）", () => {
+test("モバイルのヘッダーは 30px に詰める（畳まない・格納しない）", () => {
   const block = mobile();
-  assert.match(block, /\.top button\{min-height:36px;font-size:13px;padding:4px 10px\}/);
-  assert.match(block, /\.top select\{min-height:36px;font-size:14px;padding:4px 6px;max-width:48vw\}/);
-  assert.match(block, /\.top \.ic\{min-width:32px;min-height:36px\}/);
+  assert.match(block, /\.top button\{min-height:30px;font-size:12px;padding:3px 8px\}/);
+  assert.match(block, /\.top select\{min-height:30px;font-size:13px;padding:3px 6px;max-width:48vw\}/);
+  assert.match(block, /\.top \.ic\{min-width:28px;min-height:30px\}/);
   // 44px の汎用規則と特異度が並ぶので、同じ media 内の順序で勝たせる。
   assert.ok(block.indexOf(".toggle,.ic,.mv,.q-hit") < block.indexOf(".top button{"),
     "the header rules must come after the 44px group");
@@ -222,8 +222,8 @@ test("モバイルのヘッダーは 36px に詰める（畳まない・格納�
 test("ヘッダーの入力は 16px のまま（iOS の focus ズームを避ける）", () => {
   const block = mobile();
   assert.match(block, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select,textarea\{font-size:16px;min-height:44px\}/);
-  // 高さだけ 36px に落とす。font-size は書かない（汎用規則の 16px を継承させる）。
-  assert.match(block, /\.top input:not\(\[type=checkbox\]\):not\(\[type=radio\]\)\{min-height:36px;padding:4px 8px\}/);
+  // 高さだけ 32px に落とす。font-size は書かない（汎用規則の 16px を継承させる）。
+  assert.match(block, /\.top input:not\(\[type=checkbox\]\):not\(\[type=radio\]\)\{min-height:32px;padding:3px 8px\}/);
   assert.match(block, /\.band-h \.p-add input\{width:auto;min-width:0;min-height:36px\}/,
     "170px fixed width pushes the band header past 390px");
 });

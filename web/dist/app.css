@@ -1760,8 +1760,8 @@ button.chip {
     font-size: 16px;
   }
   .top {
-    padding: 6px 8px;
-    gap: 6px;
+    padding: 5px 8px;
+    gap: 5px;
   }
   .board {
     grid-auto-flow: row;
@@ -1879,23 +1879,23 @@ button.chip {
     min-height: 36px;
   }
   .tools {
-    padding-top: 6px;
-    gap: 5px;
+    padding-top: 5px;
+    gap: 4px;
   }
   .top button {
-    min-height: 36px;
-    font-size: 13px;
-    padding: 4px 10px;
+    min-height: 30px;
+    font-size: 12px;
+    padding: 3px 8px;
   }
   .top select {
-    min-height: 36px;
-    font-size: 14px;
-    padding: 4px 6px;
+    min-height: 30px;
+    font-size: 13px;
+    padding: 3px 6px;
     max-width: 48vw;
   }
   .top input:not([type=checkbox]):not([type=radio]) {
-    min-height: 36px;
-    padding: 4px 8px;
+    min-height: 32px;
+    padding: 3px 8px;
   }
   .top input.stale-days {
     width: 3.4em;
@@ -1906,8 +1906,8 @@ button.chip {
     min-width: 0;
   }
   .top .ic {
-    min-width: 32px;
-    min-height: 36px;
+    min-width: 28px;
+    min-height: 30px;
   }
   .tools .sep {
     height: 14px;
@@ -1915,7 +1915,7 @@ button.chip {
 }
 @media (max-width: 600px) {
   .top {
-    gap: 5px;
+    gap: 4px;
   }
   .brand {
     font-size: 14px;
@@ -1933,7 +1933,7 @@ button.chip {
     gap: 4px;
   }
   .top button {
-    padding: 4px 8px;
+    padding: 3px 7px;
   }
   .tools {
     gap: 4px;
