@@ -265,7 +265,7 @@ function clampDelivW(w) {
   return Number.isFinite(w) ? Math.min(520, Math.max(140, Math.round(w))) : 224;
 }
 function clampDelivThumb(n) {
-  return Number.isFinite(n) ? Math.min(360, Math.max(120, Math.round(n))) : 180;
+  return Number.isFinite(n) ? Math.min(1200, Math.max(120, Math.round(n))) : 180;
 }
 function clampDelivH(h) {
   const max = Math.round((globalThis.innerHeight || 900) * 0.7);
@@ -1066,11 +1066,11 @@ function mount(root2, h) {
   const delivThumb = el3("input", "rv-tw");
   delivThumb.type = "range";
   delivThumb.min = "120";
-  delivThumb.max = "360";
+  delivThumb.max = "1200";
   delivThumb.step = "10";
   delivThumb.value = "180";
   delivThumb.setAttribute("aria-label", "\u30B5\u30E0\u30CD\u30A4\u30EB\u306E\u5927\u304D\u3055");
-  delivThumb.title = "\u30B5\u30E0\u30CD\u30A4\u30EB\u306E\u5927\u304D\u3055\uFF08120\u301C360px\uFF09";
+  delivThumb.title = "\u30B5\u30E0\u30CD\u30A4\u30EB\u306E\u5927\u304D\u3055\uFF08120\u301C1200px\uFF09";
   delivThumb.addEventListener("input", () => {
     delivThumbs.style.setProperty("--rv-tw", delivThumb.valueAsNumber + "px");
     h.onDelivThumbSize(delivThumb.valueAsNumber);

@@ -600,11 +600,11 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const delivThumb = el('input', 'rv-tw');
   delivThumb.type = 'range';
   delivThumb.min = '120';
-  delivThumb.max = '360';
+  delivThumb.max = '1200';
   delivThumb.step = '10';
   delivThumb.value = '180';
   delivThumb.setAttribute('aria-label', 'サムネイルの大きさ');
-  delivThumb.title = 'サムネイルの大きさ（120〜360px）';
+  delivThumb.title = 'サムネイルの大きさ（120〜1200px）';
   delivThumb.addEventListener('input', () => {
     delivThumbs.style.setProperty('--rv-tw', delivThumb.valueAsNumber + 'px');
     h.onDelivThumbSize(delivThumb.valueAsNumber);

@@ -211,7 +211,8 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-upd .cid{margin-right:6px}
 .rv-v{font-variant-numeric:tabular-nums;color:var(--muted)}
 /* サムネ表示: 1 セル = 1 カード。表と同じ部品（判定・コメント）を縦に積むだけ。 */
-.rv-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--rv-tw,180px),1fr));gap:10px;padding:10px 12px}
+/* min() で 1 列の最小幅をカラム幅で止める: スライダーをカラムより広げても横に溢れない。 */
+.rv-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(var(--rv-tw,180px),100%),1fr));gap:10px;padding:10px 12px}
 /* サムネの大きさのスライダー。ツールバー 1 行に収まる幅だけ。 */
 .rv-tw{width:110px;margin:0;accent-color:var(--accent)}
 .rv-tc{display:flex;flex-direction:column;gap:5px;min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card-2)}

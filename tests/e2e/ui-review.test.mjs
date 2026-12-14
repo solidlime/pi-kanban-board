@@ -93,7 +93,7 @@ test("サムネ表示: 1 セル = 1 カードで、判定とコメントは詳�
   assert.match(render, /segs\.append\(\.\.\.verdictSegs\(view, card, key\)\);/, "no second copy of the verdict segments");
   assert.match(render, /if \(used\.has\(d\.id\)\) continue;/, "orphan deliverables are the ones no card previews");
   assert.match(render, /el\('div', 'rv-dim', '成果物なし'\)/);
-  assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(var\(--rv-tw,180px\),1fr\)\)/, "the column min is the slider's variable");
+  assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(min\(var\(--rv-tw,180px\),100%\),1fr\)\)/, "the column min is the slider's variable");
 });
 
 test("フィルタ空欄は review: ラベル（大小無視）のカードを並べる", () => {
@@ -149,8 +149,8 @@ test("サムネの大きさ: ツールバーのスライダーが --rv-tw を即
   // 効果はサムネ側だけ: 描き直さず CSS 変数を書き換える（表を組んでいるときも触らない）。
   assert.match(render, /const delivThumb = el\('input', 'rv-tw'\);/);
   assert.match(render, /delivThumb\.type = 'range';/);
-  assert.match(render, /delivThumb\.min = '120';[\s\S]{0,120}delivThumb\.max = '360';[\s\S]{0,120}delivThumb\.step = '10';/,
-    "120–360 を 10 刻みで");
+  assert.match(render, /delivThumb\.min = '120';[\s\S]{0,120}delivThumb\.max = '1200';[\s\S]{0,120}delivThumb\.step = '10';/,
+    "120–1200 を 10 刻みで");
   assert.match(render, /delivThumb\.setAttribute\('aria-label', 'サムネイルの大きさ'\);/);
   assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup, delivThumb\);/,
     "the slider sits in the bar, after the mode switch");
@@ -162,6 +162,8 @@ test("サムネの大きさ: ツールバーのスライダーが --rv-tw を即
   assert.match(store, /delivThumbSize: number;/, "the size lives in the store");
   assert.match(store, /delivThumbSize: 180,/, "a fresh store opens at 180");
   assert.match(store, /export function clampDelivThumb\(n: number\): number/, "one place owns the range");
+  assert.match(store, /Number\.isFinite\(n\) \? Math\.min\(1200, Math\.max\(120, Math\.round\(n\)\)\) : 180/,
+    "120–1200、非数は既定 180");
 
   assert.match(app, /const DELIV_THUMB_KEY = 'kb-deliv-thumb-size';/);
   assert.match(app, /store\.delivThumbSize = readDelivThumbSize\(\);/);
@@ -170,7 +172,7 @@ test("サムネの大きさ: ツールバーのスライダーが --rv-tw を即
   assert.match(app, /onDelivThumbSize: n => \{[\s\S]{0,200}saveDelivThumbSize\(/, "the handler persists what the slider reports");
   assert.match(app, /onDelivThumbSize: n => \{[\s\S]{0,240}setProperty\('--rv-tw'/, "and writes the variable without a redraw");
 
-  assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(var\(--rv-tw,180px\),1fr\)\)/);
+  assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(min\(var\(--rv-tw,180px\),100%\),1fr\)\)/);
   assert.match(css, /\.rv-tc \.rv-thumb\{[^}]*height:calc\(var\(--rv-tw,180px\)\*0\.54\)/, "180 → 97px keeps today's height");
   assert.match(css, /\.rv-tc \.rv-dim\{[^}]*height:calc\(var\(--rv-tw,180px\)\*0\.54\)/);
   assert.match(css, /\.rv-tw\{width:110px/);

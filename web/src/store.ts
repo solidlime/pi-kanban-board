@@ -249,11 +249,11 @@ export function clampDelivW(w: number): number {
 }
 
 /**
- * サムネの大きさ。120〜360px を 1 箇所に持ち、非数（storage の壊れた値）は既定 180 へ落ちる。
+ * サムネの大きさ。120〜1200px を 1 箇所に持ち、非数（storage の壊れた値）は既定 180 へ落ちる。
  * 真実は CSS 変数 --rv-tw で、ここは範囲の clamp だけ。
  */
 export function clampDelivThumb(n: number): number {
-  return Number.isFinite(n) ? Math.min(360, Math.max(120, Math.round(n))) : 180;
+  return Number.isFinite(n) ? Math.min(1200, Math.max(120, Math.round(n))) : 180;
 }
 
 /**
