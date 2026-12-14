@@ -13,7 +13,7 @@ import {
 import { renderGantt, type GanttScale } from './gantt.js';
 
 /** レビューの判定ラベル。3つは排他で、同じカードに2つ付いたら判定にならない。 */
-export type Verdict = 'pass' | 'retake' | 'hold';
+export type Verdict = 'pass' | 'retake' | 'final';
 
 
 export interface Handlers {
@@ -999,10 +999,11 @@ function focusRow(key: CardKey, h: Handlers): HTMLElement {
 
 // ---------------------------------------------------------------- 成果物タブ (Review Board)
 
+/** 表示順は 通過 → 要修正 → 確定。保存値はサーバー側 src/core/verdict.ts と同じ 3 つ。 */
 const VERDICTS: { label: Verdict; text: string }[] = [
-  { label: 'pass', text: '合格' },
-  { label: 'retake', text: 'リテイク' },
-  { label: 'hold', text: '保留' },
+  { label: 'pass', text: '通過' },
+  { label: 'retake', text: '要修正' },
+  { label: 'final', text: '確定' },
 ];
 
 /** 左の一覧で選んだ行。view ではなくモジュール変数: どの描画でも同じ 1 行だけが光る。 */
@@ -1067,10 +1068,10 @@ function renderReview(view: View, s: Store): void {
 }
 
 function renderReviewCards(view: View, cards: Card[], filter: string): void {
-  const tally: Record<Verdict, number> = { pass: 0, retake: 0, hold: 0 };
+  const tally: Record<Verdict, number> = { pass: 0, retake: 0, final: 0 };
   for (const c of cards) { const v = verdictOf(c); if (v) tally[v] += 1; }
   view.delivCount.textContent = (filter ? cards.length + ' 件' : 'review: ラベル ' + cards.length + ' 件')
-    + ' · 合格 ' + tally.pass + ' / リテイク ' + tally.retake + ' / 保留 ' + tally.hold;
+    + ' · 通過 ' + tally.pass + ' / 要修正 ' + tally.retake + ' / 確定 ' + tally.final;
   view.delivCards.textContent = '';
   if (!cards.length) {
     view.delivCards.append(el('div', 'rv-empty',

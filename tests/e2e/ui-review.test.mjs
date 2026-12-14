@@ -43,11 +43,46 @@ test("SSE はタブが開いている間だけ張り、2回切れたら1度だ�
 });
 
 test("判定は3つのラベルの排他: 押し直すと3つとも外れる", () => {
-  assert.match(app, /const VERDICT_LABELS = \['pass', 'retake', 'hold'\];/);
+  assert.match(app, /const VERDICT_LABELS = \['pass', 'retake', 'final'\];/);
   assert.match(app, /filter\(l => !VERDICT_LABELS\.includes\(l\)\)/, "old verdicts are dropped before the new one");
   assert.match(app, /if \(label\) labels\.push\(label\);/, "null = cleared, so nothing is pushed back");
   assert.match(render, /pick\(on \? null : v\.label\)/, "a pressed segment clears instead of re-setting");
   assert.match(render, /aria-pressed/, "the chosen verdict is announced, not just coloured");
+});
+
+test("判定ワードは 通過 / 要修正 / 確定 の順（旧 合格 / リテイク / 保留 は残さない）", () => {
+  assert.match(render, /export type Verdict = 'pass' \| 'retake' \| 'final';/);
+  assert.match(render, /\{ label: 'pass', text: '通過' \},\s*\{ label: 'retake', text: '要修正' \},\s*\{ label: 'final', text: '確定' \},/,
+    "表示順は 通過 → 要修正 → 確定");
+  assert.match(render, /' · 通過 ' \+ tally\.pass \+ ' \/ 要修正 ' \+ tally\.retake \+ ' \/ 確定 ' \+ tally\.final/,
+    "左ペインの件数も同じ 3 語");
+  for (const old of ['合格', 'リテイク', '保留']) assert.ok(!render.includes(old), '旧ワード ' + old + ' は残さない');
+  assert.match(css, /\.rv-seg\.on\.final\{/, "確定 の色分けを足す");
+  assert.match(css, /\.rv-dot\.final\{/);
+  assert.ok(!/\.rv-seg\.on\.hold\{/.test(css), "旧 hold の色分けは消す");
+});
+
+test("モバイル ≤900px: 判定セグメントは 44px のタップ高さで、要修正 が折り返さない", () => {
+  const from = css.indexOf('@media (max-width:900px)');
+  const block = css.slice(from, css.indexOf('@media (max-width:600px)', from));
+  assert.ok(from > 0 && block.length > 0, "900px のブロックがある");
+  assert.match(block, /\.rv-seg\{[^}]*min-height:44px/, "判定は指で押す: 44px");
+  assert.match(block, /\.rv-seg\{[^}]*white-space:nowrap/, "要修正 が 2 行に割れない");
+  assert.match(block, /\.rv-h\{flex-wrap:wrap\}/, "左ペインの見出しは折り返す");
+  assert.match(block, /\.rv-n\{[^}]*flex-basis:100%/, "件数は次の行に落として読み切る");
+});
+
+test("モバイル ≤900px: 詳細表は行を積んで横に溢れない（判定 3 つは幅いっぱいに押せる）", () => {
+  const from = css.indexOf('@media (max-width:900px)');
+  const block = css.slice(from, css.indexOf('@media (max-width:600px)', from));
+  assert.ok(from > 0 && block.length > 0, "900px のブロックがある");
+  assert.match(block, /\.rv-table,\.rv-table tbody,\.rv-table tr,\.rv-table td\{display:block\}/,
+    "6 列の min-content 合計は 390px を超える: 狭い幅では行をブロックに積む");
+  assert.match(block, /\.rv-table thead\{display:none\}/, "積んだ行に見出しは無い");
+  assert.match(block, /\.rv-table td\{[^}]*border:0/, "セルの罫線は行の罫線に任せる");
+  assert.match(block, /\.rv-verdict\{white-space:normal\}/, "判定は折り返しを許可してはみ出させない");
+  const base = css.slice(0, from);
+  assert.ok(!/\.rv-table\{[^}]*display:block/.test(base), "デスクトップの表は table のまま");
 });
 
 test("中央の表は6列で、見出しは貼り付き・数字は等幅", () => {

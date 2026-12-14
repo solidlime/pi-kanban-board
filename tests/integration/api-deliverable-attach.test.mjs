@@ -64,3 +64,36 @@ test("deliverable: PATCH meta で判定を保存し、読み戻せる / 非オ�
     assert.equal(bad.json.error.code, "VALIDATION");
   }
 });
+
+// 判定ワードの入れ替え（合格/リテイク/保留 → 通過/要修正/確定）: 保存値は 3 語だけを受け、
+// 旧 'hold'（保留）は読み込みで未判定に戻る。行は書き換えない。
+test("deliverable: 判定は pass / retake / final だけを受け、旧 hold（保留）は未判定に戻る", async (t) => {
+  const { call } = await startTestServer(t, "kb-verdict-words-");
+  assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
+  const made = await call("POST", "/api/deliverables", { project: "att", title: "clip.mp4", ref: "/tmp/clip.mp4" });
+  const id = made.data.deliverable.id;
+
+  for (const v of ["pass", "retake", "final"]) {
+    const set = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: v } });
+    assert.equal(set.status, 200);
+    assert.equal(set.data.deliverable.meta.verdict, v, `${v} は新 3 語なので保存される`);
+  }
+
+  const legacy = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "hold" } });
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.data.deliverable.meta.verdict, undefined, "旧 保留(hold) は受け付けない");
+  const listed = await call("GET", "/api/deliverables?project=att");
+  assert.equal(listed.data.deliverables[0].meta.verdict, undefined, "読み戻しでも未判定のまま");
+});
+
+test("card: 旧判定ラベル hold は読み込みで落ち、判定でないラベルは残る", async (t) => {
+  const { call } = await startTestServer(t, "kb-verdict-labels-");
+  assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
+  const card = await call("POST", "/api/cards", { project: "att", title: "旧判定つき", labels: ["review:qa", "hold", "retake"] });
+  assert.equal(card.status, 201);
+  assert.deepEqual(card.data.card.labels, ["review:qa", "retake"], "hold は未判定に戻す（行は書き換えない）");
+
+  const board = await call("GET", "/api/board?project=att");
+  const read = board.data.cards.find(c => c.id === card.data.card.id);
+  assert.deepEqual(read.labels, ["review:qa", "retake"], "読み戻しでも同じ");
+});

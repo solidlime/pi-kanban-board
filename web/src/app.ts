@@ -403,7 +403,7 @@ async function doSave(key: CardKey, patch: Omit<PatchCardReq, 'version'>): Promi
  * コメントの blur コミットとセグメントのクリックは、同じ version で2本の PATCH を出して
  * 2本目が STALE_VERSION になる。カードごとに直列化して、2本目は1本目の後の版で送る。
  */
-const VERDICT_LABELS = ['pass', 'retake', 'hold'];
+const VERDICT_LABELS = ['pass', 'retake', 'final'];
 /** カードごとの保存待ち行列。先行が settle するまで次のタスクは走らない。 */
 const cardChain = new Map<CardKey, Promise<unknown>>();
 

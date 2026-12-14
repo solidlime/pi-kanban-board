@@ -183,7 +183,7 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--line)}
 .rv-dot.pass{background:var(--ok)}
 .rv-dot.retake{background:var(--danger)}
-.rv-dot.hold{background:var(--warn)}
+.rv-dot.final{background:var(--accent)}
 .rv-empty{padding:10px;border:1px dashed var(--line);border-radius:8px;color:var(--muted);font-size:12px}
 .rv-empty-cell{padding:14px 10px;color:var(--muted);font-size:12px}
 .rv-table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
@@ -212,7 +212,7 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-seg.on{font-weight:600;background:var(--card-2)}
 .rv-seg.on.pass{color:var(--ok);border-color:var(--ok-deep)}
 .rv-seg.on.retake{color:var(--danger);border-color:var(--danger-deep)}
-.rv-seg.on.hold{color:var(--warn-fg);border-color:var(--warn-line)}
+.rv-seg.on.final{color:var(--accent);border-color:var(--accent-line)}
 .rv-body{width:100%;min-width:120px;font-size:12px}
 .rv-upd{white-space:nowrap;font-size:11.5px;color:var(--muted)}
 .rv-upd .cid{margin-right:6px}
@@ -483,6 +483,22 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .p-add button{min-height:36px}
   .rv-bar .p-add input{width:auto;min-width:0;min-height:36px}
   .v-open{min-height:36px}
+  /* 判定の 3 セグメントは指で押す面なので 44px。要修正 が 2 行に割れないよう nowrap。 */
+  .rv-seg{min-height:44px;padding:0 12px;font-size:14px;white-space:nowrap}
+  /* 左ペインの見出しは折り返す: 件数（通過 / 要修正 / 確定）は次の行に落として読み切る。 */
+  .rv-h{flex-wrap:wrap}
+  .rv-n{margin-left:0;flex-basis:100%;font-size:12px}
+  /* 詳細（表）は 6 列の min-content 合計が 390px を超える（実測 596px）。狭い幅では行を
+     ブロックに積む: 横溢れを無くし、判定 3 つを幅いっぱいに並べて押せるようにする。 */
+  .rv-table,.rv-table tbody,.rv-table tr,.rv-table td{display:block}
+  .rv-table thead{display:none}
+  .rv-table tr{padding:8px 10px;border-bottom:1px solid var(--line)}
+  .rv-table td{padding:0;border:0}
+  .rv-table td + td{margin-top:4px}
+  .rv-verdict{white-space:normal}
+  /* 積むと picked の縦線はセルではなく行に付ける。 */
+  .rv-table tr.picked td:first-child{box-shadow:none}
+  .rv-table tr.picked{box-shadow:inset 2px 0 0 var(--accent)}
   /* ヘッダーは 390px では固定費。畳まない（全ボタン常設）代わりに高さだけ落とす。
      44px の汎用規則と特異度が並ぶので、必ずその後に置くこと。 */
   .tools{padding-top:5px;gap:4px}

@@ -1507,9 +1507,9 @@ function focusRow(key, h) {
   return row;
 }
 var VERDICTS = [
-  { label: "pass", text: "\u5408\u683C" },
-  { label: "retake", text: "\u30EA\u30C6\u30A4\u30AF" },
-  { label: "hold", text: "\u4FDD\u7559" }
+  { label: "pass", text: "\u901A\u904E" },
+  { label: "retake", text: "\u8981\u4FEE\u6B63" },
+  { label: "final", text: "\u78BA\u5B9A" }
 ];
 var rvPicked = null;
 var rvRows = /* @__PURE__ */ new Map();
@@ -1557,12 +1557,12 @@ function renderReview(view2, s) {
   renderReviewEvents(view2, s);
 }
 function renderReviewCards(view2, cards, filter) {
-  const tally = { pass: 0, retake: 0, hold: 0 };
+  const tally = { pass: 0, retake: 0, final: 0 };
   for (const c of cards) {
     const v = verdictOf(c);
     if (v) tally[v] += 1;
   }
-  view2.delivCount.textContent = (filter ? cards.length + " \u4EF6" : "review: \u30E9\u30D9\u30EB " + cards.length + " \u4EF6") + " \xB7 \u5408\u683C " + tally.pass + " / \u30EA\u30C6\u30A4\u30AF " + tally.retake + " / \u4FDD\u7559 " + tally.hold;
+  view2.delivCount.textContent = (filter ? cards.length + " \u4EF6" : "review: \u30E9\u30D9\u30EB " + cards.length + " \u4EF6") + " \xB7 \u901A\u904E " + tally.pass + " / \u8981\u4FEE\u6B63 " + tally.retake + " / \u78BA\u5B9A " + tally.final;
   view2.delivCards.textContent = "";
   if (!cards.length) {
     view2.delivCards.append(el3(
@@ -3421,7 +3421,7 @@ async function doSave(key, patch) {
   if (ok) await loadBoard();
   return ok;
 }
-var VERDICT_LABELS = ["pass", "retake", "hold"];
+var VERDICT_LABELS = ["pass", "retake", "final"];
 var cardChain = /* @__PURE__ */ new Map();
 function afterCardSave(key, task) {
   const prev = cardChain.get(key) ?? Promise.resolve();

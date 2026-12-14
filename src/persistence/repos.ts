@@ -11,6 +11,7 @@ import type { EntityType, EventKind, TimelineEvent } from "../shared/events.js";
 import type { DependencyType } from "../core/dependency.js";
 import type { DigestInput } from "../core/digest.js";
 import { DomainError } from "../shared/errors.js";
+import { isDroppedVerdict, normalizeVerdictMeta } from "../core/verdict.js";
 import type { Db } from "./db.js";
 import { all, one, run, withTx } from "./db.js";
 
@@ -75,7 +76,9 @@ const toColumn = (r: ColumnRow): ColumnDef => ({
 const toCard = (r: CardRow): Card => ({
   projectId: r.project_id, id: Number(r.id), columnId: r.column_id, title: r.title, body: r.body,
   priority: Number(r.priority), owner: r.owner, due: r.due, estimate: r.estimate === null ? null : Number(r.estimate),
-  blockedReason: r.blocked_reason, labels: parseJson<string[]>(r.labels_json, []),
+  blockedReason: r.blocked_reason,
+  // 旧判定 hold（= 保留）は 3 語から外れた: 読み込みで落とす（行は書き換えない）。
+  labels: parseJson<string[]>(r.labels_json, []).filter(l => !isDroppedVerdict(l)),
   sessionId: r.session_id, commit: r.commit_sha, ref: r.ref ?? null,
   createdAt: r.created_at, updatedAt: r.updated_at, movedAt: r.moved_at, closedAt: r.closed_at,
   version: Number(r.version)
@@ -83,7 +86,9 @@ const toCard = (r: CardRow): Card => ({
 
 const toDeliverable = (r: DeliverableRow): Deliverable => ({
   projectId: r.project_id, id: Number(r.id), cardId: r.card_id === null ? null : Number(r.card_id),
-  title: r.title, ref: r.ref, kind: r.kind, meta: parseJson<Record<string, unknown>>(r.meta_json, {}),
+  title: r.title, ref: r.ref, kind: r.kind,
+  // 判定の読み替えは core/verdict.ts の 1 箇所: 書くときも同じ関数を通る。
+  meta: normalizeVerdictMeta(parseJson<Record<string, unknown>>(r.meta_json, {})),
   createdAt: r.created_at, updatedAt: r.updated_at
 });
 

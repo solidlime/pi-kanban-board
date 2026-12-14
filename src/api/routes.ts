@@ -38,6 +38,7 @@ import { initialLoopState, startLoop, stopLoop } from "../core/loop.js";
 import { tickProject } from "../loop-runner.js";
 import type { Wake } from "../supervisor.js";
 import { notifications } from "../core/notify.js";
+import { normalizeVerdictMeta } from "../core/verdict.js";
 import { forgetCard, forgetProject, runningWakes, sessionDirOf } from "../agent/driver.js";
 import { readSessions } from "../core/sessions.js";
 import { clampSearchLimit, compareScored, searchBoardScored, type ScoredHit } from "../core/search.js";
@@ -666,21 +667,17 @@ async function postDeliverable(ctx: Ctx): Promise<void> {
   sendJson(ctx, 201, ok({ deliverable }));
 }
 
-/** meta.verdict に置ける値（web/src/render.ts の VERDICTS と同じ 3 つ）。 */
-const META_VERDICTS = ["pass", "retake", "hold"] as const;
-
 /**
  * meta は丸ごと差し替え（repos は patch.meta をそのまま書く）。非オブジェクトは弾く。
- * verdict の検証は最小限: 未知の値は捨てる —— 判定は UI の 3 択しか書き込まないので、
- * ここで 400 を返すより、他クライアントの余計なキーを消さずに通すほうが害が少ない。
+ * verdict の検証は core/verdict.ts の 1 箇所（読み込みと同じ正規化）に任せる: 未知の値は捨てる
+ * —— 判定は UI の 3 択しか書き込まないので、ここで 400 を返すより、他クライアントの余計な
+ * キーを消さずに通すほうが害が少ない。
  */
 function assertMeta(v: unknown): Record<string, unknown> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) {
     throw new HttpError(400, "VALIDATION", "meta must be an object");
   }
-  const meta = { ...(v as Record<string, unknown>) };
-  if ("verdict" in meta && meta.verdict !== null && !META_VERDICTS.includes(meta.verdict as never)) delete meta.verdict;
-  return meta;
+  return normalizeVerdictMeta({ ...(v as Record<string, unknown>) });
 }
 
 /**

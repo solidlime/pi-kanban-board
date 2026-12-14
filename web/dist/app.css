@@ -831,8 +831,8 @@ a.chip:hover {
 .rv-dot.retake {
   background: var(--danger);
 }
-.rv-dot.hold {
-  background: var(--warn);
+.rv-dot.final {
+  background: var(--accent);
 }
 .rv-empty {
   padding: 10px;
@@ -985,9 +985,9 @@ a.chip:hover {
   color: var(--danger);
   border-color: var(--danger-deep);
 }
-.rv-seg.on.hold {
-  color: var(--warn-fg);
-  border-color: var(--warn-line);
+.rv-seg.on.final {
+  color: var(--accent);
+  border-color: var(--accent-line);
 }
 .rv-body {
   width: 100%;
@@ -2169,6 +2169,49 @@ button.chip {
   }
   .v-open {
     min-height: 36px;
+  }
+  .rv-seg {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .rv-h {
+    flex-wrap: wrap;
+  }
+  .rv-n {
+    margin-left: 0;
+    flex-basis: 100%;
+    font-size: 12px;
+  }
+  .rv-table,
+  .rv-table tbody,
+  .rv-table tr,
+  .rv-table td {
+    display: block;
+  }
+  .rv-table thead {
+    display: none;
+  }
+  .rv-table tr {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .rv-table td {
+    padding: 0;
+    border: 0;
+  }
+  .rv-table td + td {
+    margin-top: 4px;
+  }
+  .rv-verdict {
+    white-space: normal;
+  }
+  .rv-table tr.picked td:first-child {
+    box-shadow: none;
+  }
+  .rv-table tr.picked {
+    box-shadow: inset 2px 0 0 var(--accent);
   }
   .tools {
     padding-top: 5px;
