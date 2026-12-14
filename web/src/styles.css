@@ -396,7 +396,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
    Nothing here sets touch-action, so pinch-zoom still works. ---- */
 @media (max-width:900px){
   body{font-size:16px}
-  .top{padding:8px 12px;gap:8px}
+  .top{padding:6px 8px;gap:6px}
   .board{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);overflow-x:visible;height:auto;min-height:0;padding:12px;gap:10px}
   .col{max-height:none}
   /* 縦積みでは帯を固定しない: 板の後ろに流し、--band-h を見る計算をすべて素の値に戻す。 */
@@ -410,9 +410,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px;min-height:44px}
   .d-file{font-size:16px}
   .toggle,.ic,.mv,.q-hit,.link,.d-foot button,.p-add button,.newproj button,.addrow button,.loop button{min-height:44px}
-  .ic{min-width:44px}
   .thumb-x{min-width:0;min-height:0}
-  .v-open{min-height:44px}
   .card{padding:10px 12px}
   .q-hit{padding:10px 12px}
   .qres{max-height:min(70vh,520px)}
@@ -420,13 +418,40 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .g-tick{font-size:10px}
   .detail{width:96vw}
   .panel{width:min(420px,100vw)}
+  /* カードのアイコンと移動ボタンも 44px は要らない。触れる高さのまま密度を上げる。 */
+  .ic{min-width:36px;min-height:36px;font-size:13px}
+  .mv{min-height:36px;font-size:12px;padding:4px 10px}
+  .link{min-height:36px}
+  .d-foot{flex-wrap:wrap}
+  .d-foot select{max-width:45vw}
+  .p-add button{min-height:36px}
+  .band-h .p-add input{width:auto;min-width:0;min-height:36px}
+  .v-open{min-height:36px}
+  /* ヘッダーは 390px では固定費。畳まない（全ボタン常設）代わりに高さだけ落とす。
+     44px の汎用規則と特異度が並ぶので、必ずその後に置くこと。 */
+  .tools{padding-top:6px;gap:5px}
+  .top button{min-height:36px;font-size:13px;padding:4px 10px}
+  .top select{min-height:36px;font-size:14px;padding:4px 6px;max-width:48vw}
+  /* font-size は書かない: 上の 16px を継承させて iOS の focus ズームを避ける。 */
+  .top input:not([type=checkbox]):not([type=radio]){min-height:36px;padding:4px 8px}
+  .top input.stale-days{width:3.4em;padding:2px 4px}
+  .top .newproj input{width:110px;min-width:0}
+  .top .ic{min-width:32px;min-height:36px}
+  .tools .sep{height:14px}
 }
 
 @media (max-width:600px){
-  .top{gap:6px}
-  .brand{font-size:15px}
-  .status{font-size:12px;flex-basis:100%}
+  .top{gap:5px}
+  .brand{font-size:14px}
+  .status{font-size:11px;line-height:1.3;flex-basis:100%}
+  /* 900px 側の .top .search(260px) と .top .newproj input(110px) は特異度 2 クラス。
+     上書きするので 600px 側も .top を前置する。 */
+  .top .search{flex:1 1 120px;min-width:0}
   .search{gap:4px}
+  .top button{padding:4px 8px}
+  .tools{gap:4px}
+  .pick{gap:4px}
+  .top .newproj input{width:88px}
   .board{padding:10px}
   .ov,.graph,.gantt,.focus{padding:12px}
   .loop{padding:5px 10px}

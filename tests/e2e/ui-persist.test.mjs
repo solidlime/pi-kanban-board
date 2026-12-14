@@ -197,3 +197,51 @@ test("帯のカードは自分の成果物番号を先頭に出し、カード�
   // 差分描画は sig を見て飛ばす。d.id が sig に無いと番号が古いまま残る。
   assert.match(render, /s\.deliverables\.map\(d => `[$]\{d\.id\}:/, "delivPanelSig already carries the id the sub now shows");
 });
+
+// 390px 級ではヘッダーが画面の半分近くを食う。畳まずに全ボタンを残すのが確定仕様なので、
+// 触れる高さのまま密度だけ落とす。44px はカード追加や検索結果など指の主要面に残す。
+const mobile = () => {
+  const css = read("styles.css");
+  const at = css.indexOf("@media (max-width:900px)");
+  assert.notEqual(at, -1);
+  return css.slice(at, css.indexOf("@media (max-width:600px)", at));
+};
+
+test("モバイルのヘッダーは 36px に詰める（畳まない・格納しない）", () => {
+  const block = mobile();
+  assert.match(block, /\.top button\{min-height:36px;font-size:13px;padding:4px 10px\}/);
+  assert.match(block, /\.top select\{min-height:36px;font-size:14px;padding:4px 6px;max-width:48vw\}/);
+  assert.match(block, /\.top \.ic\{min-width:32px;min-height:36px\}/);
+  // 44px の汎用規則と特異度が並ぶので、同じ media 内の順序で勝たせる。
+  assert.ok(block.indexOf(".toggle,.ic,.mv,.q-hit") < block.indexOf(".top button{"),
+    "the header rules must come after the 44px group");
+  // 全ボタン常設: ヘッダーから消す規則は置かない。
+  assert.doesNotMatch(block, /\.(top|tools)[^{]*\{[^}]*display:none/);
+});
+
+test("ヘッダーの入力は 16px のまま（iOS の focus ズームを避ける）", () => {
+  const block = mobile();
+  assert.match(block, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select,textarea\{font-size:16px;min-height:44px\}/);
+  // 高さだけ 36px に落とす。font-size は書かない（汎用規則の 16px を継承させる）。
+  assert.match(block, /\.top input:not\(\[type=checkbox\]\):not\(\[type=radio\]\)\{min-height:36px;padding:4px 8px\}/);
+  assert.match(block, /\.band-h \.p-add input\{width:auto;min-width:0;min-height:36px\}/,
+    "170px fixed width pushes the band header past 390px");
+});
+
+test("検索結果行とカード追加ボタンは 44px のまま", () => {
+  const block = mobile();
+  assert.match(block, /\.toggle,\.ic,\.mv,\.q-hit,\.link,\.d-foot button,\.p-add button,\.newproj button,\.addrow button,\.loop button\{min-height:44px\}/);
+  const after = block.slice(block.indexOf(".toggle,.ic,.mv,.q-hit"));
+  assert.doesNotMatch(after, /(\.q-hit|\.addrow button)[^{]*\{[^}]*36px/, "the finger targets stay 44px");
+});
+
+// 390px では検索欄の flex-basis 260px と「全板」で 1 行目が埋まり、通知が 2 行目に落ちる。
+// 900px 側の .top .search（特異度 2 クラス）を上書きするので、600px 側も .top .search で書く。
+test("600px 以下では検索欄を縮めて通知まで 1 行に収める", () => {
+  const css = read("styles.css");
+  const at = css.indexOf("@media (max-width:600px)");
+  assert.notEqual(at, -1);
+  const block = css.slice(at, css.indexOf("\n}", at));
+  assert.match(block, /\.top \.search\{flex:1 1 120px;min-width:0\}/);
+});
+
