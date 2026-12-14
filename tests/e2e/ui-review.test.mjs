@@ -65,6 +65,22 @@ test("帯はタブ内の相対ブロック1本だけ: 画面下に貼り付く�
   assert.doesNotMatch(css, /\.band\{position:fixed/);
 });
 
+test("フィルタ空欄は review: ラベル（大小無視）のカードを並べる", () => {
+  assert.match(render, /l\.toLowerCase\(\)\.startsWith\('review:'\)/, "an empty filter lists review: labels only");
+  assert.match(render, /'review: ラベル ' \+ cards\.length/, "the count says which list this is");
+  assert.match(render, /review:<名前>/, "an empty list says how to get on it");
+  assert.doesNotMatch(render, /ラベルを入れるとカードが並ぶ/, "the box is no longer required to see anything");
+});
+
+test("cardId 未紐付けでも run: の値を持つ成果物をプレビューに使う（cardId が常に優先）", () => {
+  assert.match(render, /function previewFor\(card: Card, deliverables: Deliverable\[\]\): Deliverable\[\]/);
+  assert.match(render, /const linked = deliverables\.filter\(d => d\.cardId === card\.id\);\s*if \(linked\.length\) return linked;/,
+    "a linked deliverable is never overridden by a guess");
+  assert.match(render, /labelValue\(card, 'run:'\) \?\? card\.title/, "run: first, the title as the last resort");
+  assert.match(render, /d\.ref\.toLowerCase\(\)\.includes\(v\)/, "the value is matched against ref");
+  assert.match(render, /const linked = previewFor\(card, s\.deliverables\);/, "the review table reads through the helper");
+});
+
 test("中央表の描き直しを止めるのは、書きかけのコメント欄ひとつだけ", () => {
   assert.doesNotMatch(render, /if \(view\.delivTable\.contains\(document\.activeElement\)\) return;/,
     "the old guard froze the table while a segment button had focus");

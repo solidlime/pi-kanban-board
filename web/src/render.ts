@@ -1148,12 +1148,11 @@ function labelValue(card: Card, prefix: string): string | null {
 
 function renderReview(view: View, s: Store): void {
   const filter = s.delivFilter.trim().toLowerCase();
-  // 空欄で全件並べると、レビューしたい列がどこか分からない。空欄は案内文だけにする。
-  const cards = filter
-    ? Object.values(s.cards)
-      .filter(c => (c.labels ?? []).some(l => l.toLowerCase().includes(filter)))
-      .sort((a, b) => a.id - b.id)
-    : [];
+  // 空欄は review: ラベルのカードだけ。ラベル無しの全件を並べても、レビューする列は見えない。
+  const cards = Object.values(s.cards)
+    .filter(c => (c.labels ?? []).some(l =>
+      filter ? l.toLowerCase().includes(filter) : l.toLowerCase().startsWith('review:')))
+    .sort((a, b) => a.id - b.id);
   const sig = JSON.stringify([
     s.projectId, s.delivFilter, s.delSort,
     cards.map(c => [c.id, c.version]),
@@ -1175,15 +1174,14 @@ function renderReview(view: View, s: Store): void {
 function renderReviewCards(view: View, s: Store, cards: Card[], filter: string): void {
   const tally: Record<Verdict, number> = { pass: 0, retake: 0, hold: 0 };
   for (const c of cards) { const v = verdictOf(c); if (v) tally[v] += 1; }
-  view.delivCount.textContent = filter
-    ? cards.length + ' 件 · 合格 ' + tally.pass + ' / リテイク ' + tally.retake + ' / 保留 ' + tally.hold
-    : '全 ' + Object.keys(s.cards).length + ' 件';
+  view.delivCount.textContent = (filter ? cards.length + ' 件' : 'review: ラベル ' + cards.length + ' 件')
+    + ' · 合格 ' + tally.pass + ' / リテイク ' + tally.retake + ' / 保留 ' + tally.hold;
   view.delivCards.textContent = '';
-  if (!filter) {
-    view.delivCards.append(el('div', 'rv-empty', 'ラベルを入れるとカードが並ぶ（例: review / stage:qa）'));
+  if (!cards.length) {
+    view.delivCards.append(el('div', 'rv-empty',
+      filter ? '一致するカードが無い' : 'review: ラベルのカードが無い。カードに review:<名前> を付けると並ぶ'));
     return;
   }
-  if (!cards.length) { view.delivCards.append(el('div', 'rv-empty', '一致するカードが無い')); return; }
   for (const card of cards) {
     const key = cardKey(card.projectId, card.id);
     const verdict = verdictOf(card);
@@ -1195,7 +1193,7 @@ function renderReviewCards(view: View, s: Store, cards: Card[], filter: string):
       el('span', 'rv-card-t', card.title),
       el('span', 'cid', '#' + card.id),
     );
-    row.title = filter ? '中央の行へスクロール' : '';
+    row.title = '中央の行へスクロール';
     row.addEventListener('click', () => {
       rvPicked = key;
       for (const n of view.delivCards.querySelectorAll('.rv-card')) n.classList.toggle('picked', n === row);
@@ -1211,7 +1209,7 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
   rvRows = new Map();
   if (!cards.length) {
     const tr = el('tr');
-    const td = el('td', 'rv-empty-cell', filter ? '一致するカードが無い' : '上のラベルで絞り込むと、成果物と判定が並ぶ');
+    const td = el('td', 'rv-empty-cell', filter ? '一致するカードが無い' : 'review: ラベルのカードが無い');
     td.colSpan = 6;
     tr.append(td);
     view.delivBody.append(tr);
@@ -1230,10 +1228,22 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
   }
 }
 
+/**
+ * プレビューに出す成果物。cardId の紐付けが正で、無いときだけ run: の値（無ければタイトル）を
+ * ref/title に含む 1 件で代用する —— 紐付けを省いたカードでも成果物が見えるように。
+ */
+function previewFor(card: Card, deliverables: Deliverable[]): Deliverable[] {
+  const linked = deliverables.filter(d => d.cardId === card.id);
+  if (linked.length) return linked;
+  const v = (labelValue(card, 'run:') ?? card.title).toLowerCase();
+  const hit = v ? deliverables.find(d => d.ref.toLowerCase().includes(v) || d.title.toLowerCase().includes(v)) : undefined;
+  return hit ? [hit] : [];
+}
+
 /** 成果物: 画像はサムネ、動画は metadata だけ読む <video>、それ以外は kind の札。 */
 function delivCell(s: Store, card: Card): HTMLElement {
   const td = el('td', 'rv-deliv');
-  const linked = s.deliverables.filter(d => d.cardId === card.id);
+  const linked = previewFor(card, s.deliverables);
   if (!linked.length) { td.append(el('span', 'rv-dim', '成果物なし')); return td; }
   const items = deliverableItems(linked);
   for (const [i, d] of linked.entries()) {

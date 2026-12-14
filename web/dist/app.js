@@ -1628,7 +1628,7 @@ function labelValue(card, prefix) {
 }
 function renderReview(view2, s) {
   const filter = s.delivFilter.trim().toLowerCase();
-  const cards = filter ? Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => l.toLowerCase().includes(filter))).sort((a, b) => a.id - b.id) : [];
+  const cards = Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => filter ? l.toLowerCase().includes(filter) : l.toLowerCase().startsWith("review:"))).sort((a, b) => a.id - b.id);
   const sig = JSON.stringify([
     s.projectId,
     s.delivFilter,
@@ -1652,14 +1652,14 @@ function renderReviewCards(view2, s, cards, filter) {
     const v = verdictOf(c);
     if (v) tally[v] += 1;
   }
-  view2.delivCount.textContent = filter ? cards.length + " \u4EF6 \xB7 \u5408\u683C " + tally.pass + " / \u30EA\u30C6\u30A4\u30AF " + tally.retake + " / \u4FDD\u7559 " + tally.hold : "\u5168 " + Object.keys(s.cards).length + " \u4EF6";
+  view2.delivCount.textContent = (filter ? cards.length + " \u4EF6" : "review: \u30E9\u30D9\u30EB " + cards.length + " \u4EF6") + " \xB7 \u5408\u683C " + tally.pass + " / \u30EA\u30C6\u30A4\u30AF " + tally.retake + " / \u4FDD\u7559 " + tally.hold;
   view2.delivCards.textContent = "";
-  if (!filter) {
-    view2.delivCards.append(el3("div", "rv-empty", "\u30E9\u30D9\u30EB\u3092\u5165\u308C\u308B\u3068\u30AB\u30FC\u30C9\u304C\u4E26\u3076\uFF08\u4F8B: review / stage:qa\uFF09"));
-    return;
-  }
   if (!cards.length) {
-    view2.delivCards.append(el3("div", "rv-empty", "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044"));
+    view2.delivCards.append(el3(
+      "div",
+      "rv-empty",
+      filter ? "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044" : "review: \u30E9\u30D9\u30EB\u306E\u30AB\u30FC\u30C9\u304C\u7121\u3044\u3002\u30AB\u30FC\u30C9\u306B review:<\u540D\u524D> \u3092\u4ED8\u3051\u308B\u3068\u4E26\u3076"
+    ));
     return;
   }
   for (const card of cards) {
@@ -1673,7 +1673,7 @@ function renderReviewCards(view2, s, cards, filter) {
       el3("span", "rv-card-t", card.title),
       el3("span", "cid", "#" + card.id)
     );
-    row.title = filter ? "\u4E2D\u592E\u306E\u884C\u3078\u30B9\u30AF\u30ED\u30FC\u30EB" : "";
+    row.title = "\u4E2D\u592E\u306E\u884C\u3078\u30B9\u30AF\u30ED\u30FC\u30EB";
     row.addEventListener("click", () => {
       rvPicked = key;
       for (const n of view2.delivCards.querySelectorAll(".rv-card")) n.classList.toggle("picked", n === row);
@@ -1688,7 +1688,7 @@ function renderReviewTable(view2, s, cards, filter) {
   rvRows = /* @__PURE__ */ new Map();
   if (!cards.length) {
     const tr = el3("tr");
-    const td = el3("td", "rv-empty-cell", filter ? "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044" : "\u4E0A\u306E\u30E9\u30D9\u30EB\u3067\u7D5E\u308A\u8FBC\u3080\u3068\u3001\u6210\u679C\u7269\u3068\u5224\u5B9A\u304C\u4E26\u3076");
+    const td = el3("td", "rv-empty-cell", filter ? "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044" : "review: \u30E9\u30D9\u30EB\u306E\u30AB\u30FC\u30C9\u304C\u7121\u3044");
     td.colSpan = 6;
     tr.append(td);
     view2.delivBody.append(tr);
@@ -1710,9 +1710,16 @@ function renderReviewTable(view2, s, cards, filter) {
     view2.delivBody.append(tr);
   }
 }
+function previewFor(card, deliverables) {
+  const linked = deliverables.filter((d) => d.cardId === card.id);
+  if (linked.length) return linked;
+  const v = (labelValue(card, "run:") ?? card.title).toLowerCase();
+  const hit = v ? deliverables.find((d) => d.ref.toLowerCase().includes(v) || d.title.toLowerCase().includes(v)) : void 0;
+  return hit ? [hit] : [];
+}
 function delivCell(s, card) {
   const td = el3("td", "rv-deliv");
-  const linked = s.deliverables.filter((d) => d.cardId === card.id);
+  const linked = previewFor(card, s.deliverables);
   if (!linked.length) {
     td.append(el3("span", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
     return td;
