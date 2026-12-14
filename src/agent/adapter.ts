@@ -18,7 +18,7 @@ import {
   saveLoop, updateCard, updateDeliverable, type UpdateCardPatch,
 } from "../persistence/repos.js";
 import type { RunningServer } from "../api/start.js";
-import { probeSession, wakeCardSession } from "./driver.js";
+import { probeSession, wakeCardSession, wakingEnabled } from "./driver.js";
 import { piWebUrl } from "./session-lock.js";
 import { columnsByOrd } from "../core/project.js";
 import { sortCards } from "../core/card.js";
@@ -550,7 +550,8 @@ export async function executeKanban(args: KanbanArgs, env: Env): Promise<Result>
       const card = moveCard(db, projectId, id, column.id, { actor });
       // `/kanban move <id> doing` is the same request a drop is: run it. Not awaited — a
       // pi-web wake takes seconds and the command must answer now; the supervisor retries.
-      if (column.kind === "doing") {
+      // KANBAN_LOOP_MS=0 means this board never starts a session, not even here.
+      if (column.kind === "doing" && wakingEnabled()) {
         const project = getProject(db, projectId);
         if (project) void wakeCardSession(db, project, card).catch(() => { /* retried next tick */ });
       }

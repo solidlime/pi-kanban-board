@@ -2,6 +2,11 @@
 // and NodeNext/tsc requires the .js spelling in source. This hook bridges the two so
 // `node --test` can import src/**/*.ts directly without a build step.
 // Import once, first, in any test that touches src/*.ts.
+//
+// A test home is thrown away, and a card moved to DOING there is not work anyone asked for:
+// the loop stays off so no test ever wakes the user's real pi-web (or spawns a `pi -p`).
+// A test that wants the loop passes its own `loop`/`wake` to startServer instead.
+process.env.KANBAN_LOOP_MS ??= "0";
 import { registerHooks } from "node:module";
 import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";

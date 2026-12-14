@@ -17,7 +17,26 @@ const { openDb } = await import("../../src/persistence/db.ts");
 const { migrate } = await import("../../src/persistence/migrations.ts");
 const repos = await import("../../src/persistence/repos.ts");
 const { createProject, createCard, getCard } = repos;
-const { buildCardPrompt, sessionCwd, wakeCardSession } = await import("../../src/agent/driver.ts");
+const { buildCardPrompt, sessionCwd, wakeCardSession, wakingEnabled } = await import("../../src/agent/driver.ts");
+
+test("wakingEnabled: KANBAN_LOOP_MS=0 turns a board into something that only reads", () => {
+  const before = process.env.KANBAN_LOOP_MS;
+  try {
+    delete process.env.KANBAN_LOOP_MS;
+    assert.equal(wakingEnabled(), true, "unset is the production default (15s heartbeat)");
+    process.env.KANBAN_LOOP_MS = "";
+    assert.equal(wakingEnabled(), true);
+    process.env.KANBAN_LOOP_MS = "15000";
+    assert.equal(wakingEnabled(), true);
+    process.env.KANBAN_LOOP_MS = "0";
+    assert.equal(wakingEnabled(), false, "a test home must never wake a session");
+    process.env.KANBAN_LOOP_MS = "-1";
+    assert.equal(wakingEnabled(), false);
+  } finally {
+    if (before === undefined) delete process.env.KANBAN_LOOP_MS;
+    else process.env.KANBAN_LOOP_MS = before;
+  }
+});
 
 function memDb(t) {
   const db = openDb(":memory:", { wal: false });

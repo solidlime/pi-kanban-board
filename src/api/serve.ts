@@ -23,16 +23,19 @@ registerHooks({
 
 const { startServer } = await import("./start.js");
 // The production wake: pi-web first, else a `pi -p` of our own. Tests inject a no-op instead.
-const { wakeCardSession } = await import("../agent/driver.js");
+const { wakeCardSession, wakingEnabled } = await import("../agent/driver.js");
 
 const home = process.env.KANBAN_HOME;
 // Cross-board loop heartbeat. Empty or 0 disables it; any other number is the interval in ms.
 const rawLoop = (process.env.KANBAN_LOOP_MS ?? "").trim();
 const loopMs = rawLoop === "" ? 15000 : Number(rawLoop);
+// Same switch for the loop and for waking: a server with the loop off only reads the board.
+// (A thrown-away test home used to wake the real pi-web with its own cards this way.)
+const waking = wakingEnabled();
 const run = await startServer({
   ...(home ? { home } : {}),
-  loop: Number.isFinite(loopMs) && loopMs > 0 ? { intervalMs: loopMs } : false,
-  wake: wakeCardSession,
+  loop: waking ? { intervalMs: loopMs } : false,
+  ...(waking ? { wake: wakeCardSession } : {}),
 });
 
 console.log(`kanban v2 listening on ${run.url}`);

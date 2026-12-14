@@ -16,6 +16,16 @@ import { acquireSessionLock, piWebUrl } from "./session-lock.js";
 
 export type SpawnFn = typeof nodeSpawn;
 
+/**
+ * Whether this process may start a session for a card. The doing-loop is the only thing that
+ * does, so `KANBAN_LOOP_MS=0` turns a board into something that only reads: a test home on the
+ * real machine was otherwise waking the user's own pi-web with its throwaway cards.
+ */
+export function wakingEnabled(): boolean {
+  const raw = (process.env.KANBAN_LOOP_MS ?? "").trim();
+  return raw === "" || Number(raw) > 0;
+}
+
 /** The directory the session runs in: the board's `settings.cwd` when set, else ours. */
 export function sessionCwd(project: Project): string {
   const cwd = project.settings?.cwd;
