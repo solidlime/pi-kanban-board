@@ -206,6 +206,9 @@ test("詳細表の行は自分のカード番号と版を持ち、成果物は�
     "the row's own number leads the 更新 cell");
   assert.doesNotMatch(render, /カード #/, "the word-based card reference is gone with the band");
   assert.match(render, /const linked = deliverables\.filter\(d => d\.cardId === card\.id\);/, "the link is the cardId, not a chip");
+  // #52: サムネのセルはカード番号の隣に、表示中の成果物の番号を別チップで出す（表は触らない）。
+  assert.match(render, /meta\.append\(el\('span', 'chip cid', '#' \+ card\.id\)\);\n[\s\S]{0,140}成果物#' \+ linked\[0\]\.id/,
+    "the card number leads the meta row, the deliverable's own id follows");
   assert.match(render, /if \(linked\.length\) cell\.append\(thumbButton\(linked\[0\], linked, 0\)\);/, "one cover per thumb cell");
   // 差分描画は sig を見て飛ばす。id が sig に無いと番号が古いまま残る。
   assert.match(render, /cards\.map\(c => \[c\.id, c\.version\]\)/, "the signature carries the card id the row shows");

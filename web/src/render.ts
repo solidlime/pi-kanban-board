@@ -1150,6 +1150,8 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     const name = refRow(linked[0]?.ref || card.ref || '');
     const meta = el('div', 'rv-tmeta');
     meta.append(el('span', 'chip cid', '#' + card.id));
+    // 口頭ではカード番号より成果物番号で呼ぶ。カード番号のチップと混ざらないよう別クラスにする。
+    if (linked[0]) meta.append(el('span', 'chip cid dcid', '成果物#' + linked[0].id));
     const run = labelValue(card, 'run:');
     if (run) meta.append(el('span', 'chip run', run));
     meta.append(el('span', 'chip', labelValue(card, 'stage:') ?? s.columns[card.columnId]?.name ?? card.columnId));
@@ -1171,7 +1173,9 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     const segs = el('div', 'rv-verdict');
     segs.append(...verdictSegs(deliverableVerdictOf(d), v => view.h.onDeliverableVerdict(d.id, v)));
     const badge = versBadge(g);
-    cell.append(title, ...(name ? [name] : []), thumbButton(d, g.all, g.all.length - 1), ...(badge ? [badge] : []), segs, attachSelect(view, s, g.all));
+    const meta = el('div', 'rv-tmeta');
+    meta.append(el('span', 'chip cid dcid', '成果物#' + d.id));
+    cell.append(title, ...(name ? [name] : []), thumbButton(d, g.all, g.all.length - 1), ...(badge ? [badge] : []), meta, segs, attachSelect(view, s, g.all));
     view.delivThumbs.append(cell);
   }
 }

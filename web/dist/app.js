@@ -1641,6 +1641,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
     const name = refRow(linked[0]?.ref || card.ref || "");
     const meta = el3("div", "rv-tmeta");
     meta.append(el3("span", "chip cid", "#" + card.id));
+    if (linked[0]) meta.append(el3("span", "chip cid dcid", "\u6210\u679C\u7269#" + linked[0].id));
     const run = labelValue(card, "run:");
     if (run) meta.append(el3("span", "chip run", run));
     meta.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
@@ -1659,7 +1660,9 @@ function renderReviewThumbs(view2, s, cards, filter) {
     const segs = el3("div", "rv-verdict");
     segs.append(...verdictSegs(deliverableVerdictOf(d), (v) => view2.h.onDeliverableVerdict(d.id, v)));
     const badge = versBadge(g);
-    cell.append(title, ...name ? [name] : [], thumbButton(d, g.all, g.all.length - 1), ...badge ? [badge] : [], segs, attachSelect(view2, s, g.all));
+    const meta = el3("div", "rv-tmeta");
+    meta.append(el3("span", "chip cid dcid", "\u6210\u679C\u7269#" + d.id));
+    cell.append(title, ...name ? [name] : [], thumbButton(d, g.all, g.all.length - 1), ...badge ? [badge] : [], meta, segs, attachSelect(view2, s, g.all));
     view2.delivThumbs.append(cell);
   }
 }

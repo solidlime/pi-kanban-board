@@ -249,7 +249,7 @@ test("サムネセルはカード番号とファイル名を出し、タイト�
   assert.match(render, /row\.title = name;/, "the full name survives the ellipsis in title");
   assert.match(render, /refRow\(linked\[0\]\?\.ref \|\| card\.ref \|\| ''\)/, "the cell names the deliverable it shows, else the card's ref");
   assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, bodyInput\(view, card, key\)\);/);
-  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, g\.all, g\.all\.length - 1\), \.\.\.\(badge \? \[badge\] : \[\]\), segs, attachSelect\(view, s, g\.all\)\);/, "an orphan names its file too, and one cell stands for its versions");
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, g\.all, g\.all\.length - 1\), \.\.\.\(badge \? \[badge\] : \[\]\), meta, segs, attachSelect\(view, s, g\.all\)\);/, "an orphan names its file too, and one cell stands for its versions (#52 added the meta row)");
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*display:-webkit-box/);
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*webkit-line-clamp:2/);
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*overflow-wrap:anywhere/);
@@ -344,4 +344,16 @@ test("詳細表の末尾にも孤立成果物が 1 行（グループ最新）�
   assert.doesNotMatch(row, /cardRefThumb/, "an orphan shows its own file, never the card's ref");
   assert.match(row, /upd\.append\(el\('span', 'cid', '#' \+ d\.id\)\)/, "the 更新 cell stands the deliverable id in for the card's");
   assert.match(row, /tr\.append\(deliv, what, stage, verdict, el\('td'\), upd\);/, "six cells, the comment one empty");
+});
+
+// #52: 口頭ではカード番号より成果物番号で呼ぶことが多い。表示中の成果物の id をセルにも出す
+// （カード番号のチップとは別クラスにして、どちらの番号かを見分けられるようにする）。
+test("サムネセルは表示中の成果物の番号を別チップで出す（カード番号はそのまま）", () => {
+  assert.match(render, /if \(linked\[0\]\) meta\.append\(el\('span', 'chip cid dcid', '成果物#' \+ linked\[0\]\.id\)\);/,
+    "the card cell names the deliverable it shows, after the card number");
+  assert.match(render, /meta\.append\(el\('span', 'chip cid dcid', '成果物#' \+ d\.id\)\);/,
+    "the orphan cell names the newest of its versions");
+  assert.match(css, /\.chip\.dcid\{/, "the deliverable number has a look of its own");
+  // 成果物が無いセル（カード自身の ref だけ）はカード番号だけで足りる。
+  assert.doesNotMatch(render, /成果物#' \+ card\.id/, "a card's own id is never the deliverable's");
 });

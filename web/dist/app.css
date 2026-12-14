@@ -1021,6 +1021,11 @@ a.chip:hover {
   border-color: var(--accent-line);
   border-style: dashed;
 }
+.chip.dcid {
+  color: var(--accent-soft);
+  border-color: var(--accent-line);
+  border-style: dashed;
+}
 .rv-tc .rv-thumb {
   width: 100%;
   height: auto;
