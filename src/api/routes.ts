@@ -10,7 +10,7 @@ import { createReadStream, readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, extname, isAbsolute, join } from "node:path";
 import type http from "node:http";
 import { DomainError, fail, ok, type ErrorCode } from "../shared/errors.js";
-import type { LoopSettings } from "../shared/dto.js";
+import type { Deliverable, LoopSettings } from "../shared/dto.js";
 import type { Db } from "../persistence/db.js";
 import { one } from "../persistence/db.js";
 import { LATEST_SCHEMA_VERSION, schemaVersion } from "../persistence/migrations.js";
@@ -576,6 +576,40 @@ function deliverableRef(ctx: Ctx, m: RegExpExecArray): FileSource {
   };
 }
 
+/**
+ * A page's relative `src`/`href` lands here: the name is matched against this project's
+ * deliverables by basename, so the author writes `<img src="photo.png">` and nothing else.
+ */
+function deliverableAsset(ctx: Ctx, m: RegExpExecArray): void {
+  const db = requireDb(ctx);
+  const project = projectOr404(db, decodeSegment(m[1]));
+  const id = assertId(Number(m[2]));
+  const parent = getDeliverable(db, project.projectId, id);
+  if (!parent) throw new DomainError("NOT_FOUND", `deliverable ${project.projectId}#${id} not found`);
+
+  const asset = decodeSegment(m[3]).trim();
+  if (asset === "" || asset.includes("..") || /[\\/]/.test(asset)) {
+    throw new DomainError("NOT_FOUND", `asset ${asset} is not servable`);
+  }
+  // A page is opened through /view only: nothing here may embed one page as another document.
+  const ext = extname(asset).toLowerCase();
+  if (ext === ".html" || ext === ".htm") throw new DomainError("NOT_FOUND", `asset ${asset} is not servable`);
+
+  const onSameCard = (d: Deliverable): boolean => parent.cardId != null && d.cardId === parent.cardId;
+  // Same card first (a page means its own file), then the newest.
+  const picked = listDeliverables(db, project.projectId, {})
+    .filter((d) => d.ref.trim() !== "" && basename(d.ref.trim()) === asset)
+    .sort((a, b) => Number(onSameCard(b)) - Number(onSameCard(a)) || b.id - a.id)[0];
+  if (picked === undefined) throw new DomainError("NOT_FOUND", `asset ${asset} is not a deliverable of ${project.slug}`);
+
+  const file = resolveRef(ctx.home, picked.ref.trim());
+  sendFileBytes(ctx, {
+    file, name: basename(file), mime: EXT_MIME[extname(file).toLowerCase()] ?? "application/octet-stream",
+    src: `/api/deliverables/${encodeURIComponent(project.slug)}/${parent.id}/${encodeURIComponent(asset)}`,
+    cache: "private, max-age=60",
+  });
+}
+
 /** `bytes=a-b` only — a player never asks for more. Null means "send the whole thing". */
 function parseRange(header: string | undefined, size: number): { start: number; end: number } | null {
   if (header === undefined) return null;
@@ -1108,6 +1142,8 @@ const routes: Route[] = [
   { m: "DELETE", re: /^\/api\/deliverables\/([^/]+)\/(\d+)$/, h: deleteDeliverableRoute },
   { m: "GET", re: /^\/api\/deliverables\/([^/]+)\/(\d+)\/file$/, h: (c, m) => sendFileBytes(c, deliverableRef(c, m)) },
   { m: "GET", re: /^\/api\/deliverables\/([^/]+)\/(\d+)\/view$/, h: (c, m) => sendFileView(c, deliverableRef(c, m)) },
+  // After /file and /view: a bare name segment would otherwise swallow them.
+  { m: "GET", re: /^\/api\/deliverables\/([^/]+)\/(\d+)\/([^/]+)$/, h: deliverableAsset },
   { m: "PATCH", re: /^\/api\/columns\/([^/]+)\/([^/]+)$/, h: patchColumn },
   { m: "GET", re: /^\/api\/views$/, h: getViews },
   { m: "POST", re: /^\/api\/views$/, h: postView },

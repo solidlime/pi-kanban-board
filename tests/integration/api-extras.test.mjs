@@ -574,6 +574,52 @@ test("deliverable file: raw bytes, Range seek, and 404 for a missing, directory 
   assert.equal((await getBytes(`/api/deliverables/dv/${trav.id}/file`)).status, 404, "`..` never resolves");
 });
 
+test("deliverable asset: a page resolves a sibling file name, same card first", async (t) => {
+  const { call, getBytes } = await server(t);
+  await call("POST", "/api/projects", { slug: "as" });
+  await call("POST", "/api/projects", { slug: "as2" });
+  const dir = await mkdtemp(path.join(tmpdir(), "kb-asset-"));
+  const mine = (await call("POST", "/api/cards", { project: "as", title: "page" })).data.card;
+  const other = (await call("POST", "/api/cards", { project: "as", title: "other" })).data.card;
+
+  const add = async (project, ref, cardId) =>
+    (await call("POST", "/api/deliverables", { project, title: path.basename(ref), ref, ...(cardId === undefined ? {} : { cardId }) })).data.deliverable;
+
+  const pageFile = path.join(dir, "page.html");
+  await writeFile(pageFile, '<img src="photo.png">');
+  const page = await add("as", pageFile, mine.id);
+
+  const near = path.join(dir, "photo.png");
+  await writeFile(near, PNG);
+  await add("as", near, mine.id);
+  const farDir = await mkdtemp(path.join(tmpdir(), "kb-asset-far-"));
+  const far = path.join(farDir, "photo.png");
+  await writeFile(far, Buffer.from([9, 9, 9, 9]));
+  // The far one has the higher id, so only the same-card rule can pick the near one.
+  await add("as", far, other.id);
+
+  const got = await getBytes(`/api/deliverables/as/${page.id}/photo.png`);
+  assert.equal(got.status, 200);
+  assert.equal(got.headers.get("content-type"), "image/png");
+  assert.deepEqual(got.bytes, PNG, "the page's own card wins over the higher-id one");
+
+  const part = await getBytes(`/api/deliverables/as/${page.id}/photo.png`, { range: "bytes=0-3" });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get("content-range"), `bytes 0-3/${PNG.length}`);
+
+  assert.equal((await getBytes(`/api/deliverables/as/${page.id}/nope.png`)).status, 404, "unknown asset");
+  assert.equal((await getBytes(`/api/deliverables/as/${page.id}/page.html`)).status, 404, "a page is never an asset");
+  assert.equal((await getBytes(`/api/deliverables/as/${page.id}/..%2Fphoto.png`)).status, 404, "traversal");
+  assert.equal((await getBytes(`/api/deliverables/as/${page.id}/%2E%2E`)).status, 404, "`..` alone");
+  assert.equal((await getBytes(`/api/deliverables/as/999/photo.png`)).status, 404, "no such page");
+
+  const alienDir = await mkdtemp(path.join(tmpdir(), "kb-asset-b-"));
+  const alien = path.join(alienDir, "alien.png");
+  await writeFile(alien, PNG);
+  await add("as2", alien);
+  assert.equal((await getBytes(`/api/deliverables/as/${page.id}/alien.png`)).status, 404, "another project is not visible");
+});
+
 test("deliverable view: md is rendered, html passes through, media gets its element", async (t) => {
   const { call, getText } = await server(t);
   await call("POST", "/api/projects", { slug: "vw" });
