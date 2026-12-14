@@ -131,3 +131,16 @@ test("保存の直列化はキーごと: 先行が settle していない間だ�
   assert.match(app, /const next: Promise<void> = prev\.catch\(\(\) => undefined\)\.then\(task\);/);
   assert.match(app, /if \(cardChain\.get\(key\) === next\) cardChain\.delete\(key\);/);
 });
+
+test("成果物が無いカードは自身の ref を表紙にする（紐付け > run: 一致 > ref の順）", () => {
+  assert.match(api, /export const cardRefFileSrc = \(project: string, id: number\) =>/, "the bytes come from the card route");
+  assert.match(api, /ref-file/, "the src is the card route, not the deliverable one");
+  assert.match(render, /function cardRefThumb\(card: Card\): HTMLElement \| null/, "one helper for both views");
+  assert.match(render, /const linked = previewFor\(card, s\.deliverables\);[\s\S]{0,120}cardRefThumb\(card\)/,
+    "the ref only shows when previewFor found nothing");
+  assert.match(render, /cell\.append\(cardRefThumb\(card\) \?\? el\('div', 'rv-dim', '成果物なし'\)\);/,
+    "the thumb view keeps the empty label for a card with no ref either");
+  assert.match(render, /td\.append\(cardRefThumb\(card\) \?\? el\('span', 'rv-dim', '成果物なし'\)\);/, "and so does the table");
+  assert.match(render, /theViewer\(\)\.open\(\[\{ title: card\.title, name, fileSrc: src, viewSrc: src \}\], 0\)/,
+    "a click opens the shared viewer on the card's own ref");
+});

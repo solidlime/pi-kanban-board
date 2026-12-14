@@ -4,7 +4,7 @@
 import type {
   Card, ColumnDef, Deliverable, GraphLayout, GraphNode, NotificationLevel, SearchHit,
 } from '../../src/shared/dto.js';
-import { deliverableFileSrc, type LoopInfo } from './api.js';
+import { cardRefFileSrc, deliverableFileSrc, type LoopInfo } from './api.js';
 import { deliverableItems, sharedViewer } from './viewer.js';
 import {
   acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed,
@@ -1112,7 +1112,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     const linked = previewFor(card, s.deliverables);
     // 表の 1 枚目と同じく、出すのは先頭 1 件だけ（残りはビューアで送れる）。
     if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
-    else cell.append(el('div', 'rv-dim', '成果物なし'));
+    else cell.append(cardRefThumb(card) ?? el('div', 'rv-dim', '成果物なし'));
     const title = el('div', 'rv-title', card.title);
     title.title = card.title;
     const meta = el('div', 'rv-tmeta');
@@ -1151,6 +1151,37 @@ function previewFor(card: Card, deliverables: Deliverable[]): Deliverable[] {
   return hit ? [hit] : [];
 }
 
+/**
+ * 成果物が 1 件も無いカードの最後の拠り所: カード自身の ref を成果物と同じ見た目で 1 枚だけ出す
+ * （previewFor は成果物一覧のまま——ref は成果物ではないので混ぜない）。
+ */
+function cardRefThumb(card: Card): HTMLElement | null {
+  const ref = (card.ref ?? '').trim();
+  if (!ref) return null;
+  const src = cardRefFileSrc(card.projectId, card.id);
+  const open = el('button', 'rv-thumb');
+  open.type = 'button';
+  open.title = card.title;
+  if (REF_IMAGE.test(ref)) {
+    const img = el('img');
+    img.loading = 'lazy';
+    img.src = src;
+    img.alt = card.title;
+    open.append(img);
+  } else if (REF_VIDEO.test(ref)) {
+    const vid = el('video');
+    vid.muted = true;
+    vid.preload = 'metadata';
+    vid.src = src;
+    open.append(vid);
+  } else {
+    open.append(el('span', 'chip kind', 'ref'));
+  }
+  const name = ref.split(/[\\/]/).pop() || ref;
+  open.addEventListener('click', () => theViewer().open([{ title: card.title, name, fileSrc: src, viewSrc: src }], 0));
+  return open;
+}
+
 /** 成果物 1 件のサムネ: 画像は img、動画は metadata だけ読む video、それ以外は kind の札。 */
 function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number): HTMLElement {
   const open = el('button', 'rv-thumb');
@@ -1179,7 +1210,8 @@ function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number
 function delivCell(s: Store, card: Card): HTMLElement {
   const td = el('td', 'rv-deliv');
   const linked = previewFor(card, s.deliverables);
-  if (!linked.length) { td.append(el('span', 'rv-dim', '成果物なし')); return td; }
+  // 紐付けも run: の一致も無いときだけ、カード自身の ref を表紙にする。
+  if (!linked.length) { td.append(cardRefThumb(card) ?? el('span', 'rv-dim', '成果物なし')); return td; }
   for (const [i, d] of linked.entries()) td.append(thumbButton(d, linked, i));
   return td;
 }

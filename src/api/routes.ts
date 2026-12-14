@@ -10,7 +10,8 @@ import { createReadStream, readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, extname, isAbsolute, join } from "node:path";
 import type http from "node:http";
 import { DomainError, fail, ok, type ErrorCode } from "../shared/errors.js";
-import type { Deliverable, LoopSettings } from "../shared/dto.js";
+import type { Card, Deliverable, LoopSettings } from "../shared/dto.js";
+import type { EntityId } from "../shared/ids.js";
 import type { Db } from "../persistence/db.js";
 import { one } from "../persistence/db.js";
 import { LATEST_SCHEMA_VERSION, schemaVersion } from "../persistence/migrations.js";
@@ -334,20 +335,33 @@ function queryLabel(v: string): string {
 }
 
 /**
- * Cards of one board. `label` narrows to the cards carrying it — the review page reads its
- * run group with one request. Filtering in the handler keeps listCards (and its SQL) unchanged.
+ * Cards of one board, narrowed by every `label` (AND), by `column`/`columnId`, and by
+ * `updatedSince` — a turn-driven agent polls a cursor instead of holding the SSE stream open.
+ * Filtering in the handler keeps listCards (and its SQL) unchanged.
  */
 function getCards(ctx: Ctx): void {
   const db = requireDb(ctx);
-  const project = projectOr404(db, str(ctx.url.searchParams.get("project"), "project"));
-  const raw = ctx.url.searchParams.get("label");
-  const label = raw === null ? null : queryLabel(raw);
-  const cards = listCards(db, project.projectId);
-  sendJson(ctx, 200, ok({ cards: label === null ? cards : cards.filter(c => (c.labels ?? []).includes(label)) }));
+  const q = ctx.url.searchParams;
+  const project = projectOr404(db, str(q.get("project"), "project"));
+  const labels = q.getAll("label").map(queryLabel);
+  // Two spellings of one filter: `column` wins when a caller sends both.
+  const columnId = (q.get("column") ?? q.get("columnId") ?? "").trim();
+  const rawSince = (q.get("updatedSince") ?? "").trim();
+  const since = rawSince === "" ? null : Date.parse(rawSince);
+  if (since !== null && Number.isNaN(since)) {
+    throw new HttpError(422, "VALIDATION", "updatedSince must be an ISO8601 timestamp", { updatedSince: rawSince });
+  }
+  const cards = listCards(db, project.projectId).filter(c =>
+    labels.every(l => (c.labels ?? []).includes(l))
+    // An unknown column matches nothing: this is a filter, not a validation error.
+    && (columnId === "" || c.columnId === columnId)
+    && (since === null || Date.parse(c.updatedAt) >= since));
+  sendJson(ctx, 200, ok({ cards }));
 }
 
-// The only fields a page may write through a label: it owns the verdict labels and the comment.
-const BY_LABEL_FIELDS = ["labels_add", "labels_remove", "body", "version"] as const;
+// The only fields a page may write through a label: it owns the verdict labels, the comment and
+// the preview ref. `apply_all` is the bulk switch, not a card field.
+const BY_LABEL_FIELDS = ["labels_add", "labels_remove", "body", "ref", "version", "apply_all"] as const;
 
 /**
  * PATCH by label: the review page knows `run:<key>`, never a card id. Human fields (title,
@@ -366,28 +380,56 @@ async function patchCardByLabel(ctx: Ctx, m: RegExpExecArray): Promise<void> {
       throw new DomainError("VALIDATION", `${key} is not writable by label`, { field: key });
     }
   }
-  const expectedVersion = assertVersion(body.version);
+  // Bulk mode is opt-in and typed: a page that forgets it still hits the ambiguity 409 below.
+  const applyAll = body.apply_all ?? false;
+  if (typeof applyAll !== "boolean") throw new DomainError("VALIDATION", "apply_all must be a boolean", { field: "apply_all" });
+  // A bulk write may omit the version entirely, or pin every card and report the ones that moved.
+  const expectedVersion = body.version !== undefined || !applyAll ? assertVersion(body.version) : undefined;
   const add = body.labels_add === undefined ? [] : assertLabels(body.labels_add);
   const remove = body.labels_remove === undefined ? [] : assertLabels(body.labels_remove);
   const both = add.filter(l => remove.includes(l));
   if (both.length > 0) {
     throw new DomainError("VALIDATION", `labels cannot be added and removed at once: ${both.join(", ")}`, { labels: both });
   }
+  // Same rule as patchCard: a null or an empty string clears the ref.
+  const ref = "ref" in body ? (body.ref === null ? null : optText(body.ref, "ref", 2000) || null) : undefined;
 
   const matches = listCards(db, project.projectId).filter(c => (c.labels ?? []).includes(label));
   // Never create on a miss: filing the card is the agent's or the human's job.
   if (matches.length === 0) throw new DomainError("NOT_FOUND", `no card with label ${label} in project ${project.slug}`);
-  if (matches.length > 1) {
+  if (!applyAll && matches.length > 1) {
     throw new DomainError("CONFLICT",
       `label ${label} is on ${matches.length} cards; patch one by id instead`, { ids: matches.map(c => c.id) });
   }
-  const cur = matches[0]!;
-  const patch: UpdateCardPatch = {
-    labels: assertLabels([...(cur.labels ?? []).filter(l => !remove.includes(l)), ...add]),
+  const patchOf = (cur: Card): UpdateCardPatch => {
+    const patch: UpdateCardPatch = {
+      labels: assertLabels([...(cur.labels ?? []).filter(l => !remove.includes(l)), ...add]),
+    };
+    if ("body" in body) patch.body = assertBody(body.body);
+    if (ref !== undefined) patch.ref = ref;
+    return patch;
   };
-  if ("body" in body) patch.body = assertBody(body.body);
-  const card = updateCard(db, project.projectId, cur.id, patch, { expectedVersion, actor: ACTOR });
-  sendJson(ctx, 200, ok({ card }));
+
+  if (!applyAll) {
+    const cur = matches[0]!;
+    const card = updateCard(db, project.projectId, cur.id, patchOf(cur), { expectedVersion: expectedVersion!, actor: ACTOR });
+    sendJson(ctx, 200, ok({ card }));
+    return;
+  }
+  // Partial success on purpose: one card that raced is reported, not allowed to sink the batch.
+  const updated: { id: EntityId; version: number }[] = [];
+  const skipped: EntityId[] = [];
+  for (const cur of matches) {
+    try {
+      const card = updateCard(db, project.projectId, cur.id, patchOf(cur),
+        expectedVersion === undefined ? { actor: ACTOR } : { expectedVersion, actor: ACTOR });
+      updated.push({ id: card.id, version: card.version });
+    } catch (err) {
+      if (err instanceof DomainError && (err.code === "STALE_VERSION" || err.code === "CONFLICT")) skipped.push(cur.id);
+      else throw err;
+    }
+  }
+  sendJson(ctx, 200, ok({ updated, skipped }));
 }
 
 /**
@@ -702,6 +744,26 @@ function deliverableRef(ctx: Ctx, m: RegExpExecArray): FileSource {
   return {
     file, name: basename(file), mime: EXT_MIME[extname(file).toLowerCase()] ?? "application/octet-stream",
     src: `/api/deliverables/${encodeURIComponent(project.slug)}/${id}/file`,
+  };
+}
+
+/**
+ * A card's own `ref`, served as bytes: the review page's last-resort cover when no deliverable is
+ * linked. The ref is written through the API, so it sits on the same trust boundary as a
+ * deliverable's ref — resolveRef is the only gate either of them needs.
+ */
+function cardRefFile(ctx: Ctx, m: RegExpExecArray): FileSource {
+  const db = requireDb(ctx);
+  const project = projectOr404(db, decodeSegment(m[1]));
+  const id = assertId(Number(m[2]));
+  const card = getCard(db, project.projectId, id);
+  if (!card) throw new DomainError("NOT_FOUND", `card ${project.projectId}#${id} not found`);
+  const ref = (card.ref ?? "").trim();
+  if (ref === "") throw new DomainError("NOT_FOUND", `card ${project.projectId}#${id} has no ref`);
+  const file = resolveRef(ctx.home, ref);
+  return {
+    file, name: basename(file), mime: EXT_MIME[extname(file).toLowerCase()] ?? "application/octet-stream",
+    src: `/api/cards/${encodeURIComponent(project.slug)}/${id}/ref-file`,
   };
 }
 
@@ -1266,6 +1328,7 @@ const routes: Route[] = [
   { m: "GET", re: /^\/api\/events\/stream$/, h: getEventStream },
   { m: "PATCH", re: /^\/api\/cards\/([^/]+)\/(\d+)$/, h: patchCard },
   { m: "POST", re: /^\/api\/cards\/([^/]+)\/(\d+)\/move$/, h: postCardMove },
+  { m: "GET", re: /^\/api\/cards\/([^/]+)\/(\d+)\/ref-file$/, h: (c, m) => sendFileBytes(c, cardRefFile(c, m)) },
   { m: "DELETE", re: /^\/api\/cards\/([^/]+)\/(\d+)$/, h: deleteCardRoute },
   { m: "GET", re: /^\/api\/dependencies$/, h: getDependencies },
   { m: "POST", re: /^\/api\/dependencies$/, h: postDependency },

@@ -158,6 +158,10 @@ export const deleteAttachment = (project: string, id: number) =>
 export const deliverableFileSrc = (project: string, id: number) =>
   `/api/deliverables/${p(project)}/${p(String(id))}/file`;
 
+/** A card's own `ref`, served as bytes: the cover a review row falls back to with no deliverable. */
+export const cardRefFileSrc = (project: string, id: number) =>
+  `/api/cards/${p(project)}/${p(String(id))}/ref-file`;
+
 /** The readable page for the same bytes: md rendered, images/video/pdf wrapped. */
 export const deliverableViewSrc = (project: string, id: number) =>
   `/api/deliverables/${p(project)}/${p(String(id))}/view`;

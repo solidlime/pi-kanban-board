@@ -103,8 +103,8 @@ HTML の成果物は、同じ板の成果物を**相対パス**で参照でき�
 
 成果物ページからは、同じオリジンの API でカードのラベルと本文を読み書きできる（セッション認証のまま）。これにより、進捗表のような成果物HTMLに判定・コメント欄を置き、その場でカードへ書き戻せる。カード側の変更は SSE でページへ即時pushされる。
 
-- `GET /api/cards?project=<slug>&label=<label>` — ラベルで絞ったカード一覧（label は任意）
-- `PATCH /api/cards/by-label/<label>?project=<slug>` — `{labels_add, labels_remove, body, version}` で部分更新。`version` は必須で、競合したら 409。対象が無い（404）／複数のカードが同じラベルを持つ（409）場合は書かない
+- `GET /api/cards?project=<slug>&label=<label>` — ラベルで絞ったカード一覧。`label` は繰り返し指定でき、すべて AND で効く（カンマはラベル名の一部で、区切りではない）。`column=` / `columnId=` は列の完全一致（未知の列は 0 件、空文字は無視、両方あれば `column` 優先）、`updatedSince=<ISO8601>` は `updatedAt` 以降だけを返す差分ポーリング用のカーソル（パース不能なら 422）
+- `PATCH /api/cards/by-label/<label>?project=<slug>` — `{labels_add, labels_remove, body, ref, version}` で部分更新。`version` は必須で、競合したら 409。対象が無い（404）／複数のカードが同じラベルを持つ（409）場合は書かない。`ref` はローカルパス（`null` か空文字でクリア）、`apply_all: true` を付けたときだけ複数一致を許し、200 `{updated:[{id,version}], skipped:[id]}` を返す（`version` は省略可、合わないカードは skipped に載って他は書かれる）。`GET /api/cards/<project>/<id>/ref-file` はその ref のバイト列を返す（ref が無ければ 404）
 - `GET /api/events/stream?project=<slug>` — カード変更の SSE（`card_changed`）
 - ポーリングでよいagent 向けには `GET /api/timeline?project=<slug>&since=<seq>` がある
 

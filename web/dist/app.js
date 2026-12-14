@@ -86,6 +86,7 @@ var attachmentViewSrc = (project, id) => `${attachmentSrc(project, id)}/view`;
 var uploadAttachment = (project, target, name, file) => postBlob(`${attachQuery(project, target)}&name=${p(name)}`, file);
 var deleteAttachment = (project, id) => req("DELETE", `/api/attachments/${p(project)}/${p(String(id))}`);
 var deliverableFileSrc = (project, id) => `/api/deliverables/${p(project)}/${p(String(id))}/file`;
+var cardRefFileSrc = (project, id) => `/api/cards/${p(project)}/${p(String(id))}/ref-file`;
 var deliverableViewSrc = (project, id) => `/api/deliverables/${p(project)}/${p(String(id))}/view`;
 var searchBoard = (project, q, limit = 20) => req(
   "GET",
@@ -1598,7 +1599,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
     cell.dataset.key = key;
     const linked = previewFor(card, s.deliverables);
     if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
-    else cell.append(el3("div", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
+    else cell.append(cardRefThumb(card) ?? el3("div", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
     const title = el3("div", "rv-title", card.title);
     title.title = card.title;
     const meta = el3("div", "rv-tmeta");
@@ -1629,6 +1630,32 @@ function previewFor(card, deliverables) {
   const hit = v ? deliverables.find((d) => d.ref.toLowerCase().includes(v) || d.title.toLowerCase().includes(v)) : void 0;
   return hit ? [hit] : [];
 }
+function cardRefThumb(card) {
+  const ref = (card.ref ?? "").trim();
+  if (!ref) return null;
+  const src = cardRefFileSrc(card.projectId, card.id);
+  const open = el3("button", "rv-thumb");
+  open.type = "button";
+  open.title = card.title;
+  if (REF_IMAGE.test(ref)) {
+    const img = el3("img");
+    img.loading = "lazy";
+    img.src = src;
+    img.alt = card.title;
+    open.append(img);
+  } else if (REF_VIDEO.test(ref)) {
+    const vid = el3("video");
+    vid.muted = true;
+    vid.preload = "metadata";
+    vid.src = src;
+    open.append(vid);
+  } else {
+    open.append(el3("span", "chip kind", "ref"));
+  }
+  const name = ref.split(/[\\/]/).pop() || ref;
+  open.addEventListener("click", () => theViewer().open([{ title: card.title, name, fileSrc: src, viewSrc: src }], 0));
+  return open;
+}
 function thumbButton(d, list, index) {
   const open = el3("button", "rv-thumb");
   open.type = "button";
@@ -1655,7 +1682,7 @@ function delivCell(s, card) {
   const td = el3("td", "rv-deliv");
   const linked = previewFor(card, s.deliverables);
   if (!linked.length) {
-    td.append(el3("span", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
+    td.append(cardRefThumb(card) ?? el3("span", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
     return td;
   }
   for (const [i, d] of linked.entries()) td.append(thumbButton(d, linked, i));

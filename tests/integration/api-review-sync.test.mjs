@@ -2,7 +2,7 @@
 // by-label PATCH, and the SSE feed. Every assertion is over HTTP, on a temp home.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import "./_ts-hooks.mjs";
@@ -49,12 +49,14 @@ async function seededBoard(call) {
 
 const byLabel = (label, project = "sync") => "/api/cards/by-label/" + encodeURIComponent(label) + "?project=" + project;
 
-/** Reads an SSE body until the needle shows up, or fails the test on the timeout. */
+/** Reads an SSE body until the needle (or every one of them) shows up, or fails on the timeout. */
 async function readUntil(reader, needle, timeoutMs = 3000) {
   const dec = new TextDecoder();
+  const needles = Array.isArray(needle) ? needle : [needle];
+  const seen = () => needles.every((n) => buf.includes(n));
   let buf = "";
   const deadline = Date.now() + timeoutMs;
-  while (!buf.includes(needle)) {
+  while (!seen()) {
     const left = deadline - Date.now();
     if (left <= 0) throw new Error("timeout waiting for " + needle + " in " + JSON.stringify(buf));
     const chunk = await Promise.race([
@@ -201,4 +203,173 @@ test("a malformed body to by-label is a 400 and the server keeps answering", asy
   assert.equal((await res.json()).error.code, "BAD_REQUEST");
 
   assert.equal((await call("GET", "/api/meta")).status, 200, "the same process still answers");
+});
+
+
+const ids = (res) => res.json.data.cards.map((c) => c.id);
+
+test("GET /api/cards: 繰り返し label は AND、カンマはリテラル", async (t) => {
+  const { call } = await initializedServer(t);
+  const { first, second } = await seededBoard(call);
+
+  const and = await call("GET", "/api/cards?project=sync&label=review:sz3&label=retake");
+  assert.equal(and.status, 200);
+  assert.deepEqual(ids(and), [first.id], "two labels intersect");
+
+  const wide = await call("GET", "/api/cards?project=sync&label=review:sz3&label=run:b");
+  assert.deepEqual(ids(wide), [second.id], "the other intersection of the same pair");
+
+  const single = await call("GET", "/api/cards?project=sync&label=review:sz3");
+  assert.equal(ids(single).length, 2, "one label still means the union-free filter it always did");
+
+  const comma = await call("GET", "/api/cards?project=sync&label=" + encodeURIComponent("review:sz3,retake"));
+  assert.deepEqual(ids(comma), [], "a comma is part of the label, never a separator");
+
+  assert.equal((await call("GET", "/api/cards?project=sync&label=")).status, 422, "an empty label is a request error");
+  assert.equal((await call("GET", "/api/cards?project=sync&label=nope&label=also-nope")).status, 200);
+});
+
+test("GET /api/cards: column と columnId はどちらでも同じ絞り込み", async (t) => {
+  const { call } = await initializedServer(t);
+  const { first } = await seededBoard(call);
+
+  const moved = await call("POST", "/api/cards/sync/" + first.id + "/move", { columnId: "done", version: first.version });
+  assert.equal(moved.status, 200);
+
+  assert.deepEqual(ids(await call("GET", "/api/cards?project=sync&column=done")), [first.id], "column=");
+  assert.deepEqual(ids(await call("GET", "/api/cards?project=sync&columnId=done")), [first.id], "columnId=");
+  assert.equal(ids(await call("GET", "/api/cards?project=sync&column=todo")).length, 2, "the rest stayed put");
+
+  const both = await call("GET", "/api/cards?project=sync&column=done&columnId=todo");
+  assert.deepEqual(ids(both), [first.id], "column wins when a caller sends both");
+
+  const unknown = await call("GET", "/api/cards?project=sync&column=nope");
+  assert.equal(unknown.status, 200);
+  assert.deepEqual(ids(unknown), [], "an unknown column is an empty list, not a validation error");
+
+  assert.equal(ids(await call("GET", "/api/cards?project=sync&column=")).length, 3, "an empty column is no filter");
+
+  const crossed = await call("GET", "/api/cards?project=sync&label=review:sz3&column=done");
+  assert.deepEqual(ids(crossed), [first.id], "label and column compose");
+});
+
+test("GET /api/cards: updatedSince は差分ポーリングのカーソル", async (t) => {
+  const { call } = await initializedServer(t);
+  await seededBoard(call);
+
+  const future = new Date(Date.now() + 3600_000).toISOString();
+  assert.deepEqual(ids(await call("GET", "/api/cards?project=sync&updatedSince=" + encodeURIComponent(future))), [],
+    "a future cursor sees nothing");
+
+  const past = new Date(Date.now() - 3600_000).toISOString();
+  assert.equal(ids(await call("GET", "/api/cards?project=sync&updatedSince=" + encodeURIComponent(past))).length, 3,
+    "a past cursor sees the whole board");
+
+  const bad = await call("GET", "/api/cards?project=sync&updatedSince=nope");
+  assert.equal(bad.status, 422);
+  assert.equal(bad.json.error.code, "VALIDATION");
+});
+
+test("PATCH by-label apply_all: 全一致カードに同じパッチ、version 不一致は skipped", async (t) => {
+  const { call } = await initializedServer(t);
+  const { first, second, other } = await seededBoard(call);
+
+  const bad = await call("PATCH", byLabel("review:sz3"), { labels_add: ["bulk:test"], apply_all: "yes" });
+  assert.equal(bad.status, 422);
+  assert.equal(bad.json.error.details.field, "apply_all");
+
+  // Without the switch the ambiguity 409 is untouched.
+  assert.equal((await call("PATCH", byLabel("review:sz3"), { labels_add: ["bulk:test"], version: 1 })).status, 409);
+
+  const bulk = await call("PATCH", byLabel("review:sz3"), { labels_add: ["bulk:test"], apply_all: true });
+  assert.equal(bulk.status, 200);
+  assert.deepEqual(bulk.json.data.updated.map((u) => u.id).sort(), [first.id, second.id].sort());
+  assert.deepEqual(bulk.json.data.skipped, []);
+  assert.deepEqual(bulk.json.data.updated.map((u) => u.version), [first.version + 1, second.version + 1],
+    "each card bumps exactly once");
+  assert.deepEqual(ids(await call("GET", "/api/cards?project=sync&label=bulk:test")).sort(), [first.id, second.id].sort(),
+    "and the label landed on both");
+  assert.deepEqual(ids(await call("GET", "/api/cards?project=sync&label=bulk:test&label=run:b")), [second.id],
+    "the bulk write is readable through the AND filter too");
+
+  // Move one card on, then pin the batch to the version the other still has.
+  const bumped = await call("PATCH", byLabel("run:a"), { labels_add: ["touched"], version: first.version + 1 });
+  assert.equal(bumped.status, 200);
+  assert.equal(bumped.json.data.card.version, first.version + 2);
+
+  const partial = await call("PATCH", byLabel("bulk:test"), {
+    labels_remove: ["bulk:test"], apply_all: true, version: first.version + 1,
+  });
+  assert.equal(partial.status, 200);
+  assert.deepEqual(partial.json.data.updated.map((u) => u.id), [second.id], "the card still at the pinned version took it");
+  assert.deepEqual(partial.json.data.skipped, [first.id], "the card that moved on is reported, not written");
+  assert.deepEqual(ids(await call("GET", "/api/cards?project=sync&label=bulk:test")), [first.id],
+    "the skipped card kept the label");
+  assert.deepEqual(ids(await call("GET", "/api/cards?project=sync&label=run:b")), [second.id]);
+  assert.deepEqual(other.labels ?? [], [], "a card that never matched is untouched");
+
+  const miss = await call("PATCH", byLabel("run:zzz"), { labels_add: ["x"], apply_all: true });
+  assert.equal(miss.status, 404, "a bulk write never creates");
+  assert.equal(miss.json.error.code, "NOT_FOUND");
+});
+
+test("GET /api/events/stream: 一括 PATCH はカードごとに card_changed を流す", async (t) => {
+  const { run, base, call } = await initializedServer(t);
+  const { first, second } = await seededBoard(call);
+
+  const ac = new AbortController();
+  t.after(() => ac.abort());
+  const res = await fetch(base + "/api/events/stream?project=sync", {
+    headers: { authorization: "Bearer " + run.token }, signal: ac.signal,
+  });
+  const reader = res.body.getReader();
+  await readUntil(reader, ":connected");
+
+  const bulk = await call("PATCH", byLabel("review:sz3"), { labels_add: ["bulk:test"], apply_all: true });
+  assert.equal(bulk.json.data.updated.length, 2);
+  const wire = await readUntil(reader, ['"id":' + first.id, '"id":' + second.id]);
+  assert.equal((wire.match(/event: card_changed/g) ?? []).length, 2, "one event per card, not one per request");
+  for (const chunk of wire.split("data: ").slice(1)) {
+    const event = JSON.parse(chunk.split("\n")[0]);
+    assert.equal(event.kind, "card.updated");
+    assert.deepEqual(event.fields, ["labels"]);
+  }
+  ac.abort();
+});
+
+test("PATCH by-label ref: 書ける・消せる・配信される", async (t) => {
+  const { call } = await initializedServer(t);
+  const { first, second } = await seededBoard(call);
+
+  const dir = await mkdtemp(path.join(tmpdir(), "kb-ref-"));
+  const clip = path.join(dir, "clip.mp4");
+  await writeFile(clip, "not really a video");
+
+  assert.equal((await call("GET", "/api/cards/sync/" + second.id + "/ref-file")).status, 404, "no ref, no bytes");
+
+  const wrote = await call("PATCH", byLabel("run:a"), { ref: clip, version: first.version });
+  assert.equal(wrote.status, 200);
+  assert.equal(wrote.json.data.card.ref, clip);
+  const reread = await call("GET", "/api/cards?project=sync&label=run:a");
+  assert.equal(reread.json.data.cards[0].ref, clip, "the ref survives a round trip");
+
+  const served = await call("GET", "/api/cards/sync/" + first.id + "/ref-file");
+  assert.equal(served.status, 200);
+  assert.equal(served.text, "not really a video");
+  assert.match(served.headers.get("content-type"), /video\/mp4/);
+  assert.equal(served.headers.get("x-content-type-options"), "nosniff");
+
+  // A bulk write sets the same ref on every match.
+  const bulk = await call("PATCH", byLabel("review:sz3"), { ref: clip, apply_all: true });
+  assert.equal(bulk.status, 200);
+  assert.equal(bulk.json.data.updated.length, 2);
+  assert.equal((await call("GET", "/api/cards/sync/" + second.id + "/ref-file")).status, 200);
+
+  const cleared = await call("PATCH", byLabel("run:a"), { ref: null, version: first.version + 2 });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.json.data.card.ref ?? null, null, "null clears the ref");
+  assert.equal((await call("GET", "/api/cards/sync/" + first.id + "/ref-file")).status, 404, "so the bytes are gone again");
+
+  const blank = await call("PATCH", byLabel("run:b"), { ref: "  ", version: second.version + 1 });
+  assert.equal(blank.json.data.card.ref ?? null, null, "an empty string clears it too");
 });
