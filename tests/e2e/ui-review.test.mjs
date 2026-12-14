@@ -222,6 +222,14 @@ test("動画サムネは初期表示で読み込まず、ホバー/フォーカ�
   assert.doesNotMatch(render, /▶/, "no emoji glyph in the markup");
 });
 
+// #54: 縦長（ポートレート）動画はセルで切らない。画像は一覧性のため cover のまま、動画だけ contain。
+test("動画サムネは contain、画像は cover（縦動画を切り取らない）", () => {
+  assert.match(css, /\.rv-thumb img\{[^}]*object-fit:cover\}/, "画像は従来どおりセルを埋める");
+  assert.match(css, /\.rv-thumb video\{[^}]*object-fit:contain\}/, "縦動画も全体を写す");
+  assert.doesNotMatch(css, /\.rv-thumb (?:img|video),\.rv-thumb (?:img|video)\{/,
+    "1 本の規則で画像と動画を同じ fit にしない");
+});
+
 test("画像サムネは loading=lazy / decoding=async", () => {
   const imgs = render.split("const img = el('img');").slice(1);
   assert.equal(imgs.length, 2, "thumbButton と cardRefThumb の両方が img を作る");

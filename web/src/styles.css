@@ -194,7 +194,9 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-table tr.picked td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .rv-deliv{white-space:nowrap}
 .rv-thumb{position:relative;display:inline-flex;align-items:center;justify-content:center;width:72px;height:46px;margin:0 4px 4px 0;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:var(--card-2);vertical-align:top}
-.rv-thumb img,.rv-thumb video{display:block;width:100%;height:100%;object-fit:cover}
+.rv-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+/* 動画は contain: セルの 16:9 に合わせて縦長（ポートレート）の絵を切り取らない（#54）。 */
+.rv-thumb video{display:block;width:100%;height:100%;object-fit:contain}
 .rv-thumb:hover{border-color:var(--accent-line)}
 /* 動画は未読込の間ここが暗い面になる: 三角は再生の合図（絵文字は使わない）。 */
 .rv-vwrap{position:relative;display:block;width:100%;height:100%;background:var(--card-2)}
@@ -432,9 +434,12 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 .v-count{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 /* flex:0 0 auto: cap gets the ellipsis, this link must not. */
 .v-open{display:flex;align-items:center;flex:0 0 auto;font-size:12px;color:var(--accent);text-decoration:none;white-space:nowrap}
-.v-body{display:flex;align-items:center;justify-content:center;padding:10px;min-height:180px;max-height:calc(92vh - 48px);overflow:auto}
+/* 高さの予算は dialog の 92vh からヘッダ（.v-h, モバイルの 44px 則で最大 ~54px）と枠線を引いた
+   残り。ヘッダを引かないと、はみ出した縦長動画は flex の中央寄せで上端が切れて戻せない（#54）。 */
+.v-body{display:flex;align-items:center;justify-content:center;padding:10px;min-height:180px;max-height:calc(92vh - 64px);overflow:auto}
 .v-img{max-width:100%;max-height:calc(92vh - 72px);border-radius:8px;background:var(--bg)}
-.v-media{max-width:100%;max-height:calc(92vh - 72px);border-radius:8px;background:var(--bg)}
+/* 本文の padding 20px を引いた高さが上限。contain で、枠と比率がずれても絵は切らない（#54）。 */
+.v-media{max-width:100%;max-height:calc(92vh - 84px);width:auto;height:auto;object-fit:contain;border-radius:8px;background:var(--bg)}
 .v-frame{width:min(1000px,90vw);height:calc(92vh - 90px);border:0;border-radius:8px;background:var(--card)}
 .v-dl{color:var(--accent);font-size:13px}
 

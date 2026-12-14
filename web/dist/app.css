@@ -899,12 +899,17 @@ a.chip:hover {
   background: var(--card-2);
   vertical-align: top;
 }
-.rv-thumb img,
-.rv-thumb video {
+.rv-thumb img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+.rv-thumb video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .rv-thumb:hover {
   border-color: var(--accent-line);
@@ -2010,7 +2015,7 @@ button.chip {
   justify-content: center;
   padding: 10px;
   min-height: 180px;
-  max-height: calc(92vh - 48px);
+  max-height: calc(92vh - 64px);
   overflow: auto;
 }
 .v-img {
@@ -2021,7 +2026,10 @@ button.chip {
 }
 .v-media {
   max-width: 100%;
-  max-height: calc(92vh - 72px);
+  max-height: calc(92vh - 84px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
   border-radius: 8px;
   background: var(--bg);
 }

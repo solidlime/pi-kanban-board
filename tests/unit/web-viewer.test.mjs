@@ -96,3 +96,15 @@ test("the deliverable list and the image thumbnails both go through the viewer",
   assert.match(detail, /atList\.append\(thumb\(a, card\.projectId,[\s\S]{0,300}openAtt\(a\)\)/,
     "the card's thumbnails share the viewer, each with its own strip");
 });
+
+// #54: 縦長動画は枠の中に収める。高さの予算はヘッダ（.v-h、モバイルの 44px 則で最大 ~54px）と
+// 枠線を引いた残り。絵は contain で、枠と比率がずれても切らない。
+test("縦長動画のビューア: 高さの予算にヘッダを含め、絵は contain", () => {
+  const styles = read("styles.css");
+  const media = styles.match(/\.v-media\{[^}]*\}/)?.[0] ?? "";
+  assert.match(media, /object-fit:contain/, "枠と比率がずれても絵を切らない");
+  assert.match(media, /width:auto/, "縦動画を横に広げない");
+  assert.match(media, /max-width:100%/, "横動画は枠の幅で止まる");
+  assert.match(media, /max-height:calc\(92vh - 84px\)/, "ヘッダ分を引いた高さで止める");
+  assert.match(styles, /\.v-body\{[^}]*max-height:calc\(92vh - 64px\)/, "本文も同じ予算で止める");
+});
