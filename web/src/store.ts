@@ -58,6 +58,13 @@ export interface Store {
   /** Time view (gantt) replaces the board while true; the axis granularity is `ganttScale`. */
   gantt: boolean;
   ganttScale: 'week' | 'month';
+  /**
+   * 成果物タブ (Review Board) replaces the board while true. Deliberately not persisted: a reload
+   * lands on the board, which is where a session starts.
+   */
+  deliv: boolean;
+  /** 成果物タブの左列のラベル絞込。Persisted with the other UI prefs. */
+  delivFilter: string;
   /** Search box text; `hits === null` means the results overlay is closed. */
   q: string;
   hits: SearchHit[] | null;
@@ -100,7 +107,7 @@ export function createStore(): Store {
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,
     delSort: 'new',
-    gantt: false, ganttScale: 'week',
+    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '',
     q: '', hits: null, searchAll: false, qFocus: false, notifications: [], attachments: [], locks: [], loop: null,
     generation: null, buildHash: null, version: null,
     loaded: false, loading: false, error: null, pending: new Set(), selection: new Set(), vanishing: new Set(),
@@ -135,6 +142,7 @@ export function resetBoard(s: Store, projectId: string | null): void {
   s.graphLayout = null;
   s.graph = false;
   s.gantt = false;
+  s.deliv = false;
   // Overlay panes are board-scoped too: their contents were fetched for the old project.
   s.pane = 'none';
   s.qFocus = false;

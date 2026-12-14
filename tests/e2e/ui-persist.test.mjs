@@ -41,7 +41,7 @@ test("done fold / stale days / 成果物 sort ride in one key, restored before t
 });
 
 test("a stored panels key from the old UI is ignored, not restored", () => {
-  // The deliverables panel (now a fixed band) and the history panel (deleted) have no toggle
+  // The deliverables panel (now the band inside the 成果物 tab) and the history panel (deleted) have no toggle
   // any more. A key nobody reads must not make the whole restore throw either.
   assert.doesNotMatch(app, /panels/, "app.ts still carries the deleted panel toggles");
   assert.doesNotMatch(app, /deliverables: o\.deliverables/);
@@ -80,14 +80,17 @@ test("テンプレート/ビューの画面入口は無い: テーマと密度�
   assert.match(render, /top\.append\(brand, pick, searchWrap, el\('div', 'grow'\), spin, notifBtn, themeBtn, densityBtn, tools\);/);
 });
 
-test("成果物の帯は全表示面の後ろに置かれ、project 未選択のときだけ隠れる", () => {
+test("成果物の帯はタブの頭に移り、タブが閉じている間だけ隠れる", () => {
   assert.match(render, /band\.id = 'deliverables';/);
-  assert.match(render, /root\.append\([\s\S]*?notifPane\.aside, band, toast\);/,
-    "the band is the last surface in root, so a static (mobile) band flows below every view");
-  assert.match(render, /view\.band\.hidden = !s\.projectId;/);
-  // contentRect drops padding and border, so the measured height would be short.
-  assert.match(render, /new ResizeObserver\([\s\S]{0,400}--band-h/);
-  assert.doesNotMatch(render, /contentRect/);
+  // 板の下に残すと、全面タブの裏で帯だけが覗く。行き先はタブの一番上、Review Board の上。
+  assert.match(render, /deliv\.append\(band, review\);/,
+    "the band is the tab's top strip, not a sibling of the board");
+  assert.match(render, /root\.append\([\s\S]*?notifPane\.aside, deliv, toast\);/,
+    "the tab is the last surface in root");
+  assert.match(render, /const delivOn = s\.deliv && !s\.overview && !s\.graph && !s\.gantt && Boolean\(s\.projectId\);/);
+  assert.match(render, /view\.band\.hidden = !delivOn;/, "the band lives and dies with the tab");
+  // 全面表示の間は板も焦点も引っ込む: 帯だけ残すとタブの裏で板が覗く。
+  assert.match(render, /if \(s\.focus \|\| s\.graph \|\| s\.overview \|\| s\.gantt \|\| s\.deliv\) view\.board\.hidden = true;/);
   assert.match(render, /const shown = panelDeliverables\(s\);/, "the band keeps the old row generator");
 });
 
@@ -176,10 +179,11 @@ test("グリップの当たり判定は 16px、見える線は 2px だけ", () =
   const css = read("styles.css");
   const grip = css.split("\n").find(l => l.startsWith(".band-resize{"));
   assert.ok(grip, ".band-resize is missing from styles.css");
-  // 8px では細すぎて掴めない。translateY(-50%) のままなので境目の上下 8px ずつが当たり範囲になる。
+  // 8px では細すぎて掴めない。帯の下端に translateY(50%) なので、境目の上下 8px ずつが当たり範囲になる。
   assert.match(grip, /height:16px/);
-  // 見える線は .band の border-top 1px のまま。グリップの広がりは透明な当たり判定だけ。
-  assert.match(css, /\.band\{position:fixed;[^}]*border-top:1px solid var\(--line\)/);
+  assert.match(grip, /bottom:0/, "the grip rides the band's bottom edge, between the strip and the table");
+  // 見える線は .band の下端 1px。グリップの広がりは透明な当たり判定だけ。
+  assert.match(css, /\.band\{position:relative;[^}]*border:1px solid var\(--line\)/);
   // hover で塗るのは境目の 2px の線だけ。16px を塗るとセパレートが太く見える。
   assert.match(css, /\.band-resize:hover::after,\.band-resize:focus-visible::after\{background:var\(--accent-line\)\}/);
   // 見出しは min-height の中央寄せだけで逃げる。padding-top を足すと境目が間延びする。

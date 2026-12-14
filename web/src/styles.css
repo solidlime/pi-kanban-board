@@ -153,12 +153,13 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .fr-h{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
 .fr-h .grow{flex:1}
 
-/* 成果物 belt: pinned to the bottom edge, always on screen, its own height measured into
-   --band-h so no surface has to guess how much room is left. */
+/* 成果物タブ: 帯（成果物ストリップ）を一番上に、その下に Review Board。板の代わりに全面を
+   使い、帯は板の下ではなくタブの頭に置く（成果物を見てから判定する順に読める）。 */
 /* 高さは --deliv-h（境目のグリップのドラッグと ↑↓ が書く）。未設定なら今までどおり:
    内容ぶんの高さで上限 34vh、中身は帯の中でスクロールする。:root には置かない —
    theme.test.mjs は :root のカスタムプロパティを色トークンとして数える。 */
-.band{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;flex-direction:column;background:var(--panel);border-top:1px solid var(--line);height:var(--deliv-h,auto);max-height:var(--deliv-h,34vh);box-shadow:0 -8px 22px rgba(0,0,0,.18)}
+.deliv{display:flex;flex-direction:column;gap:12px;padding:12px 16px 16px;min-height:0}
+.band{position:relative;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:10px;height:var(--deliv-h,auto);max-height:var(--deliv-h,34vh)}
 /* 見出しのボタンは min-height 42px の中央に来るので、グリップの内側 8px には入らない
    （padding-top で逃がすと境目の見た目が間延びする）。 */
 .band-h{display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid var(--line);flex:0 0 auto;min-height:42px}
@@ -174,9 +175,9 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .del-grip{cursor:ew-resize;touch-action:none;user-select:none;padding:0 6px}
 body.resizing{cursor:ew-resize}
 body.resizing-v{cursor:ns-resize}
-/* 板と帯の境目のグリップ。見える線は .band の border-top 1px。触れる帯だけ 16px に広げる
+/* 帯と Review Board の境目のグリップ。見える線は .band の border-bottom 1px。
    （translateY(-50%) で帯の内外へ 8px ずつはみ出す）。ボタンなので Tab で届き ↑↓ が効く。 */
-.band-resize{position:absolute;top:0;left:0;right:0;height:16px;transform:translateY(-50%);padding:0;border:0;background:transparent;cursor:ns-resize;touch-action:none;user-select:none;z-index:1}
+.band-resize{position:absolute;bottom:0;left:0;right:0;height:16px;transform:translateY(50%);padding:0;border:0;background:transparent;cursor:ns-resize;touch-action:none;user-select:none;z-index:1}
 /* 触れる帯は 16px のまま、見えるのは境目の上 2px の線だけ。汎用の button:hover が
    背景を塗るので、要素側で打ち消す（打ち消さないと hover で 16px の帯が光る）。 */
 .band-resize:hover,.band-resize:focus-visible{background:transparent}
@@ -188,6 +189,57 @@ body.resizing-v{cursor:ns-resize}
 /* .p-row .cid は右寄せだが、帯の sub では成果物番号を先頭に置く。 */
 .band .p-sub .cid{margin-left:0}
 .band .p-row img{max-height:64px;width:100%;object-fit:cover;border-radius:4px;margin-top:6px}
+
+/* Review Board: 左=ラベルで絞ったカード、中=成果物と判定の表、右=イベント。
+   3 列は 1100px で畳む（下の @media）。 */
+.rv{display:grid;grid-template-columns:minmax(190px,230px) minmax(0,1fr) minmax(190px,270px);gap:12px;align-items:start}
+.rv > section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
+.rv-main{padding:0;overflow:auto;max-height:70vh}
+.rv-h{display:flex;align-items:baseline;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.rv-h h2{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.rv-n{margin-left:auto;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.rv-filter{width:100%;font-size:12px;margin-bottom:8px}
+.rv-cards{display:flex;flex-direction:column;gap:2px;max-height:60vh;overflow-y:auto}
+.rv-card{display:flex;align-items:center;gap:8px;width:100%;padding:5px 6px;text-align:left;background:transparent;border:1px solid transparent;border-radius:6px;font-size:12.5px}
+.rv-card:hover{background:var(--card-2)}
+.rv-card.picked{border-color:var(--accent-line);background:var(--card-2)}
+.rv-card-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--line)}
+.rv-dot.pass{background:var(--ok)}
+.rv-dot.retake{background:var(--danger)}
+.rv-dot.hold{background:var(--warn)}
+.rv-empty{padding:10px;border:1px dashed var(--line);border-radius:8px;color:var(--muted);font-size:12px}
+.rv-empty-cell{padding:14px 10px;color:var(--muted);font-size:12px}
+.rv-table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+.rv-table th{position:sticky;top:0;z-index:1;background:var(--card);padding:8px 10px;text-align:left;white-space:nowrap;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line)}
+.rv-table td{padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.rv-table tbody tr:hover{background:var(--card-2)}
+.rv-table tr.picked td{background:var(--card-2)}
+.rv-table tr.picked td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+.rv-deliv{white-space:nowrap}
+.rv-thumb{display:inline-flex;align-items:center;justify-content:center;width:72px;height:46px;margin:0 4px 4px 0;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:var(--card-2);vertical-align:top}
+.rv-thumb img,.rv-thumb video{display:block;width:100%;height:100%;object-fit:cover}
+.rv-thumb:hover{border-color:var(--accent-line)}
+.rv-dim{color:var(--muted);font-size:12px}
+.rv-title{font-weight:600;overflow-wrap:anywhere}
+.rv-what .chip{margin-top:4px}
+.rv-verdict{white-space:nowrap}
+.rv-seg{margin:0 4px 4px 0;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--sunken);color:var(--muted);font-size:11.5px}
+.rv-seg:hover{background:var(--btn-hover);color:var(--fg)}
+.rv-seg.on{font-weight:600;background:var(--card-2)}
+.rv-seg.on.pass{color:var(--ok);border-color:var(--ok-deep)}
+.rv-seg.on.retake{color:var(--danger);border-color:var(--danger-deep)}
+.rv-seg.on.hold{color:var(--warn-fg);border-color:var(--warn-line)}
+.rv-body{width:100%;min-width:120px;font-size:12px}
+.rv-upd{white-space:nowrap;font-size:11.5px;color:var(--muted)}
+.rv-upd .cid{margin-right:6px}
+.rv-v{font-variant-numeric:tabular-nums;color:var(--muted)}
+.rv-ev{display:flex;flex-direction:column;gap:4px;max-height:60vh;overflow-y:auto;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+.rv-ev-row{display:flex;flex-wrap:wrap;gap:6px;padding:4px 6px;border-radius:6px;background:var(--card-2)}
+.rv-ev-k{color:var(--accent)}
+.rv-ev-f{color:var(--muted);overflow-wrap:anywhere}
+.rv-ev-a{color:var(--actor)}
+.rv-ev-at{margin-left:auto;color:var(--muted)}
 
 /* side panes: one <aside> per overlay surface */
 /* .panel starts below the sticky header and stops at the band. --top-h and --band-h are measured
@@ -462,4 +514,11 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .gantt-axis .g-tick:not(.major),.gantt-row.axis .g-tick:not(.major){display:none}
   .g-label{font-size:14px}
   .d-actor{max-width:none}
+}
+
+/* Review Board は 3 列を保てる幅でだけ 3 列。狭いと表が潰れるので 1 列に積む。 */
+@media (max-width:1100px){
+  .rv{grid-template-columns:minmax(0,1fr)}
+  .rv-cards,.rv-ev{max-height:34vh}
+  .rv-main{max-height:none}
 }

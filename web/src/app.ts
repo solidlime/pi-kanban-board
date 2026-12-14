@@ -6,13 +6,13 @@ import {
   getDeliverables, getTimeline, createDeliverable, deleteDeliverable, addDependency, removeDependency,
   patchColumn,
   getAttachments, uploadAttachment, deleteAttachment, searchBoard, getLocks, getNotifications, getGraph, getOverview,
-  getLoop, startLoop, stopLoop, tickLoop, getSessions,
+  getLoop, startLoop, stopLoop, tickLoop, getSessions, openEvents, type EventsHandle,
 } from './api.js';
 import {
   STALE_DAYS_DEFAULT, clampDelivW, clampDelivH, createStore, applySnapshot, upsertCard, resetBoard, setProjects, setMeta, vanishCard,
   revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, type CardKey, type Store, type SearchHit,
 } from './store.js';
-import { loopBarText, mount, renderView, showToast, type View } from './render.js';
+import { loopBarText, mount, renderView, showToast, type Verdict, type View } from './render.js';
 import { installKeys } from './keys.js';
 import { mountDetail, type DetailView } from './detail.js';
 import type { DependencyType, PatchCardReq } from '../../src/shared/api.js';
@@ -27,6 +27,7 @@ const savedUi = readSavedUi();
 store.doneOpen = savedUi.doneOpen;
 store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
+store.delivFilter = savedUi.delivFilter;
 const root = document.getElementById('app');
 if (!root) throw new Error('#app not found');
 root.textContent = '';
@@ -59,8 +60,8 @@ function saveProject(slug: string | null): void {
  * value means the default. A key the UI no longer has (the old side-panel toggles) is ignored
  * rather than migrated: nothing reads it, so it costs one stale field in storage and no code.
  */
-function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined } {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN) };
+function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined; delivFilter: string } {
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '' };
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
     if (!raw || typeof raw !== 'object') return none;
@@ -74,6 +75,8 @@ function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' |
       delivW: clampDelivW(Number(o.delivW)),
       // 非数は未設定のまま（undefined）: 0 や NaN を高さにすると帯が潰れる。
       delivH: clampDelivH(Number(o.delivH)),
+      // 絞込は空白だけでも意味がある（空 = 全件を並べない）。文字列以外は既定へ。
+      delivFilter: typeof o.delivFilter === 'string' ? o.delivFilter : '',
     };
   } catch { return none; }
 }
@@ -85,6 +88,7 @@ function saveUi(s: Store): void {
       delivW: clampDelivW(parseFloat(document.documentElement.style.getPropertyValue('--deliv-w') ?? '')),
       // 高さも同じ: 控えを別に持つと必ず片方だけ古くなる。未設定は undefined で JSON から落ちる。
       delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue('--deliv-h') ?? '')),
+      delivFilter: s.delivFilter,
     }));
   } catch { /* private mode: the toggles just won't persist */ }
 }
@@ -234,6 +238,7 @@ async function selectProject(slug: string | null): Promise<void> {
   resetBoard(store, slug);
   saveProject(slug);
   render();
+  syncEvents(); // 板が変われば購読も張り直す（閉じるだけの時も同じ道）
   if (slug) await loadBoard();
 }
 
@@ -370,6 +375,44 @@ async function doSave(key: CardKey, patch: Omit<PatchCardReq, 'version'>): Promi
   });
   if (ok) await loadBoard(); // the patch may have emitted timeline events
   return ok;
+}
+
+/**
+ * 判定はカードの labels を丸ごと書き換える（3つのうち1つ、無しなら他はそのまま）。
+ * コメントの blur コミットとセグメントのクリックは、同じ version で2本の PATCH を出して
+ * 2本目が STALE_VERSION になる。カードごとに直列化して、2本目は1本目の後の版で送る。
+ */
+const VERDICT_LABELS = ['pass', 'retake', 'hold'];
+/** カードごとの保存待ち行列。先行が settle するまで次のタスクは走らない。 */
+const cardChain = new Map<CardKey, Promise<unknown>>();
+
+function afterCardSave(key: CardKey, task: () => Promise<void>): Promise<void> {
+  const prev = cardChain.get(key) ?? Promise.resolve();
+  const next: Promise<void> = prev.catch(() => undefined).then(task);
+  cardChain.set(key, next);
+  void next.finally(() => { if (cardChain.get(key) === next) cardChain.delete(key); });
+  return next;
+}
+
+function doVerdict(key: CardKey, label: Verdict | null): void {
+  void afterCardSave(key, async () => {
+    const cur = cardOf(key);
+    if (!cur) { await loadBoard(); return; }
+    const labels = (cur.card.labels ?? []).filter(l => !VERDICT_LABELS.includes(l));
+    if (label) labels.push(label);
+    await doSave(key, { labels });
+  });
+}
+
+/** コメントも同じ行列に乗る: 同じ行の判定クリックと同時に来ても、後からの方が新しい版で送られる。 */
+function doComment(key: CardKey, body: string): void {
+  void afterCardSave(key, async () => {
+    const cur = cardOf(key);
+    if (!cur) { await loadBoard(); return; }
+    // 直列化で版は進んでいる: 変更が無ければ PATCH しない。
+    if ((cur.card.body ?? '') === body) return;
+    await doSave(key, { body });
+  });
 }
 
 async function doAddDep(key: CardKey, toCard: number, type: DependencyType): Promise<boolean> {
@@ -675,6 +718,32 @@ async function doDeleteAttachment(projectId: string, id: number): Promise<boolea
   return true;
 }
 
+// ---------------------------------------------------------------- realtime (SSE)
+
+// タブが開いている間だけ繋ぐ: 板を見ている時は 5 秒ポーリングで足りる。
+let events: EventsHandle | null = null;
+let eventsProject: string | null = null;
+
+function syncEvents(): void {
+  const want = store.deliv && store.projectId ? store.projectId : null;
+  if (events && eventsProject === want) return;
+  events?.close();
+  events = null;
+  eventsProject = want;
+  if (!want) return;
+  events = openEvents(
+    want,
+    () => { if (store.projectId === want) loadBoardSoon(); },
+    () => {
+      // 2回続けて切れた: 再接続は諦めて、ポーリング表示に任せる（トーストは1回だけ）。
+      events = null;
+      eventsProject = null;
+      showToast(view, 'リアルタイム接続が切れたのでポーリング表示に切り替えます');
+    },
+  );
+}
+
+
 // ---------------------------------------------------------------- boot
 
 const view: View = mount(root, {
@@ -735,6 +804,21 @@ const view: View = mount(root, {
   },
   onEditColumn: (columnId, patch) => doEditColumn(columnId, patch),
   onLoop: action => { void doLoop(action); },
+  onToggleDeliv: () => {
+    store.deliv = !store.deliv;
+    // 板と同じ排他面: 他の全面表示が開いていたら畳む（両方出すと下で板が覗く）。
+    if (store.deliv) { store.overview = false; store.graph = false; store.gantt = false; store.pane = 'none'; }
+    syncEvents();
+    render();
+    if (store.deliv) void loadBoard();
+  },
+  onDelivFilter: text => {
+    store.delivFilter = text;
+    saveUi(store);
+    render();
+  },
+  onVerdict: (key, label) => doVerdict(key, label),
+  onComment: doComment,
   onToggleFocusQuery: on => { store.qFocus = on; render(); },
 });
 

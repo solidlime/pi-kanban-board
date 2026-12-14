@@ -200,3 +200,38 @@ export const stopLoop = (project: string, reason?: string) =>
 
 export const tickLoop = (project: string) =>
   req<{ loop: LoopState; nextCard: Card | null }>('POST', '/api/loop/tick', { project });
+
+// ---------------------------------------------------------------- realtime
+
+/** One card_changed frame of GET /api/events/stream (src/api/routes.ts). */
+export interface CardChangedEvent {
+  project: string; id: number; kind: string; version: number; fields: string[]; seq: number; actor: string; at: string;
+}
+
+export interface EventsHandle { close(): void }
+
+/**
+ * Live card changes for one board. EventSource retries on its own (the stream sends retry: 3000),
+ * so one failure is not news; after two consecutive ones the stream is closed and the caller is
+ * told to fall back to its poll. The caller owns the toast.
+ */
+export function openEvents(
+  project: string, onEvent: (e: CardChangedEvent) => void, onGiveUp: () => void,
+): EventsHandle {
+  const es = new EventSource('/api/events/stream?project=' + p(project));
+  let failures = 0;
+  const healthy = (): void => { failures = 0; };
+  es.onopen = healthy;
+  es.addEventListener('card_changed', (ev) => {
+    healthy(); // a frame is proof the stream came back, so the next drop starts from zero
+    try {
+      onEvent(JSON.parse((ev as MessageEvent).data) as CardChangedEvent);
+    } catch { /* a malformed frame is not a disconnect */ }
+  });
+  es.onerror = () => {
+    if (++failures < 2) return;
+    es.close();
+    onGiveUp();
+  };
+  return { close: () => es.close() };
+}

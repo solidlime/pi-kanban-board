@@ -103,6 +103,27 @@ var getLoop = (project) => req("GET", `/api/loop?project=${p(project)}`);
 var startLoop = (project) => req("POST", "/api/loop/start", { project });
 var stopLoop = (project, reason) => req("POST", "/api/loop/stop", reason === void 0 ? { project } : { project, reason });
 var tickLoop = (project) => req("POST", "/api/loop/tick", { project });
+function openEvents(project, onEvent, onGiveUp) {
+  const es = new EventSource("/api/events/stream?project=" + p(project));
+  let failures = 0;
+  const healthy = () => {
+    failures = 0;
+  };
+  es.onopen = healthy;
+  es.addEventListener("card_changed", (ev) => {
+    healthy();
+    try {
+      onEvent(JSON.parse(ev.data));
+    } catch {
+    }
+  });
+  es.onerror = () => {
+    if (++failures < 2) return;
+    es.close();
+    onGiveUp();
+  };
+  return { close: () => es.close() };
+}
 
 // web/src/store.ts
 var STALE_DAYS_DEFAULT = 7;
@@ -139,6 +160,8 @@ function createStore() {
     delSort: "new",
     gantt: false,
     ganttScale: "week",
+    deliv: false,
+    delivFilter: "",
     q: "",
     hits: null,
     searchAll: false,
@@ -182,6 +205,7 @@ function resetBoard(s, projectId) {
   s.graphLayout = null;
   s.graph = false;
   s.gantt = false;
+  s.deliv = false;
   s.pane = "none";
   s.qFocus = false;
   s.generation = null;
@@ -880,6 +904,10 @@ function mount(root2, h) {
   ganttBtn.type = "button";
   ganttBtn.title = "due\u30FB\u79FB\u52D5\u30FB\u5B8C\u4E86\u304B\u3089\u6642\u9593\u306E\u68D2\u3092\u51FA\u3059\uFF08\u8AAD\u307F\u53D6\u308A\u5C02\u7528\uFF09";
   ganttBtn.addEventListener("click", () => h.onToggleGantt());
+  const delivBtn = el3("button", "toggle", "\u6210\u679C\u7269");
+  delivBtn.type = "button";
+  delivBtn.title = "\u6210\u679C\u7269\u306E\u5E2F\u3068 Review Board\uFF08\u6210\u679C\u7269\u30FB\u5224\u5B9A\u30FB\u30B3\u30E1\u30F3\u30C8\u30FB\u30A4\u30D9\u30F3\u30C8\uFF09";
+  delivBtn.addEventListener("click", () => h.onToggleDeliv());
   const notifBtn = el3("button", "toggle notif", "\u901A\u77E5");
   notifBtn.type = "button";
   notifBtn.title = "\u8B66\u544A\u30FB\u901A\u77E5\u3092\u958B\u304F";
@@ -936,6 +964,7 @@ function mount(root2, h) {
     overviewBtn,
     graphBtn,
     ganttBtn,
+    delivBtn,
     sep(),
     status
   );
@@ -1096,9 +1125,36 @@ function mount(root2, h) {
   });
   bandHead.append(bandCount, bandSort, bandGrip, el3("div", "grow"), bandForm);
   band.append(bandHead, bandBody, bandResize);
-  new ResizeObserver(() => {
-    root2.style.setProperty("--band-h", `${band.offsetHeight}px`);
-  }).observe(band);
+  const deliv = el3("section", "deliv");
+  deliv.hidden = true;
+  const review = el3("div", "rv");
+  const rvSide = el3("section", "rv-side");
+  const rvSideHead = el3("div", "rv-h");
+  const delivCount = el3("span", "rv-n");
+  rvSideHead.append(el3("h2", void 0, "\u30AB\u30FC\u30C9"), delivCount);
+  const delivFilter = el3("input", "rv-filter");
+  delivFilter.type = "search";
+  delivFilter.placeholder = "\u30E9\u30D9\u30EB\u3067\u7D5E\u308B\uFF08\u4F8B: review\uFF09";
+  delivFilter.setAttribute("aria-label", "\u30E9\u30D9\u30EB\u3067\u7D5E\u308B");
+  delivFilter.addEventListener("input", () => h.onDelivFilter(delivFilter.value));
+  const delivCards = el3("div", "rv-cards");
+  rvSide.append(rvSideHead, delivFilter, delivCards);
+  const delivTable = el3("table", "rv-table");
+  const rvThead = el3("thead");
+  const rvHrow = el3("tr");
+  for (const label of ["\u6210\u679C\u7269", "\u5BFE\u8C61", "\u5DE5\u7A0B", "\u5224\u5B9A", "\u30B3\u30E1\u30F3\u30C8", "\u66F4\u65B0"]) rvHrow.append(el3("th", void 0, label));
+  rvThead.append(rvHrow);
+  const delivBody = el3("tbody");
+  delivTable.append(rvThead, delivBody);
+  const rvMain = el3("section", "rv-main");
+  rvMain.append(delivTable);
+  const rvEvents = el3("section", "rv-events");
+  const rvEventsHead = el3("div", "rv-h");
+  rvEventsHead.append(el3("h2", void 0, "\u30A4\u30D9\u30F3\u30C8"));
+  const delivEvents = el3("div", "rv-ev");
+  rvEvents.append(rvEventsHead, delivEvents);
+  review.append(rvSide, rvMain, rvEvents);
+  deliv.append(band, review);
   document.addEventListener("pointerdown", (ev) => {
     const target = ev.target;
     if (qres.hidden || !target || searchWrap.contains(target)) return;
@@ -1148,7 +1204,7 @@ function mount(root2, h) {
     gantt,
     focus,
     notifPane.aside,
-    band,
+    deliv,
     toast
   );
   return {
@@ -1177,6 +1233,15 @@ function mount(root2, h) {
     bandSort,
     bandBody,
     bandSig: "",
+    deliv,
+    delivBtn,
+    delivFilter,
+    delivCount,
+    delivCards,
+    delivTable,
+    delivBody,
+    delivEvents,
+    delivSig: "",
     q,
     qres,
     searchAllBtn,
@@ -1546,6 +1611,211 @@ function renderDelivPanel(view2, s) {
     list.append(row);
   }
   view2.bandBody.append(list);
+}
+var VERDICTS = [
+  { label: "pass", text: "\u5408\u683C" },
+  { label: "retake", text: "\u30EA\u30C6\u30A4\u30AF" },
+  { label: "hold", text: "\u4FDD\u7559" }
+];
+var REF_VIDEO = /[.](mp4|webm|mov|m4v|ogv)$/i;
+var rvPicked = null;
+var rvRows = /* @__PURE__ */ new Map();
+var verdictOf = (card) => VERDICTS.find((v) => (card.labels ?? []).includes(v.label))?.label ?? null;
+function labelValue(card, prefix) {
+  const hit = (card.labels ?? []).find((l) => l.startsWith(prefix));
+  const value = hit ? hit.slice(prefix.length) : "";
+  return value || null;
+}
+function renderReview(view2, s) {
+  const filter = s.delivFilter.trim().toLowerCase();
+  const cards = filter ? Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => l.toLowerCase().includes(filter))).sort((a, b) => a.id - b.id) : [];
+  const sig = JSON.stringify([
+    s.projectId,
+    s.delivFilter,
+    s.delSort,
+    cards.map((c) => [c.id, c.version]),
+    s.deliverables.map((d) => [d.id, d.cardId ?? "", d.kind, d.ref]),
+    s.timeline.slice(-40).map((e) => [e.seq ?? 0, e.kind])
+  ]);
+  if (view2.delivSig === sig) return;
+  const ae = document.activeElement;
+  if (ae instanceof HTMLInputElement && ae.classList.contains("rv-body") && view2.delivTable.contains(ae) && ae.value !== (ae.dataset.saved ?? "")) return;
+  view2.delivSig = sig;
+  if (document.activeElement !== view2.delivFilter) view2.delivFilter.value = s.delivFilter;
+  renderReviewCards(view2, s, cards, filter);
+  renderReviewTable(view2, s, cards, filter);
+  renderReviewEvents(view2, s);
+}
+function renderReviewCards(view2, s, cards, filter) {
+  const tally = { pass: 0, retake: 0, hold: 0 };
+  for (const c of cards) {
+    const v = verdictOf(c);
+    if (v) tally[v] += 1;
+  }
+  view2.delivCount.textContent = filter ? cards.length + " \u4EF6 \xB7 \u5408\u683C " + tally.pass + " / \u30EA\u30C6\u30A4\u30AF " + tally.retake + " / \u4FDD\u7559 " + tally.hold : "\u5168 " + Object.keys(s.cards).length + " \u4EF6";
+  view2.delivCards.textContent = "";
+  if (!filter) {
+    view2.delivCards.append(el3("div", "rv-empty", "\u30E9\u30D9\u30EB\u3092\u5165\u308C\u308B\u3068\u30AB\u30FC\u30C9\u304C\u4E26\u3076\uFF08\u4F8B: review / stage:qa\uFF09"));
+    return;
+  }
+  if (!cards.length) {
+    view2.delivCards.append(el3("div", "rv-empty", "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044"));
+    return;
+  }
+  for (const card of cards) {
+    const key = cardKey(card.projectId, card.id);
+    const verdict = verdictOf(card);
+    const row = el3("button", "rv-card" + (rvPicked === key ? " picked" : ""));
+    row.type = "button";
+    row.dataset.key = key;
+    row.append(
+      el3("span", "rv-dot " + (verdict ?? "none")),
+      el3("span", "rv-card-t", card.title),
+      el3("span", "cid", "#" + card.id)
+    );
+    row.title = filter ? "\u4E2D\u592E\u306E\u884C\u3078\u30B9\u30AF\u30ED\u30FC\u30EB" : "";
+    row.addEventListener("click", () => {
+      rvPicked = key;
+      for (const n of view2.delivCards.querySelectorAll(".rv-card")) n.classList.toggle("picked", n === row);
+      for (const tr of rvRows.values()) tr.classList.toggle("picked", tr.dataset.key === key);
+      rvRows.get(key)?.scrollIntoView({ block: "center" });
+    });
+    view2.delivCards.append(row);
+  }
+}
+function renderReviewTable(view2, s, cards, filter) {
+  view2.delivBody.textContent = "";
+  rvRows = /* @__PURE__ */ new Map();
+  if (!cards.length) {
+    const tr = el3("tr");
+    const td = el3("td", "rv-empty-cell", filter ? "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044" : "\u4E0A\u306E\u30E9\u30D9\u30EB\u3067\u7D5E\u308A\u8FBC\u3080\u3068\u3001\u6210\u679C\u7269\u3068\u5224\u5B9A\u304C\u4E26\u3076");
+    td.colSpan = 6;
+    tr.append(td);
+    view2.delivBody.append(tr);
+    return;
+  }
+  for (const card of cards) {
+    const key = cardKey(card.projectId, card.id);
+    const tr = el3("tr", rvPicked === key ? "picked" : void 0);
+    tr.dataset.key = key;
+    tr.append(
+      delivCell(s, card),
+      whatCell(card),
+      stageCell(s, card),
+      verdictCell(view2, card, key),
+      bodyCell(view2, card, key),
+      updatedCell(card)
+    );
+    rvRows.set(key, tr);
+    view2.delivBody.append(tr);
+  }
+}
+function delivCell(s, card) {
+  const td = el3("td", "rv-deliv");
+  const linked = s.deliverables.filter((d) => d.cardId === card.id);
+  if (!linked.length) {
+    td.append(el3("span", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
+    return td;
+  }
+  const items = deliverableItems(linked);
+  for (const [i, d] of linked.entries()) {
+    const open = el3("button", "rv-thumb");
+    open.type = "button";
+    open.title = d.title;
+    if (REF_IMAGE.test(d.ref)) {
+      const img = el3("img");
+      img.loading = "lazy";
+      img.src = deliverableFileSrc(d.projectId, d.id);
+      img.alt = d.title;
+      open.append(img);
+    } else if (REF_VIDEO.test(d.ref)) {
+      const vid = el3("video");
+      vid.muted = true;
+      vid.preload = "metadata";
+      vid.src = deliverableFileSrc(d.projectId, d.id);
+      open.append(vid);
+    } else {
+      open.append(el3("span", "chip kind", d.kind));
+    }
+    open.addEventListener("click", () => theViewer().open(items, i));
+    td.append(open);
+  }
+  return td;
+}
+function whatCell(card) {
+  const td = el3("td", "rv-what");
+  const title = el3("div", "rv-title", card.title);
+  title.title = card.title;
+  td.append(title);
+  const run = labelValue(card, "run:");
+  if (run) td.append(el3("span", "chip run", run));
+  return td;
+}
+function stageCell(s, card) {
+  const td = el3("td");
+  td.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
+  return td;
+}
+function verdictCell(view2, card, key) {
+  const td = el3("td", "rv-verdict");
+  const active = verdictOf(card);
+  for (const v of VERDICTS) {
+    const on = active === v.label;
+    const b = el3("button", "rv-seg" + (on ? " on " + v.label : ""), v.text);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(on));
+    b.title = on ? "\u3082\u3046\u4E00\u5EA6\u62BC\u3059\u3068\u5224\u5B9A\u3092\u5916\u3059" : v.text + " \u306B\u3059\u308B";
+    b.addEventListener("click", () => view2.h.onVerdict(key, on ? null : v.label));
+    td.append(b);
+  }
+  return td;
+}
+function bodyCell(view2, card, key) {
+  const td = el3("td");
+  const input = el3("input", "rv-body");
+  input.value = card.body ?? "";
+  input.placeholder = "\u30B3\u30E1\u30F3\u30C8\uFF08Enter \u304B\u6B04\u5916\u30AF\u30EA\u30C3\u30AF\u3067\u4FDD\u5B58\uFF09";
+  input.setAttribute("aria-label", "#" + card.id + " \u306E\u30B3\u30E1\u30F3\u30C8");
+  input.dataset.saved = card.body ?? "";
+  const commit = () => {
+    if (input.value === input.dataset.saved) return;
+    input.dataset.saved = input.value;
+    view2.h.onComment(key, input.value);
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      commit();
+    }
+  });
+  input.addEventListener("blur", commit);
+  td.append(input);
+  return td;
+}
+function updatedCell(card) {
+  const td = el3("td", "rv-upd");
+  td.append(el3("span", "cid", "#" + card.id), el3("span", "rv-v", "v" + card.version));
+  return td;
+}
+function renderReviewEvents(view2, s) {
+  view2.delivEvents.textContent = "";
+  const events2 = s.timeline.filter((e) => e.entityType === "card").sort((a, b) => a.at === b.at ? (b.seq ?? 0) - (a.seq ?? 0) : a.at < b.at ? 1 : -1).slice(0, 40);
+  if (!events2.length) {
+    view2.delivEvents.append(el3("div", "rv-empty", "\u30A4\u30D9\u30F3\u30C8\u306A\u3057"));
+    return;
+  }
+  for (const e of events2) {
+    const pl = e.payload ?? {};
+    const fields = pl.patches ?? pl.changed ?? [];
+    const row = el3("div", "rv-ev-row");
+    row.append(el3("span", "rv-ev-k", e.kind));
+    row.append(el3("span", "cid", "#" + e.entityId.slice(e.entityId.lastIndexOf("#") + 1)));
+    if (typeof pl.version === "number") row.append(el3("span", "rv-v", "v" + pl.version));
+    if (fields.length) row.append(el3("span", "rv-ev-f", fields.join(" ")));
+    if (e.actor) row.append(el3("span", "rv-ev-a", e.actor));
+    row.append(el3("span", "rv-ev-at", e.at.slice(5, 16).replace("T", " ")));
+    view2.delivEvents.append(row);
+  }
 }
 function renderFocus(view2, s) {
   view2.focus.hidden = !s.focus || !s.projectId;
@@ -1970,7 +2240,7 @@ function renderSelectionBar(view2, s) {
   const bar = view2.selbar;
   if (!bar.isConnected) view2.board.parentNode?.insertBefore(bar, view2.board);
   const keys = [...s.selection].filter((k) => s.cards[k]);
-  const off = keys.length === 0 || !s.projectId || view2.board.hidden || s.focus || s.overview || s.graph || s.gantt || s.pane !== "none";
+  const off = keys.length === 0 || !s.projectId || view2.board.hidden || s.focus || s.overview || s.graph || s.gantt || s.deliv || s.pane !== "none";
   bar.hidden = off;
   bar.textContent = "";
   if (off) return;
@@ -2016,9 +2286,16 @@ function renderView(view2, s) {
   }
   view2.focusBtn.classList.toggle("on", s.focus);
   view2.focusBtn.setAttribute("aria-pressed", String(s.focus));
-  view2.band.hidden = !s.projectId;
-  if (view2.band.hidden) view2.bandSig = "";
-  else renderDelivPanel(view2, s);
+  const delivOn = s.deliv && !s.overview && !s.graph && !s.gantt && Boolean(s.projectId);
+  view2.deliv.hidden = !delivOn;
+  view2.band.hidden = !delivOn;
+  if (delivOn) {
+    renderDelivPanel(view2, s);
+    renderReview(view2, s);
+  } else {
+    view2.bandSig = "";
+    view2.delivSig = "";
+  }
   view2.status.textContent = [
     `build ${s.buildHash ?? "\u2013"}`,
     s.version ? `v${s.version}` : null,
@@ -2089,7 +2366,7 @@ function renderView(view2, s) {
     view2.board.hidden = true;
     view2.focus.hidden = true;
   } else {
-    view2.board.hidden = s.focus;
+    view2.board.hidden = s.focus || delivOn;
   }
   renderNotifBadges(view2, s);
   renderLoop(view2, s);
@@ -2112,8 +2389,8 @@ function renderView(view2, s) {
   view2.paneNotif.hidden = s.pane !== "notifications" || !s.projectId;
   renderNotifications(view2, s);
   renderFocus(view2, s);
-  if (s.focus || s.graph || s.overview || s.gantt) view2.board.hidden = true;
-  if (s.graph || s.overview || s.gantt) view2.focus.hidden = true;
+  if (s.focus || s.graph || s.overview || s.gantt || s.deliv) view2.board.hidden = true;
+  if (s.graph || s.overview || s.gantt || s.deliv) view2.focus.hidden = true;
   renderSelectionBar(view2, s);
   const toggle = (b, on) => {
     b.classList.toggle("on", on);
@@ -2122,6 +2399,7 @@ function renderView(view2, s) {
   toggle(view2.overviewBtn, s.overview);
   toggle(view2.graphBtn, s.graph && !s.overview);
   toggle(view2.ganttBtn, s.gantt && !s.overview && !s.graph);
+  toggle(view2.delivBtn, delivOn);
   toggle(view2.searchAllBtn, s.searchAll);
   toggle(view2.notifBtn, s.pane === "notifications");
   if (view2.q.value !== s.q) view2.q.value = s.q;
@@ -2711,6 +2989,7 @@ var savedUi = readSavedUi();
 store.doneOpen = savedUi.doneOpen;
 store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
+store.delivFilter = savedUi.delivFilter;
 var root = document.getElementById("app");
 if (!root) throw new Error("#app not found");
 root.textContent = "";
@@ -2738,7 +3017,7 @@ function saveProject(slug) {
   }
 }
 function readSavedUi() {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN) };
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "" };
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? "{}");
     if (!raw || typeof raw !== "object") return none;
@@ -2751,7 +3030,9 @@ function readSavedUi() {
       // 非数も範囲外も clampDelivW が既定と 140..520 に落とす（Number 化が境界のデコード）。
       delivW: clampDelivW(Number(o.delivW)),
       // 非数は未設定のまま（undefined）: 0 や NaN を高さにすると帯が潰れる。
-      delivH: clampDelivH(Number(o.delivH))
+      delivH: clampDelivH(Number(o.delivH)),
+      // 絞込は空白だけでも意味がある（空 = 全件を並べない）。文字列以外は既定へ。
+      delivFilter: typeof o.delivFilter === "string" ? o.delivFilter : ""
     };
   } catch {
     return none;
@@ -2766,7 +3047,8 @@ function saveUi(s) {
       // 幅の真実は CSS 変数: 控えを別に持つと必ず片方だけ古くなる。
       delivW: clampDelivW(parseFloat(document.documentElement.style.getPropertyValue("--deliv-w") ?? "")),
       // 高さも同じ: 控えを別に持つと必ず片方だけ古くなる。未設定は undefined で JSON から落ちる。
-      delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue("--deliv-h") ?? ""))
+      delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue("--deliv-h") ?? "")),
+      delivFilter: s.delivFilter
     }));
   } catch {
   }
@@ -2895,6 +3177,7 @@ async function selectProject(slug) {
   resetBoard(store, slug);
   saveProject(slug);
   render();
+  syncEvents();
   if (slug) await loadBoard();
 }
 async function loadProjects() {
@@ -3037,6 +3320,40 @@ async function doSave(key, patch) {
   });
   if (ok) await loadBoard();
   return ok;
+}
+var VERDICT_LABELS = ["pass", "retake", "hold"];
+var cardChain = /* @__PURE__ */ new Map();
+function afterCardSave(key, task) {
+  const prev = cardChain.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => void 0).then(task);
+  cardChain.set(key, next);
+  void next.finally(() => {
+    if (cardChain.get(key) === next) cardChain.delete(key);
+  });
+  return next;
+}
+function doVerdict(key, label) {
+  void afterCardSave(key, async () => {
+    const cur = cardOf(key);
+    if (!cur) {
+      await loadBoard();
+      return;
+    }
+    const labels = (cur.card.labels ?? []).filter((l) => !VERDICT_LABELS.includes(l));
+    if (label) labels.push(label);
+    await doSave(key, { labels });
+  });
+}
+function doComment(key, body) {
+  void afterCardSave(key, async () => {
+    const cur = cardOf(key);
+    if (!cur) {
+      await loadBoard();
+      return;
+    }
+    if ((cur.card.body ?? "") === body) return;
+    await doSave(key, { body });
+  });
 }
 async function doAddDep(key, toCard, type) {
   const cur = cardOf(key);
@@ -3350,6 +3667,27 @@ async function doDeleteAttachment(projectId, id) {
   await loadBoard();
   return true;
 }
+var events = null;
+var eventsProject = null;
+function syncEvents() {
+  const want = store.deliv && store.projectId ? store.projectId : null;
+  if (events && eventsProject === want) return;
+  events?.close();
+  events = null;
+  eventsProject = want;
+  if (!want) return;
+  events = openEvents(
+    want,
+    () => {
+      if (store.projectId === want) loadBoardSoon();
+    },
+    () => {
+      events = null;
+      eventsProject = null;
+      showToast(view, "\u30EA\u30A2\u30EB\u30BF\u30A4\u30E0\u63A5\u7D9A\u304C\u5207\u308C\u305F\u306E\u3067\u30DD\u30FC\u30EA\u30F3\u30B0\u8868\u793A\u306B\u5207\u308A\u66FF\u3048\u307E\u3059");
+    }
+  );
+}
 var view = mount(root, {
   onProject: (slug) => {
     store.overview = false;
@@ -3445,6 +3783,25 @@ var view = mount(root, {
   onLoop: (action) => {
     void doLoop(action);
   },
+  onToggleDeliv: () => {
+    store.deliv = !store.deliv;
+    if (store.deliv) {
+      store.overview = false;
+      store.graph = false;
+      store.gantt = false;
+      store.pane = "none";
+    }
+    syncEvents();
+    render();
+    if (store.deliv) void loadBoard();
+  },
+  onDelivFilter: (text) => {
+    store.delivFilter = text;
+    saveUi(store);
+    render();
+  },
+  onVerdict: (key, label) => doVerdict(key, label),
+  onComment: doComment,
   onToggleFocusQuery: (on) => {
     store.qFocus = on;
     render();
