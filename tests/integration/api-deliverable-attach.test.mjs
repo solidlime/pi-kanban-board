@@ -35,3 +35,32 @@ test("deliverable: PATCH cardId で紐付け、cardId= で引ける / 存在し�
   assert.equal(detached.status, 200);
   assert.equal(detached.data.deliverable.cardId, null, "null は紐付けを外す");
 });
+
+// #49: 紐付けの無い成果物は、自分の meta.verdict に判定を持つ（カードのラベルとは別）。
+test("deliverable: PATCH meta で判定を保存し、読み戻せる / 非オブジェクトの meta は 400", async (t) => {
+  const { call } = await startTestServer(t, "kb-verdict-");
+  assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
+  const made = await call("POST", "/api/deliverables", { project: "att", title: "clip.mp4", ref: "/tmp/clip.mp4" });
+  const id = made.data.deliverable.id;
+
+  const set = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "pass", note: "keep" } });
+  assert.equal(set.status, 200);
+  assert.deepEqual(set.data.deliverable.meta, { verdict: "pass", note: "keep" }, "meta はそのまま保存される");
+
+  const listed = await call("GET", "/api/deliverables?project=att");
+  assert.equal(listed.data.deliverables[0].meta.verdict, "pass", "一覧の読み戻しも判定を持つ");
+
+  const cleared = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: null } });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.data.deliverable.meta.verdict, null, "null は解除として読み戻せる");
+
+  const unknown = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "maybenot" } });
+  assert.equal(unknown.status, 200);
+  assert.equal(unknown.data.deliverable.meta.verdict, undefined, "未知の判定値は捨てる（400 にはしない）");
+
+  for (const meta of ["pass", ["pass"], 42, null]) {
+    const bad = await call("PATCH", `/api/deliverables/att/${id}`, { meta });
+    assert.equal(bad.status, 400, "配列・文字列・数値・null の meta は弾く");
+    assert.equal(bad.json.error.code, "VALIDATION");
+  }
+});

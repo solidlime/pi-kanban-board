@@ -482,6 +482,24 @@ async function doAttachDeliverable(deliverableId: number, cardId: number): Promi
   await loadBoard();
 }
 
+/**
+ * 孤立成果物の判定は行自身の meta.verdict に持つ（カードのラベルではない）。meta は丸ごと
+ * 差し替えなので、今の値を読んで verdict だけ載せ替える。
+ */
+async function doDeliverableVerdict(deliverableId: number, verdict: Verdict | null): Promise<void> {
+  const project = store.projectId;
+  const d = store.deliverables.find(x => x.id === deliverableId);
+  if (!project || !d) return;
+  try {
+    await updateDeliverable(project, deliverableId, { meta: { ...(d.meta ?? {}), verdict } });
+    store.error = null;
+  } catch (e) {
+    store.error = describe(e);
+    showToast(view, describe(e));
+  }
+  await loadBoard();
+}
+
 async function doAddDeliverable(title: string, cardId: number | null): Promise<boolean> {
   const project = store.projectId;
   if (!project) { showToast(view, 'プロジェクトを選んでください'); return false; }
@@ -869,6 +887,7 @@ const view: View = mount(root, {
   onVerdict: (key, label) => doVerdict(key, label),
   onComment: doComment,
   onAttachDeliverable: (deliverableId, cardId) => { void doAttachDeliverable(deliverableId, cardId); },
+  onDeliverableVerdict: (deliverableId, verdict) => { void doDeliverableVerdict(deliverableId, verdict); },
   onToggleFocusQuery: on => { store.qFocus = on; render(); },
 });
 

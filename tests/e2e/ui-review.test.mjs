@@ -46,7 +46,7 @@ test("判定は3つのラベルの排他: 押し直すと3つとも外れる", (
   assert.match(app, /const VERDICT_LABELS = \['pass', 'retake', 'hold'\];/);
   assert.match(app, /filter\(l => !VERDICT_LABELS\.includes\(l\)\)/, "old verdicts are dropped before the new one");
   assert.match(app, /if \(label\) labels\.push\(label\);/, "null = cleared, so nothing is pushed back");
-  assert.match(render, /view\.h\.onVerdict\(key, on \? null : v\.label\)/, "a pressed segment clears instead of re-setting");
+  assert.match(render, /pick\(on \? null : v\.label\)/, "a pressed segment clears instead of re-setting");
   assert.match(render, /aria-pressed/, "the chosen verdict is announced, not just coloured");
 });
 
@@ -91,7 +91,7 @@ test("サムネ表示: 1 セル = 1 カードで、判定とコメントは詳�
   assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, bodyInput\(view, card, key\)\);/,
     "the file name sits between the title and the meta row");
   assert.match(render, /td\.append\(bodyInput\(view, card, key\)\);/, "the table reads the same comment helper");
-  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(view, card, key\)\);/, "no second copy of the verdict segments");
+  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(verdictOf\(card\), v => view\.h\.onVerdict\(key, v\)\)\);/, "no second copy of the verdict segments");
   assert.match(render, /if \(used\.has\(d\.id\)\) continue;/, "orphan deliverables are the ones no card previews");
   assert.match(render, /el\('div', 'rv-dim', '成果物なし'\)/);
   assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(min\(var\(--rv-tw,180px\),100%\),1fr\)\)/, "the column min is the slider's variable");
@@ -221,7 +221,7 @@ test("サムネセルはカード番号とファイル名を出し、タイト�
   assert.match(render, /row\.title = name;/, "the full name survives the ellipsis in title");
   assert.match(render, /refRow\(linked\[0\]\?\.ref \|\| card\.ref \|\| ''\)/, "the cell names the deliverable it shows, else the card's ref");
   assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, bodyInput\(view, card, key\)\);/);
-  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, \[d\], 0\), attachSelect\(view, s, d\)\);/, "an orphan names its file too");
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, \[d\], 0\), segs, attachSelect\(view, s, d\)\);/, "an orphan names its file too");
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*display:-webkit-box/);
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*webkit-line-clamp:2/);
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*overflow-wrap:anywhere/);
@@ -239,4 +239,24 @@ test("孤立成果物はカードに紐付けられ、判定はカードセル�
   assert.match(app, /onAttachDeliverable: \(deliverableId, cardId\) => \{ void doAttachDeliverable\(deliverableId, cardId\); \}/);
   assert.match(app, /await updateDeliverable\(project, deliverableId, \{ cardId \}\);/, "the patch carries the attachment");
   assert.match(app, /async function doAttachDeliverable\(deliverableId: number, cardId: number\): Promise<void> \{[\s\S]{0,600}await loadBoard\(\);/, "the board is re-read so the cell moves to its card");
+});
+
+test("孤立成果物の判定は成果物自身の meta.verdict に乗り、カード側に漏れない", () => {
+  assert.match(render, /const deliverableVerdictOf = \(d: Deliverable\): Verdict \| null =>[\s\S]{0,120}d\.meta\?\.verdict/,
+    "the orphan verdict is read from the deliverable's own meta");
+  assert.match(render, /function verdictSegs\(active: Verdict \| null, pick: \(v: Verdict \| null\) => void\)/,
+    "one segment builder serves card and orphan");
+  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\);/,
+    "the orphan cell aims the segments at the deliverable");
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, \[d\], 0\), segs, attachSelect\(view, s, d\)\);/,
+    "the verdict sits above the attach select, which stays");
+  assert.match(render, /onDeliverableVerdict\(deliverableId: number, verdict: Verdict \| null\): void;/,
+    "the handler is declared on the Handlers type");
+  assert.match(render, /s\.deliverables\.map\(d => \[d\.id, d\.cardId \?\? '', d\.kind, d\.ref, d\.meta\?\.verdict \?\? ''\]\)/,
+    "a verdict change redraws the grid");
+  assert.match(app, /await updateDeliverable\(project, deliverableId, \{ meta: \{ \.\.\.\(d\.meta \?\? \{\}\), verdict \} \}\);/,
+    "only the verdict is replaced; the rest of meta survives");
+  assert.match(app, /onDeliverableVerdict: \(deliverableId, verdict\) => \{ void doDeliverableVerdict\(deliverableId, verdict\); \}/);
+  assert.match(api, /export const updateDeliverable = \(project: string, id: number, patch: \{[\s\S]{0,160}meta\?: Record<string, unknown> \}\)/,
+    "the client may PATCH meta");
 });

@@ -208,7 +208,8 @@ test("詳細表の行は自分のカード番号と版を持ち、成果物は�
   assert.match(render, /if \(linked\.length\) cell\.append\(thumbButton\(linked\[0\], linked, 0\)\);/, "one cover per thumb cell");
   // 差分描画は sig を見て飛ばす。id が sig に無いと番号が古いまま残る。
   assert.match(render, /cards\.map\(c => \[c\.id, c\.version\]\)/, "the signature carries the card id the row shows");
-  assert.match(render, /s\.deliverables\.map\(d => \[d\.id, d\.cardId \?\? '', d\.kind, d\.ref\]\)/, "and the deliverable id");
+  assert.match(render, /s\.deliverables\.map\(d => \[d\.id, d\.cardId \?\? '', d\.kind, d\.ref, d\.meta\?\.verdict \?\? ''\]\)/,
+    "the deliverable id and its own verdict");
 });
 
 // 390px 級ではヘッダーが画面の半分近くを食う。畳まずに全ボタンを残すのが確定仕様なので、

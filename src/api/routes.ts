@@ -666,6 +666,23 @@ async function postDeliverable(ctx: Ctx): Promise<void> {
   sendJson(ctx, 201, ok({ deliverable }));
 }
 
+/** meta.verdict に置ける値（web/src/render.ts の VERDICTS と同じ 3 つ）。 */
+const META_VERDICTS = ["pass", "retake", "hold"] as const;
+
+/**
+ * meta は丸ごと差し替え（repos は patch.meta をそのまま書く）。非オブジェクトは弾く。
+ * verdict の検証は最小限: 未知の値は捨てる —— 判定は UI の 3 択しか書き込まないので、
+ * ここで 400 を返すより、他クライアントの余計なキーを消さずに通すほうが害が少ない。
+ */
+function assertMeta(v: unknown): Record<string, unknown> {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) {
+    throw new HttpError(400, "VALIDATION", "meta must be an object");
+  }
+  const meta = { ...(v as Record<string, unknown>) };
+  if ("verdict" in meta && meta.verdict !== null && !META_VERDICTS.includes(meta.verdict as never)) delete meta.verdict;
+  return meta;
+}
+
 /**
  * 孤立成果物（cardId 無しで deliverable された行）をカードへ紐付ける。行は書き換えるだけで、
  * 作り直さない —— 判定欄が出ない原因は「カードに繋がっていないこと」だけなので。
@@ -681,6 +698,8 @@ async function patchDeliverableRoute(ctx: Ctx, m: RegExpExecArray): Promise<void
     ...("kind" in body ? { kind: optText(body.kind, "kind", 32) } : {}),
     // null は紐付けを外す。存在しないカードは repos が NOT_FOUND を出す。
     ...("cardId" in body ? { cardId: body.cardId === null ? null : assertId(Number(body.cardId), "cardId") } : {}),
+    // 紐付けの無い成果物は、自分の meta.verdict に判定を持つ（カードのラベルとは別）。
+    ...("meta" in body ? { meta: assertMeta(body.meta) } : {}),
   }, ACTOR);
   sendJson(ctx, 200, ok({ deliverable }));
 }

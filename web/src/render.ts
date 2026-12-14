@@ -78,6 +78,8 @@ export interface Handlers {
   onComment(key: CardKey, body: string): void;
   /** 孤立成果物をカードへ紐付ける（判定欄はカードセル側にしか無い）。 */
   onAttachDeliverable(deliverableId: number, cardId: number): void;
+  /** 孤立成果物の判定: カードのラベルではなく、成果物自身の meta.verdict に書く。 */
+  onDeliverableVerdict(deliverableId: number, verdict: Verdict | null): void;
 }
 
 interface ColView {
@@ -1009,8 +1011,12 @@ let rvPicked: CardKey | null = null;
 /** key -> 中央の行。左のクリックで中央を探すのに、セレクタの文字列化は使わない。 */
 let rvRows = new Map<CardKey, HTMLElement>();
 
-const verdictOf = (card: Card): Verdict | null =>
-  VERDICTS.find(v => (card.labels ?? []).includes(v.label))?.label ?? null;
+/** 判定の表示状態は 3 値のどれか 1 つ。カードは labels、孤立成果物は meta.verdict から読む。 */
+const verdictIn = (values: readonly string[]): Verdict | null =>
+  VERDICTS.find(v => values.includes(v.label))?.label ?? null;
+const verdictOf = (card: Card): Verdict | null => verdictIn(card.labels ?? []);
+/** 紐付けの無い成果物の判定: 自分の meta.verdict（null もキー無しも「判定なし」）。 */
+const deliverableVerdictOf = (d: Deliverable): Verdict | null => verdictIn([String(d.meta?.verdict ?? '')]);
 
 /** 'stage:qa' -> 'qa'。レビューが持たないラベルは板の仕事なので触らない。 */
 function labelValue(card: Card, prefix: string): string | null {
@@ -1030,7 +1036,7 @@ function renderReview(view: View, s: Store): void {
   const sig = JSON.stringify([
     s.projectId, s.delivFilter, s.delSort, s.delivMode,
     cards.map(c => [c.id, c.version]),
-    s.deliverables.map(d => [d.id, d.cardId ?? '', d.kind, d.ref]),
+    s.deliverables.map(d => [d.id, d.cardId ?? '', d.kind, d.ref, d.meta?.verdict ?? '']),
     s.timeline.slice(-40).map(e => [e.seq ?? 0, e.kind]),
   ]);
   if (view.delivSig === sig) return;
@@ -1145,7 +1151,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     if (run) meta.append(el('span', 'chip run', run));
     meta.append(el('span', 'chip', labelValue(card, 'stage:') ?? s.columns[card.columnId]?.name ?? card.columnId));
     const segs = el('div', 'rv-verdict');
-    segs.append(...verdictSegs(view, card, key));
+    segs.append(...verdictSegs(verdictOf(card), v => view.h.onVerdict(key, v)));
     cell.append(title, ...(name ? [name] : []), meta, segs, bodyInput(view, card, key));
     rvRows.set(key, cell);
     view.delivThumbs.append(cell);
@@ -1161,7 +1167,10 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     const title = el('div', 'rv-title', d.title);
     title.title = d.title;
     const name = refRow(d.ref);
-    cell.append(title, ...(name ? [name] : []), thumbButton(d, [d], 0), attachSelect(view, s, d));
+    // 紐付けの有無に関わらず判定は書ける: 対象がカードではなく成果物自身なので、meta に持たせる。
+    const segs = el('div', 'rv-verdict');
+    segs.append(...verdictSegs(deliverableVerdictOf(d), v => view.h.onDeliverableVerdict(d.id, v)));
+    cell.append(title, ...(name ? [name] : []), thumbButton(d, [d], 0), segs, attachSelect(view, s, d));
     view.delivThumbs.append(cell);
   }
 }
@@ -1310,23 +1319,25 @@ function stageCell(s: Store, card: Card): HTMLElement {
   return td;
 }
 
-/** 3 つのセグメントは排他: 押すと自分だけが残り、もう一度押すと 3 つとも外れる。 */
-function verdictSegs(view: View, card: Card, key: CardKey): HTMLButtonElement[] {
-  const active = verdictOf(card);
+/**
+ * 3 つのセグメントは排他: 押すと自分だけが残り、もう一度押すと 3 つとも外れる。
+ * 対象（カード / 孤立成果物）で保存先が違うので、押された値を pick に渡すだけにする。
+ */
+function verdictSegs(active: Verdict | null, pick: (v: Verdict | null) => void): HTMLButtonElement[] {
   return VERDICTS.map(v => {
     const on = active === v.label;
     const b = el('button', 'rv-seg' + (on ? ' on ' + v.label : ''), v.text);
     b.type = 'button';
     b.setAttribute('aria-pressed', String(on));
     b.title = on ? 'もう一度押すと判定を外す' : v.text + ' にする';
-    b.addEventListener('click', () => view.h.onVerdict(key, on ? null : v.label));
+    b.addEventListener('click', () => pick(on ? null : v.label));
     return b;
   });
 }
 
 function verdictCell(view: View, card: Card, key: CardKey): HTMLElement {
   const td = el('td', 'rv-verdict');
-  td.append(...verdictSegs(view, card, key));
+  td.append(...verdictSegs(verdictOf(card), v => view.h.onVerdict(key, v)));
   return td;
 }
 

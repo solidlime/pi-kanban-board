@@ -1502,7 +1502,9 @@ var VERDICTS = [
 var REF_VIDEO = /[.](mp4|webm|mov|m4v|ogv)$/i;
 var rvPicked = null;
 var rvRows = /* @__PURE__ */ new Map();
-var verdictOf = (card) => VERDICTS.find((v) => (card.labels ?? []).includes(v.label))?.label ?? null;
+var verdictIn = (values) => VERDICTS.find((v) => values.includes(v.label))?.label ?? null;
+var verdictOf = (card) => verdictIn(card.labels ?? []);
+var deliverableVerdictOf = (d) => verdictIn([String(d.meta?.verdict ?? "")]);
 function labelValue(card, prefix) {
   const hit = (card.labels ?? []).find((l) => l.startsWith(prefix));
   const value = hit ? hit.slice(prefix.length) : "";
@@ -1518,7 +1520,7 @@ function renderReview(view2, s) {
     s.delSort,
     s.delivMode,
     cards.map((c) => [c.id, c.version]),
-    s.deliverables.map((d) => [d.id, d.cardId ?? "", d.kind, d.ref]),
+    s.deliverables.map((d) => [d.id, d.cardId ?? "", d.kind, d.ref, d.meta?.verdict ?? ""]),
     s.timeline.slice(-40).map((e) => [e.seq ?? 0, e.kind])
   ]);
   if (view2.delivSig === sig) return;
@@ -1629,7 +1631,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
     if (run) meta.append(el3("span", "chip run", run));
     meta.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
     const segs = el3("div", "rv-verdict");
-    segs.append(...verdictSegs(view2, card, key));
+    segs.append(...verdictSegs(verdictOf(card), (v) => view2.h.onVerdict(key, v)));
     cell.append(title, ...name ? [name] : [], meta, segs, bodyInput(view2, card, key));
     rvRows.set(key, cell);
     view2.delivThumbs.append(cell);
@@ -1643,7 +1645,9 @@ function renderReviewThumbs(view2, s, cards, filter) {
     const title = el3("div", "rv-title", d.title);
     title.title = d.title;
     const name = refRow(d.ref);
-    cell.append(title, ...name ? [name] : [], thumbButton(d, [d], 0), attachSelect(view2, s, d));
+    const segs = el3("div", "rv-verdict");
+    segs.append(...verdictSegs(deliverableVerdictOf(d), (v) => view2.h.onDeliverableVerdict(d.id, v)));
+    cell.append(title, ...name ? [name] : [], thumbButton(d, [d], 0), segs, attachSelect(view2, s, d));
     view2.delivThumbs.append(cell);
   }
 }
@@ -1762,21 +1766,20 @@ function stageCell(s, card) {
   td.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
   return td;
 }
-function verdictSegs(view2, card, key) {
-  const active = verdictOf(card);
+function verdictSegs(active, pick2) {
   return VERDICTS.map((v) => {
     const on = active === v.label;
     const b = el3("button", "rv-seg" + (on ? " on " + v.label : ""), v.text);
     b.type = "button";
     b.setAttribute("aria-pressed", String(on));
     b.title = on ? "\u3082\u3046\u4E00\u5EA6\u62BC\u3059\u3068\u5224\u5B9A\u3092\u5916\u3059" : v.text + " \u306B\u3059\u308B";
-    b.addEventListener("click", () => view2.h.onVerdict(key, on ? null : v.label));
+    b.addEventListener("click", () => pick2(on ? null : v.label));
     return b;
   });
 }
 function verdictCell(view2, card, key) {
   const td = el3("td", "rv-verdict");
-  td.append(...verdictSegs(view2, card, key));
+  td.append(...verdictSegs(verdictOf(card), (v) => view2.h.onVerdict(key, v)));
   return td;
 }
 function bodyInput(view2, card, key) {
@@ -3386,6 +3389,19 @@ async function doAttachDeliverable(deliverableId, cardId) {
   }
   await loadBoard();
 }
+async function doDeliverableVerdict(deliverableId, verdict) {
+  const project = store.projectId;
+  const d = store.deliverables.find((x) => x.id === deliverableId);
+  if (!project || !d) return;
+  try {
+    await updateDeliverable(project, deliverableId, { meta: { ...d.meta ?? {}, verdict } });
+    store.error = null;
+  } catch (e) {
+    store.error = describe(e);
+    showToast(view, describe(e));
+  }
+  await loadBoard();
+}
 async function doAddDeliverable(title, cardId) {
   const project = store.projectId;
   if (!project) {
@@ -3807,6 +3823,9 @@ var view = mount(root, {
   onComment: doComment,
   onAttachDeliverable: (deliverableId, cardId) => {
     void doAttachDeliverable(deliverableId, cardId);
+  },
+  onDeliverableVerdict: (deliverableId, verdict) => {
+    void doDeliverableVerdict(deliverableId, verdict);
   },
   onToggleFocusQuery: (on) => {
     store.qFocus = on;
