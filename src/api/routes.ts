@@ -43,18 +43,23 @@ import { clampSearchLimit, compareScored, searchBoardScored, type ScoredHit } fr
 import { parseQuickAdd } from "../core/quickadd.js";
 import {
   assertBody, assertBlockedReason, assertColumnId, assertDue, assertEstimate, assertId, assertLabels,
-  assertName, assertOwner, assertPriority, assertSlug, assertTitle, assertVersion,
+  assertName, assertOwner, assertPriority, assertSlug, assertTitle, assertVersion, LABEL_MAX,
 } from "../core/validation.js";
+import { hubFor } from "./stream.js";
 
 export const API_VERSION = "2.0.0-dev";
 export const CAPABILITIES = [
   "meta", "selftest", "projects", "project.delete", "board", "timeline", "cards", "card.move", "card.delete",
+  "card.patchByLabel", "events",
   "dependencies", "deliverables",
   "columns.update", "views", "templates", "attachments", "search", "notifications", "graph", "overview", "loop",
   "digest", "locks", "sessions",
 ];
 
 const ACTOR = "ui";
+/** A stream write past this many buffered bytes means the client stopped reading. */
+const STREAM_BUFFER_MAX = 65536;
+const STREAM_HEARTBEAT_MS = 15000;
 const MAX_BODY_BYTES = 1024 * 1024;
 
 export interface Ctx {
@@ -317,6 +322,130 @@ function getTimeline(ctx: Ctx): void {
     throw new HttpError(400, "BAD_REQUEST", "limit and since must be numbers");
   }
   sendJson(ctx, 200, ok({ events: listTimeline(db, project.projectId, { limit, sinceSeq }) }));
+}
+
+/** A single label from the wire: trimmed, length-capped, never empty. */
+function queryLabel(v: string): string {
+  const s = v.trim();
+  if (s === "" || s.length > LABEL_MAX) {
+    throw new HttpError(422, "VALIDATION", `label must be 1..${LABEL_MAX} characters`, { label: s });
+  }
+  return s;
+}
+
+/**
+ * Cards of one board. `label` narrows to the cards carrying it — the review page reads its
+ * run group with one request. Filtering in the handler keeps listCards (and its SQL) unchanged.
+ */
+function getCards(ctx: Ctx): void {
+  const db = requireDb(ctx);
+  const project = projectOr404(db, str(ctx.url.searchParams.get("project"), "project"));
+  const raw = ctx.url.searchParams.get("label");
+  const label = raw === null ? null : queryLabel(raw);
+  const cards = listCards(db, project.projectId);
+  sendJson(ctx, 200, ok({ cards: label === null ? cards : cards.filter(c => (c.labels ?? []).includes(label)) }));
+}
+
+// The only fields a page may write through a label: it owns the verdict labels and the comment.
+const BY_LABEL_FIELDS = ["labels_add", "labels_remove", "body", "version"] as const;
+
+/**
+ * PATCH by label: the review page knows `run:<key>`, never a card id. Human fields (title,
+ * column, priority, owner, due) are unreachable from here by construction.
+ */
+async function patchCardByLabel(ctx: Ctx, m: RegExpExecArray): Promise<void> {
+  const db = requireDb(ctx);
+  const label = queryLabel(decodeSegment(m[1]));
+  const project = projectOr404(db, str(ctx.url.searchParams.get("project"), "project"));
+  const body = await readJson(ctx);
+  rejectReadOnly(body, CARD_READ_ONLY_FIELDS);
+  // Deliberately stricter than patchCard, which ignores an unknown key: a generated page is
+  // built against this contract, so a stray field is a bug worth a 422, not a silent drop.
+  for (const key of Object.keys(body)) {
+    if (!(BY_LABEL_FIELDS as readonly string[]).includes(key)) {
+      throw new DomainError("VALIDATION", `${key} is not writable by label`, { field: key });
+    }
+  }
+  const expectedVersion = assertVersion(body.version);
+  const add = body.labels_add === undefined ? [] : assertLabels(body.labels_add);
+  const remove = body.labels_remove === undefined ? [] : assertLabels(body.labels_remove);
+  const both = add.filter(l => remove.includes(l));
+  if (both.length > 0) {
+    throw new DomainError("VALIDATION", `labels cannot be added and removed at once: ${both.join(", ")}`, { labels: both });
+  }
+
+  const matches = listCards(db, project.projectId).filter(c => (c.labels ?? []).includes(label));
+  // Never create on a miss: filing the card is the agent's or the human's job.
+  if (matches.length === 0) throw new DomainError("NOT_FOUND", `no card with label ${label} in project ${project.slug}`);
+  if (matches.length > 1) {
+    throw new DomainError("CONFLICT",
+      `label ${label} is on ${matches.length} cards; patch one by id instead`, { ids: matches.map(c => c.id) });
+  }
+  const cur = matches[0]!;
+  const patch: UpdateCardPatch = {
+    labels: assertLabels([...(cur.labels ?? []).filter(l => !remove.includes(l)), ...add]),
+  };
+  if ("body" in body) patch.body = assertBody(body.body);
+  const card = updateCard(db, project.projectId, cur.id, patch, { expectedVersion, actor: ACTOR });
+  sendJson(ctx, 200, ok({ card }));
+}
+
+/**
+ * SSE feed of card events. Sets the stream up and returns: the hub's ticker (one for the whole
+ * process) and this connection's heartbeat are the only timers, and both end with the socket.
+ */
+function getEventStream(ctx: Ctx): void {
+  const db = requireDb(ctx);
+  const project = projectOr404(db, str(ctx.url.searchParams.get("project"), "project"));
+  const since = ctx.url.searchParams.get("since");
+  const lastId = ctx.req.headers["last-event-id"];
+  const resume = since ?? (typeof lastId === "string" && lastId.trim() !== "" ? lastId.trim() : null);
+  let cursor: number;
+  if (resume === null) {
+    // No cursor means "from now": a page wants what changes next, not the board's history.
+    const row = one<{ seq?: number }>(db,
+      "SELECT COALESCE(MAX(seq), 0) AS seq FROM timeline_event WHERE project_id = ?", project.projectId);
+    cursor = Number(row?.seq ?? 0);
+  } else {
+    // Absent means "from now"; present must be a non-negative integer, so a bare "?since=" is not a 0.
+    if (!/^\d+$/.test(resume)) throw new HttpError(400, "BAD_REQUEST", "since must be a number >= 0");
+    cursor = Number(resume);
+  }
+
+  const res = ctx.res;
+  let unsubscribe: (() => void) | null = null;
+  const write = (chunk: string): void => {
+    // A client that stops reading must not grow this process's buffer for ever. Destroying
+    // fires "close", which is where the unsubscribe lives.
+    if (res.writableLength > STREAM_BUFFER_MAX) return void res.destroy();
+    res.write(chunk);
+  };
+  const cleanup = (): void => {
+    clearInterval(heartbeat);
+    unsubscribe?.();
+    unsubscribe = null;
+  };
+
+  res.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-store",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  const heartbeat = setInterval(() => write(": ping\n\n"), STREAM_HEARTBEAT_MS);
+  heartbeat.unref?.();
+  res.on("close", cleanup);
+  res.on("error", cleanup);
+  // Subscribed before the greeting, so a client that has read ":connected" cannot miss an event.
+  unsubscribe = hubFor(db).subscribe(project.projectId, cursor, (e) => {
+    const data = JSON.stringify({
+      project: project.slug, id: e.id, kind: e.kind, version: e.version, fields: e.fields,
+      seq: e.seq, actor: e.actor, at: e.at,
+    });
+    write(`id: ${e.seq}\nevent: card_changed\ndata: ${data}\n\n`);
+  });
+  write("retry: 3000\n\n");
+  write(`:connected ${cursor}\n\n`);
 }
 
 async function postCard(ctx: Ctx): Promise<void> {
@@ -1130,7 +1259,11 @@ const routes: Route[] = [
   { m: "DELETE", re: /^\/api\/projects\/([^/]+)$/, h: deleteProjectRoute },
   { m: "GET", re: /^\/api\/board$/, h: getBoard },
   { m: "GET", re: /^\/api\/timeline$/, h: getTimeline },
+  { m: "GET", re: /^\/api\/cards$/, h: getCards },
   { m: "POST", re: /^\/api\/cards$/, h: postCard },
+  // Before the :project/:id row for readability; no collision, that id segment is (\d+).
+  { m: "PATCH", re: /^\/api\/cards\/by-label\/([^/]+)$/, h: patchCardByLabel },
+  { m: "GET", re: /^\/api\/events\/stream$/, h: getEventStream },
   { m: "PATCH", re: /^\/api\/cards\/([^/]+)\/(\d+)$/, h: patchCard },
   { m: "POST", re: /^\/api\/cards\/([^/]+)\/(\d+)\/move$/, h: postCardMove },
   { m: "DELETE", re: /^\/api\/cards\/([^/]+)\/(\d+)$/, h: deleteCardRoute },
