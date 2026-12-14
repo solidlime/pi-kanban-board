@@ -245,6 +245,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 		description:
 			"Output you want the user to see: a screenshot, a report, a video, a file. Shown in the belt under the board, not in a column - do not create a TODO card for output.\n" +
 			"Actions: add posts one (text, optional ref/cardId); list shows them; edit rewrites the text; remove deletes it; ref stores a local path in place (not copied); img copies a local image into the media store and attaches it.\n" +
+			"An HTML deliverable can embed a sibling deliverable by file name alone - <img src=\"shot.png\"> - so one page plus its images/videos is a set of rows, not one blob.\n" +
 			"A deliverable is a row, not a card: no column, no owner, no phase. Ids are the deliverable space, so #3 here and card #3 are different things.\n" +
 			"scope: project (default, this repo — or project=<slug>) or global (read-only aggregate; ids repeat per board, so a global listing names the board with each id).",
 		parameters: Type.Object({
