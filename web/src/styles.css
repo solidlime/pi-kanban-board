@@ -219,6 +219,8 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-tc.picked{border-color:var(--accent-line);box-shadow:inset 2px 0 0 var(--accent)}
 /* 孤立成果物: カードに紐付かないもの。破線で「判定の対象ではない」ことを示す。 */
 .rv-tc.orphan{border-style:dashed}
+/* 版違いを束ねたセルのバッジ: 代表が最新であることだけを言う。 */
+.chip.rv-vers{color:var(--accent-soft);border-color:var(--accent-line);border-style:dashed}
 .rv-tc .rv-thumb{width:100%;height:auto;aspect-ratio:50/27;margin:0}
 .rv-tc .rv-dim{display:flex;align-items:center;justify-content:center;aspect-ratio:50/27;border:1px dashed var(--line);border-radius:6px}
 /* 2 行まで折り返す: 1 行省略では長いファイル名・タイトルが読めない。表側の .rv-title は触らない。 */

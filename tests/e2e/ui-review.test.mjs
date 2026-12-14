@@ -221,7 +221,7 @@ test("サムネセルはカード番号とファイル名を出し、タイト�
   assert.match(render, /row\.title = name;/, "the full name survives the ellipsis in title");
   assert.match(render, /refRow\(linked\[0\]\?\.ref \|\| card\.ref \|\| ''\)/, "the cell names the deliverable it shows, else the card's ref");
   assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, bodyInput\(view, card, key\)\);/);
-  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, \[d\], 0\), segs, attachSelect\(view, s, d\)\);/, "an orphan names its file too");
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, g\.all, g\.all\.length - 1\), \.\.\.\(badge \? \[badge\] : \[\]\), segs, attachSelect\(view, s, g\.all\)\);/, "an orphan names its file too, and one cell stands for its versions");
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*display:-webkit-box/);
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*webkit-line-clamp:2/);
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*overflow-wrap:anywhere/);
@@ -232,13 +232,13 @@ test("孤立成果物はカードに紐付けられ、判定はカードセル�
   assert.match(api, /export const updateDeliverable = \(project: string, id: number, patch: \{ cardId\?: number \| null;/, "the client sends only the fields it owns");
   assert.ok(api.includes("req<{ deliverable: Deliverable }>('PATCH',"), "the client PATCHes the row itself");
   assert.ok(api.includes("/api/deliverables/${p(project)}/${p(String(id))}"), "one PATCH on the row's own URL");
-  assert.match(render, /view\.h\.onAttachDeliverable\(d\.id, id\);/, "the select reports the pair");
+  assert.match(render, /view\.h\.onAttachDeliverable\(targets\.map\(t => t\.id\), id\);/, "the select reports the ids of the cell (one per version)");
   assert.match(render, /sel\.setAttribute\('aria-label', 'カードに紐付け'\);/);
   assert.match(render, /el\('option', undefined, 'カードに紐付け…'\)/, "the placeholder is an empty value, never a card");
   assert.match(render, /el\('option', undefined, '#' \+ c\.id \+ ' ' \+ c\.title\)/);
-  assert.match(app, /onAttachDeliverable: \(deliverableId, cardId\) => \{ void doAttachDeliverable\(deliverableId, cardId\); \}/);
-  assert.match(app, /await updateDeliverable\(project, deliverableId, \{ cardId \}\);/, "the patch carries the attachment");
-  assert.match(app, /async function doAttachDeliverable\(deliverableId: number, cardId: number\): Promise<void> \{[\s\S]{0,600}await loadBoard\(\);/, "the board is re-read so the cell moves to its card");
+  assert.match(app, /onAttachDeliverable: \(deliverableIds, cardId\) => \{ void doAttachDeliverable\(deliverableIds, cardId\); \}/);
+  assert.match(app, /await Promise\.all\(deliverableIds\.map\(id => updateDeliverable\(project, id, \{ cardId \}\)\)\);/, "every version of the cell is attached in one go");
+  assert.match(app, /async function doAttachDeliverable\(deliverableIds: readonly number\[\], cardId: number\): Promise<void> \{[\s\S]{0,900}await loadBoard\(\);/, "the board is re-read so the cell moves to its card");
 });
 
 test("孤立成果物の判定は成果物自身の meta.verdict に乗り、カード側に漏れない", () => {
@@ -248,8 +248,7 @@ test("孤立成果物の判定は成果物自身の meta.verdict に乗り、カ
     "one segment builder serves card and orphan");
   assert.match(render, /segs\.append\(\.\.\.verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\);/,
     "the orphan cell aims the segments at the deliverable");
-  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, \[d\], 0\), segs, attachSelect\(view, s, d\)\);/,
-    "the verdict sits above the attach select, which stays");
+  assert.match(render, /segs, attachSelect\(view, s, g\.all\)\);/, "the verdict sits above the attach select, which reaches every version");
   assert.match(render, /onDeliverableVerdict\(deliverableId: number, verdict: Verdict \| null\): void;/,
     "the handler is declared on the Handlers type");
   assert.match(render, /s\.deliverables\.map\(d => \[d\.id, d\.cardId \?\? '', d\.kind, d\.ref, d\.meta\?\.verdict \?\? ''\]\)/,
@@ -259,4 +258,62 @@ test("孤立成果物の判定は成果物自身の meta.verdict に乗り、カ
   assert.match(app, /onDeliverableVerdict: \(deliverableId, verdict\) => \{ void doDeliverableVerdict\(deliverableId, verdict\); \}/);
   assert.match(api, /export const updateDeliverable = \(project: string, id: number, patch: \{[\s\S]{0,160}meta\?: Record<string, unknown> \}\)/,
     "the client may PATCH meta");
+});
+
+// #50: 版違い（v1 / v2 / _r1）の孤立成果物は 1 セルに束ね、出すのは最新 1 件だけにする。
+// 正規化は純関数なので、実装を切り出して値で確かめる（文字列一致より強い）。
+const grab = name => {
+  const m = render.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n\\}`));
+  assert.ok(m, `${name} が render.ts に無い`);
+  return m[0].replace(/: Deliverable/g, "").replace(/: string/g, "");
+};
+const { groupKey } = new Function(`${grab("refName")}\n${grab("groupKey")}\nreturn { groupKey };`)();
+const byRef = ref => ({ projectId: "p", title: "", ref });
+const byTitle = title => ({ projectId: "p", title, ref: "" });
+
+test("孤立成果物のグループキー: 版トークン・拡張子・括弧書きを落とし、名残が無ければ元の値", () => {
+  assert.equal(groupKey(byRef("/tmp/kb-test-v1.mp4")), "kb-test", "basename から拡張子と v1 を落とす");
+  assert.equal(groupKey(byRef("/tmp/kb-test-v2.mp4")), "kb-test", "-v2 も同じキー");
+  assert.equal(groupKey(byRef("sz4_xxx_r1.mp4")), "sz4_xxx", "_r1 は落とす");
+  assert.equal(groupKey(byRef("sz4_xxx_r2.mp4")), "sz4_xxx", "_r2 も同じキー");
+  assert.equal(groupKey(byTitle("テスト動画 v1")), "テスト動画", "ref が無ければタイトル、空白区切りの v1 も落とす");
+  assert.equal(groupKey(byTitle("テスト動画 v3")), "テスト動画");
+  assert.equal(groupKey(byRef("kb-test (v2).mp4")), "kb-test", "括弧書きは切り落とす");
+  assert.equal(groupKey(byRef("kb-test-v1-ver2.webm")), "kb-test", "版トークンは繰り返し落とす");
+  assert.equal(groupKey(byTitle("v2")), "v2", "名残が空なら元の文字列（単独グループ）");
+  assert.notEqual(groupKey(byTitle("kb-test")), groupKey(byTitle("kb-other")), "別の成果物は束ねない");
+});
+
+test("版違いの孤立セルは 1 つ: 最新を出し、全N件バッジ・ビューアは全件・判定は最新", () => {
+  assert.match(render, /function orphanDeliverables\(s: Store\): Deliverable\[\]/, "one orphan set for both views");
+  assert.match(render, /interface OrphanGroup \{ newest: Deliverable; all: Deliverable\[\] \}/);
+  assert.match(render, /function orphanGroups\(s: Store\): OrphanGroup\[\]/);
+  assert.match(render, /all\.sort\(\(a, b\) => a\.id - b\.id\);/, "the viewer walks the versions oldest first");
+  assert.match(render, /newest: all\[all\.length - 1\]/, "the representative is the newest (max id), whatever the sort");
+  assert.match(render, /return groups\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups follow delSort by their newest id");
+  assert.match(render, /for \(const g of orphanGroups\(s\)\)/, "one cell per group in the thumb view");
+  assert.equal(render.split("thumbButton(d, g.all, g.all.length - 1)").length - 1, 2,
+    "the thumb cell and the table row both open the viewer on the whole group, at the newest");
+  assert.match(render, /open\.addEventListener\(video \? 'dblclick' : 'click', \(\) => theViewer\(\)\.open\(deliverableItems\(list\), index\)\);/,
+    "thumbButton hands the list it was given to the viewer, opened at index");
+  assert.match(render, /el\('span', 'chip rv-vers', '最新 · 全' \+ g\.all\.length \+ '件'\)/, "the badge says the cell stands for the newest of N");
+  assert.match(render, /verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)/,
+    "the segments write to the newest deliverable's own meta");
+  assert.match(render, /attachSelect\(view, s, g\.all\)/, "the attach select carries the whole group");
+  assert.match(css, /\.chip\.rv-vers\{/, "the badge has a style of its own");
+});
+
+test("詳細表の末尾にも孤立成果物が 1 行（グループ最新）で出る", () => {
+  assert.match(render, /const groups = orphanGroups\(s\);/, "the table reads the same orphan set as the thumb view");
+  assert.match(render, /if \(!cards\.length && !groups\.length\)/, "the empty message waits for both lists");
+  assert.match(render, /const card of cards\) \{[\s\S]{0,700}for \(const g of groups\)/, "the card rows come first");
+  assert.match(render, /for \(const g of groups\) view\.delivBody\.append\(orphanRow\(view, s, g\)\);/, "orphan rows land at the end of the table");
+  assert.match(render, /function orphanRow\(view: View, s: Store, g: OrphanGroup\): HTMLElement/);
+  const row = grab("orphanRow");
+  assert.match(row, /'未紐付け'/, "the stage cell says the file has no card");
+  assert.match(row, /attachSelect\(view, s, g\.all\)/, "the select rides in the stage cell");
+  assert.doesNotMatch(row, /bodyInput/, "no card means no comment box");
+  assert.doesNotMatch(row, /cardRefThumb/, "an orphan shows its own file, never the card's ref");
+  assert.match(row, /upd\.append\(el\('span', 'cid', '#' \+ d\.id\)\)/, "the 更新 cell stands the deliverable id in for the card's");
+  assert.match(row, /tr\.append\(deliv, what, stage, verdict, el\('td'\), upd\);/, "six cells, the comment one empty");
 });

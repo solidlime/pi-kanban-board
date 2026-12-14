@@ -268,3 +268,11 @@ test("基底の高さ 46px はセルのサムネに効かせない（セルは�
   // 実測: 703px 幅のセルでも 46px に張り付いていた（基底の height が勝っていた）。
   assert.match(css, /\.rv-tc \.rv-thumb\{[^}]*height:auto/, "the cell lets aspect-ratio decide the height");
 });
+
+// #50: 詳細表の孤立行はカード行の後ろに並び、グループの並びも delSort に従う。
+test("詳細表の孤立行はカード行の後ろに並び、グループの並びも delSort に従う", () => {
+  assert.match(render, /for \(const g of groups\) view\.delivBody\.append\(orphanRow\(view, s, g\)\);/, "orphan rows come last");
+  assert.match(render, /return groups\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups are ordered by their newest id, in the stored direction");
+  const orphanFns = render.slice(render.indexOf("function orphanDeliverables"), render.indexOf("function versBadge"));
+  assert.equal(orphanFns.split("const dir = s.delSort === 'old' ? 1 : -1;").length - 1, 2, "the orphan list and the group list both follow the stored direction");
+});

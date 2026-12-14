@@ -1585,7 +1585,8 @@ function renderReviewCards(view2, cards, filter) {
 function renderReviewTable(view2, s, cards, filter) {
   view2.delivBody.textContent = "";
   rvRows = /* @__PURE__ */ new Map();
-  if (!cards.length) {
+  const groups = orphanGroups(s);
+  if (!cards.length && !groups.length) {
     const tr = el3("tr");
     const td = el3("td", "rv-empty-cell", filter ? "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044" : "review: \u30E9\u30D9\u30EB\u306E\u30AB\u30FC\u30C9\u304C\u7121\u3044");
     td.colSpan = 6;
@@ -1608,6 +1609,7 @@ function renderReviewTable(view2, s, cards, filter) {
     rvRows.set(key, tr);
     view2.delivBody.append(tr);
   }
+  for (const g of groups) view2.delivBody.append(orphanRow(view2, s, g));
 }
 function renderReviewThumbs(view2, s, cards, filter) {
   view2.delivThumbs.textContent = "";
@@ -1636,20 +1638,81 @@ function renderReviewThumbs(view2, s, cards, filter) {
     rvRows.set(key, cell);
     view2.delivThumbs.append(cell);
   }
-  const used = /* @__PURE__ */ new Set();
-  for (const c of Object.values(s.cards)) for (const d of previewFor(c, s.deliverables)) used.add(d.id);
-  const dir = s.delSort === "old" ? 1 : -1;
-  for (const d of [...s.deliverables].sort((a, b) => (a.id - b.id) * dir)) {
-    if (used.has(d.id)) continue;
+  for (const g of orphanGroups(s)) {
+    const d = g.newest;
     const cell = el3("div", "rv-tc orphan");
     const title = el3("div", "rv-title", d.title);
     title.title = d.title;
     const name = refRow(d.ref);
     const segs = el3("div", "rv-verdict");
     segs.append(...verdictSegs(deliverableVerdictOf(d), (v) => view2.h.onDeliverableVerdict(d.id, v)));
-    cell.append(title, ...name ? [name] : [], thumbButton(d, [d], 0), segs, attachSelect(view2, s, d));
+    const badge = versBadge(g);
+    cell.append(title, ...name ? [name] : [], thumbButton(d, g.all, g.all.length - 1), ...badge ? [badge] : [], segs, attachSelect(view2, s, g.all));
     view2.delivThumbs.append(cell);
   }
+}
+function orphanDeliverables(s) {
+  const used = /* @__PURE__ */ new Set();
+  for (const c of Object.values(s.cards)) for (const d of previewFor(c, s.deliverables)) used.add(d.id);
+  const dir = s.delSort === "old" ? 1 : -1;
+  const orphans = [];
+  for (const d of [...s.deliverables].sort((a, b) => (a.id - b.id) * dir)) {
+    if (used.has(d.id)) continue;
+    orphans.push(d);
+  }
+  return orphans;
+}
+function groupKey(d) {
+  const base = refName(d.ref) || d.title;
+  const flat = base.replace(/\.[^.]+$/, "").replace(/[(（].*$/, "").toLowerCase().replace(/\s+/g, " ").trim();
+  let key = flat;
+  for (let prev = ""; prev !== key; ) {
+    prev = key;
+    key = key.replace(/(?:^|[_\-.\s])(?:version|ver|v|r)\d+$/, "").trim();
+  }
+  return key || flat || base;
+}
+function orphanGroups(s) {
+  const byKey = /* @__PURE__ */ new Map();
+  for (const d of orphanDeliverables(s)) {
+    const k = groupKey(d);
+    const hit = byKey.get(k);
+    if (hit) hit.push(d);
+    else byKey.set(k, [d]);
+  }
+  const dir = s.delSort === "old" ? 1 : -1;
+  const groups = [];
+  for (const all of byKey.values()) {
+    all.sort((a, b) => a.id - b.id);
+    groups.push({ newest: all[all.length - 1], all });
+  }
+  return groups.sort((a, b) => (a.newest.id - b.newest.id) * dir);
+}
+function versBadge(g) {
+  return g.all.length > 1 ? el3("span", "chip rv-vers", "\u6700\u65B0 \xB7 \u5168" + g.all.length + "\u4EF6") : null;
+}
+function orphanRow(view2, s, g) {
+  const d = g.newest;
+  const tr = el3("tr", "rv-orphan");
+  const deliv = el3("td", "rv-deliv");
+  deliv.append(thumbButton(d, g.all, g.all.length - 1));
+  const what = el3("td", "rv-what");
+  const title = el3("div", "rv-title", d.title);
+  title.title = d.title;
+  what.append(title);
+  const name = refRow(d.ref);
+  if (name) what.append(name);
+  what.append(el3("span", "chip cid", "#" + d.id));
+  const badge = versBadge(g);
+  if (badge) what.append(badge);
+  const stage = el3("td");
+  stage.append(el3("span", "chip", "\u672A\u7D10\u4ED8\u3051"), attachSelect(view2, s, g.all));
+  const verdict = el3("td", "rv-verdict");
+  verdict.append(...verdictSegs(deliverableVerdictOf(d), (v) => view2.h.onDeliverableVerdict(d.id, v)));
+  const upd = el3("td", "rv-upd");
+  upd.append(el3("span", "cid", "#" + d.id));
+  tr.append(deliv, what, stage, verdict, el3("td"), upd);
+  return tr;
 }
 function refName(ref) {
   return (ref ?? "").trim().split(/[\\/]/).filter(Boolean).pop() ?? "";
@@ -1661,7 +1724,7 @@ function refRow(ref) {
   row.title = name;
   return row;
 }
-function attachSelect(view2, s, d) {
+function attachSelect(view2, s, targets) {
   const sel = el3("select", "rv-attach");
   sel.setAttribute("aria-label", "\u30AB\u30FC\u30C9\u306B\u7D10\u4ED8\u3051");
   const ph = el3("option", void 0, "\u30AB\u30FC\u30C9\u306B\u7D10\u4ED8\u3051\u2026");
@@ -1674,7 +1737,7 @@ function attachSelect(view2, s, d) {
   }
   sel.addEventListener("change", () => {
     const id = Number(sel.value);
-    if (sel.value && Number.isFinite(id)) view2.h.onAttachDeliverable(d.id, id);
+    if (sel.value && Number.isFinite(id)) view2.h.onAttachDeliverable(targets.map((t) => t.id), id);
   });
   return sel;
 }
@@ -3377,11 +3440,11 @@ async function doRemoveDep(projectId, from, to, type) {
   await loadBoard();
   return true;
 }
-async function doAttachDeliverable(deliverableId, cardId) {
+async function doAttachDeliverable(deliverableIds, cardId) {
   const project = store.projectId;
   if (!project) return;
   try {
-    await updateDeliverable(project, deliverableId, { cardId });
+    await Promise.all(deliverableIds.map((id) => updateDeliverable(project, id, { cardId })));
     store.error = null;
   } catch (e) {
     store.error = describe(e);
@@ -3821,8 +3884,8 @@ var view = mount(root, {
   },
   onVerdict: (key, label) => doVerdict(key, label),
   onComment: doComment,
-  onAttachDeliverable: (deliverableId, cardId) => {
-    void doAttachDeliverable(deliverableId, cardId);
+  onAttachDeliverable: (deliverableIds, cardId) => {
+    void doAttachDeliverable(deliverableIds, cardId);
   },
   onDeliverableVerdict: (deliverableId, verdict) => {
     void doDeliverableVerdict(deliverableId, verdict);

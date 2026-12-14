@@ -76,8 +76,8 @@ export interface Handlers {
   onVerdict(key: CardKey, label: Verdict | null): void;
   /** コメント = カードの body。値が変わった時だけ呼ばれる。 */
   onComment(key: CardKey, body: string): void;
-  /** 孤立成果物をカードへ紐付ける（判定欄はカードセル側にしか無い）。 */
-  onAttachDeliverable(deliverableId: number, cardId: number): void;
+  /** 孤立成果物をカードへ紐付ける（判定欄はカードセル側にしか無い）。版違いを束ねたセルは id が複数。 */
+  onAttachDeliverable(deliverableIds: readonly number[], cardId: number): void;
   /** 孤立成果物の判定: カードのラベルではなく、成果物自身の meta.verdict に書く。 */
   onDeliverableVerdict(deliverableId: number, verdict: Verdict | null): void;
 }
@@ -1103,7 +1103,8 @@ function renderReviewCards(view: View, cards: Card[], filter: string): void {
 function renderReviewTable(view: View, s: Store, cards: Card[], filter: string): void {
   view.delivBody.textContent = '';
   rvRows = new Map();
-  if (!cards.length) {
+  const groups = orphanGroups(s);
+  if (!cards.length && !groups.length) {
     const tr = el('tr');
     const td = el('td', 'rv-empty-cell', filter ? '一致するカードが無い' : 'review: ラベルのカードが無い');
     td.colSpan = 6;
@@ -1122,6 +1123,8 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
     rvRows.set(key, tr);
     view.delivBody.append(tr);
   }
+  // カード行の後ろに孤立成果物（グループ最新）を 1 行ずつ。カードが 1 枚も無くても孤立分は消さない。
+  for (const g of groups) view.delivBody.append(orphanRow(view, s, g));
 }
 
 /**
@@ -1157,12 +1160,9 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     view.delivThumbs.append(cell);
   }
   // 孤立成果物: どのカードのプレビューにも出ないもの。カードとは無関係なので全カードで数え、
-  // フィルタにも関係なく末尾へ出す（帯が全件を並べていたのと同じ見え方）。
-  const used = new Set<number>();
-  for (const c of Object.values(s.cards)) for (const d of previewFor(c, s.deliverables)) used.add(d.id);
-  const dir = s.delSort === 'old' ? 1 : -1;
-  for (const d of [...s.deliverables].sort((a, b) => (a.id - b.id) * dir)) {
-    if (used.has(d.id)) continue;
+  // フィルタにも関係なく末尾へ出す。版違いは 1 セルに束ね、出すのは最新 1 件だけ。
+  for (const g of orphanGroups(s)) {
+    const d = g.newest;
     const cell = el('div', 'rv-tc orphan');
     const title = el('div', 'rv-title', d.title);
     title.title = d.title;
@@ -1170,9 +1170,90 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     // 紐付けの有無に関わらず判定は書ける: 対象がカードではなく成果物自身なので、meta に持たせる。
     const segs = el('div', 'rv-verdict');
     segs.append(...verdictSegs(deliverableVerdictOf(d), v => view.h.onDeliverableVerdict(d.id, v)));
-    cell.append(title, ...(name ? [name] : []), thumbButton(d, [d], 0), segs, attachSelect(view, s, d));
+    const badge = versBadge(g);
+    cell.append(title, ...(name ? [name] : []), thumbButton(d, g.all, g.all.length - 1), ...(badge ? [badge] : []), segs, attachSelect(view, s, g.all));
     view.delivThumbs.append(cell);
   }
+}
+
+/** 孤立成果物: どのカードのプレビューにも出ないもの。表とサムネはこの 1 つの集合を読む。 */
+function orphanDeliverables(s: Store): Deliverable[] {
+  const used = new Set<number>();
+  for (const c of Object.values(s.cards)) for (const d of previewFor(c, s.deliverables)) used.add(d.id);
+  const dir = s.delSort === 'old' ? 1 : -1;
+  const orphans: Deliverable[] = [];
+  for (const d of [...s.deliverables].sort((a, b) => (a.id - b.id) * dir)) {
+    if (used.has(d.id)) continue;
+    orphans.push(d);
+  }
+  return orphans;
+}
+
+/**
+ * 版違いを 1 つに束ねるキー: ref の basename（無ければタイトル）から、拡張子・括弧書き・
+ * 版トークン（v1 / r2 / ver3 / version4）を落とした文字列。空になったら元の値（単独扱い）。
+ */
+function groupKey(d: Deliverable): string {
+  const base = refName(d.ref) || d.title;
+  const flat = base.replace(/\.[^.]+$/, '').replace(/[(（].*$/, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  let key = flat;
+  for (let prev = ''; prev !== key;) {
+    prev = key;
+    key = key.replace(/(?:^|[_\-.\s])(?:version|ver|v|r)\d+$/, '').trim();
+  }
+  return key || flat || base;
+}
+
+/** 束ねたセルの 1 グループ: 出すのは最新（id 最大）、ビューアには全件を id 昇順で渡す。 */
+interface OrphanGroup { newest: Deliverable; all: Deliverable[] }
+
+function orphanGroups(s: Store): OrphanGroup[] {
+  const byKey = new Map<string, Deliverable[]>();
+  for (const d of orphanDeliverables(s)) {
+    const k = groupKey(d);
+    const hit = byKey.get(k);
+    if (hit) hit.push(d); else byKey.set(k, [d]);
+  }
+  const dir = s.delSort === 'old' ? 1 : -1;
+  const groups: OrphanGroup[] = [];
+  for (const all of byKey.values()) {
+    all.sort((a, b) => a.id - b.id);
+    groups.push({ newest: all[all.length - 1], all });
+  }
+  return groups.sort((a, b) => (a.newest.id - b.newest.id) * dir);
+}
+
+/** 「最新 · 全N件」: 版違いを束ねたセルにだけ、代表が最新であることを言うバッジ。 */
+function versBadge(g: OrphanGroup): HTMLElement | null {
+  return g.all.length > 1 ? el('span', 'chip rv-vers', '最新 · 全' + g.all.length + '件') : null;
+}
+
+/**
+ * 詳細表の孤立成果物 1 行（グループ最新）。カードが無いのでコメント欄は出さず、紐付け select は
+ * 工程セルに置く。更新セルはカード番号の代わりに成果物 id を出す。
+ */
+function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
+  const d = g.newest;
+  const tr = el('tr', 'rv-orphan');
+  const deliv = el('td', 'rv-deliv');
+  deliv.append(thumbButton(d, g.all, g.all.length - 1));
+  const what = el('td', 'rv-what');
+  const title = el('div', 'rv-title', d.title);
+  title.title = d.title;
+  what.append(title);
+  const name = refRow(d.ref);
+  if (name) what.append(name);
+  what.append(el('span', 'chip cid', '#' + d.id));
+  const badge = versBadge(g);
+  if (badge) what.append(badge);
+  const stage = el('td');
+  stage.append(el('span', 'chip', '未紐付け'), attachSelect(view, s, g.all));
+  const verdict = el('td', 'rv-verdict');
+  verdict.append(...verdictSegs(deliverableVerdictOf(d), v => view.h.onDeliverableVerdict(d.id, v)));
+  const upd = el('td', 'rv-upd');
+  upd.append(el('span', 'cid', '#' + d.id));
+  tr.append(deliv, what, stage, verdict, el('td'), upd);
+  return tr;
 }
 
 /**
@@ -1196,7 +1277,7 @@ function refRow(ref: string): HTMLElement | null {
  * 孤立成果物をカードへ: cardId 無しで deliverable された行は判定欄の出ない孤立セルになる。
  * ここで紐付けると、次の描画ではカードセル側（判定つき）に現れる。
  */
-function attachSelect(view: View, s: Store, d: Deliverable): HTMLSelectElement {
+function attachSelect(view: View, s: Store, targets: readonly Deliverable[]): HTMLSelectElement {
   const sel = el('select', 'rv-attach');
   sel.setAttribute('aria-label', 'カードに紐付け');
   const ph = el('option', undefined, 'カードに紐付け…');
@@ -1209,7 +1290,7 @@ function attachSelect(view: View, s: Store, d: Deliverable): HTMLSelectElement {
   }
   sel.addEventListener('change', () => {
     const id = Number(sel.value);
-    if (sel.value && Number.isFinite(id)) view.h.onAttachDeliverable(d.id, id);
+    if (sel.value && Number.isFinite(id)) view.h.onAttachDeliverable(targets.map(t => t.id), id);
   });
   return sel;
 }

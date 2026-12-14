@@ -996,6 +996,11 @@ a.chip:hover {
 .rv-tc.orphan {
   border-style: dashed;
 }
+.chip.rv-vers {
+  color: var(--accent-soft);
+  border-color: var(--accent-line);
+  border-style: dashed;
+}
 .rv-tc .rv-thumb {
   width: 100%;
   height: auto;

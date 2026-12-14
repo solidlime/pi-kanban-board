@@ -469,11 +469,12 @@ async function doRemoveDep(projectId: string, from: number, to: number, type: De
  * 孤立成果物をカードへ紐付ける。SSE の deliverable.updated は自クライアントには即時に届かないので、
  * 成功したら取り直す —— セルがカード側（判定つき）へ移るのはその描き直しで起きる。
  */
-async function doAttachDeliverable(deliverableId: number, cardId: number): Promise<void> {
+async function doAttachDeliverable(deliverableIds: readonly number[], cardId: number): Promise<void> {
   const project = store.projectId;
   if (!project) return;
   try {
-    await updateDeliverable(project, deliverableId, { cardId });
+    // 版違いを束ねたセルは 1 回の選択で全件を同じカードへ（行ごとに独立なので並列でよい）。
+    await Promise.all(deliverableIds.map(id => updateDeliverable(project, id, { cardId })));
     store.error = null;
   } catch (e) {
     store.error = describe(e);
@@ -886,7 +887,7 @@ const view: View = mount(root, {
   },
   onVerdict: (key, label) => doVerdict(key, label),
   onComment: doComment,
-  onAttachDeliverable: (deliverableId, cardId) => { void doAttachDeliverable(deliverableId, cardId); },
+  onAttachDeliverable: (deliverableIds, cardId) => { void doAttachDeliverable(deliverableIds, cardId); },
   onDeliverableVerdict: (deliverableId, verdict) => { void doDeliverableVerdict(deliverableId, verdict); },
   onToggleFocusQuery: on => { store.qFocus = on; render(); },
 });
