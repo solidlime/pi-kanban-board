@@ -9,7 +9,7 @@ import {
   getLoop, startLoop, stopLoop, tickLoop, getSessions, openEvents, type EventsHandle,
 } from './api.js';
 import {
-  STALE_DAYS_DEFAULT, clampDelivW, clampDelivH, createStore, applySnapshot, upsertCard, resetBoard, setProjects, setMeta, vanishCard,
+  STALE_DAYS_DEFAULT, clampDelivW, clampDelivH, clampDelivThumb, createStore, applySnapshot, upsertCard, resetBoard, setProjects, setMeta, vanishCard,
   revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, type CardKey, type DelivMode, type Store, type SearchHit,
 } from './store.js';
 import { loopBarText, mount, renderView, showToast, type Verdict, type View } from './render.js';
@@ -21,6 +21,7 @@ import type { Card, LoopState } from '../../src/shared/dto.js';
 const PROJECT_KEY = 'kb.v2.project';
 const UI_KEY = 'kb.v2.ui';
 const DELIV_MODE_KEY = 'kb-deliv-mode';
+const DELIV_THUMB_KEY = 'kb-deliv-thumb-size';
 const POLL_MS = 5000;
 
 const store: Store = createStore();
@@ -30,6 +31,7 @@ store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
 store.delivFilter = savedUi.delivFilter;
 store.delivMode = readDelivMode();
+store.delivThumbSize = readDelivThumbSize();
 const root = document.getElementById('app');
 if (!root) throw new Error('#app not found');
 root.textContent = '';
@@ -100,6 +102,16 @@ function readDelivMode(): DelivMode {
 }
 function saveDelivMode(mode: DelivMode): void {
   try { localStorage.setItem(DELIV_MODE_KEY, mode); } catch { /* private mode: 表示の好みは残らない */ }
+}
+/**
+ * サムネの大きさも表示モードと同じ別キー: 中列の見え方の好みで、帯の幅とは寿命が違う。
+ * 欠けた値も壊れた値も clampDelivThumb が既定 180 に落とす（parseFloat('') は NaN）。
+ */
+function readDelivThumbSize(): number {
+  try { return clampDelivThumb(parseFloat(localStorage.getItem(DELIV_THUMB_KEY) ?? '')); } catch { return clampDelivThumb(NaN); }
+}
+function saveDelivThumbSize(px: number): void {
+  try { localStorage.setItem(DELIV_THUMB_KEY, String(px)); } catch { /* private mode: 大きさの好みは残らない */ }
 }
 /** 0 disables the flag; the field is one integer, so anything else snaps to the default. */
 function clampStale(days: number): number {
@@ -831,6 +843,12 @@ const view: View = mount(root, {
     saveDelivMode(mode);
     render();
   },
+  onDelivThumbSize: n => {
+    store.delivThumbSize = clampDelivThumb(n);
+    saveDelivThumbSize(store.delivThumbSize);
+    // 再描画なし: グリッドの列幅とサムネ高さの真実は CSS 変数 --rv-tw（render 側が書いた値を上書きしない）。
+    view.delivThumbs.style.setProperty('--rv-tw', store.delivThumbSize + 'px');
+  },
   onVerdict: (key, label) => doVerdict(key, label),
   onComment: doComment,
   onToggleFocusQuery: on => { store.qFocus = on; render(); },
@@ -862,6 +880,10 @@ installKeys({
     return card ? cardKey(card.projectId, card.id) : null;
   },
 });
+
+// サムネの大きさは保存値から: render の初期値（180）を、スライダーと CSS 変数の両方で上書きする。
+view.delivThumb.value = String(store.delivThumbSize);
+view.delivThumbs.style.setProperty('--rv-tw', store.delivThumbSize + 'px');
 
 function render(): void {
   renderView(view, store);

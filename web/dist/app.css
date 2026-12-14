@@ -970,9 +970,14 @@ a.chip:hover {
 }
 .rv-thumbs {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--rv-tw,180px), 1fr));
   gap: 10px;
   padding: 10px 12px;
+}
+.rv-tw {
+  width: 110px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 .rv-tc {
   display: flex;
@@ -993,14 +998,14 @@ a.chip:hover {
 }
 .rv-tc .rv-thumb {
   width: 100%;
-  height: 96px;
+  height: calc(var(--rv-tw,180px)*0.54);
   margin: 0;
 }
 .rv-tc .rv-dim {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 96px;
+  height: calc(var(--rv-tw,180px)*0.54);
   border: 1px dashed var(--line);
   border-radius: 6px;
 }

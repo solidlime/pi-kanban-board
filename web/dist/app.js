@@ -164,6 +164,7 @@ function createStore() {
     deliv: false,
     delivFilter: "",
     delivMode: "table",
+    delivThumbSize: 180,
     q: "",
     hits: null,
     searchAll: false,
@@ -262,6 +263,9 @@ function cardsInColumn(s, columnId) {
 }
 function clampDelivW(w) {
   return Number.isFinite(w) ? Math.min(520, Math.max(140, Math.round(w))) : 224;
+}
+function clampDelivThumb(n) {
+  return Number.isFinite(n) ? Math.min(360, Math.max(120, Math.round(n))) : 180;
 }
 function clampDelivH(h) {
   const max = Math.round((globalThis.innerHeight || 900) * 0.7);
@@ -1059,7 +1063,19 @@ function mount(root2, h) {
   modeThumb.addEventListener("click", () => h.onDelivMode("thumb"));
   const modeGroup = el3("div", "rv-mode");
   modeGroup.append(modeTable, modeThumb);
-  rvBar.append(delivAddForm, el3("div", "grow"), delivSort, modeGroup);
+  const delivThumb = el3("input", "rv-tw");
+  delivThumb.type = "range";
+  delivThumb.min = "120";
+  delivThumb.max = "360";
+  delivThumb.step = "10";
+  delivThumb.value = "180";
+  delivThumb.setAttribute("aria-label", "\u30B5\u30E0\u30CD\u30A4\u30EB\u306E\u5927\u304D\u3055");
+  delivThumb.title = "\u30B5\u30E0\u30CD\u30A4\u30EB\u306E\u5927\u304D\u3055\uFF08120\u301C360px\uFF09";
+  delivThumb.addEventListener("input", () => {
+    delivThumbs.style.setProperty("--rv-tw", delivThumb.valueAsNumber + "px");
+    h.onDelivThumbSize(delivThumb.valueAsNumber);
+  });
+  rvBar.append(delivAddForm, el3("div", "grow"), delivSort, modeGroup, delivThumb);
   const delivTable = el3("table", "rv-table");
   const rvThead = el3("thead");
   const rvHrow = el3("tr");
@@ -1069,6 +1085,7 @@ function mount(root2, h) {
   delivTable.append(rvThead, delivBody);
   const delivThumbs = el3("div", "rv-thumbs");
   delivThumbs.hidden = true;
+  delivThumbs.style.setProperty("--rv-tw", delivThumb.valueAsNumber + "px");
   const rvMain = el3("section", "rv-main");
   rvMain.append(rvBar, delivTable, delivThumbs);
   const rvEvents = el3("section", "rv-events");
@@ -1157,6 +1174,7 @@ function mount(root2, h) {
     delivSort,
     delivMode: { table: modeTable, thumb: modeThumb },
     delivThumbs,
+    delivThumb,
     delivCount,
     delivCards,
     delivTable,
@@ -2875,6 +2893,7 @@ function mountDetail(root2, h) {
 var PROJECT_KEY = "kb.v2.project";
 var UI_KEY = "kb.v2.ui";
 var DELIV_MODE_KEY = "kb-deliv-mode";
+var DELIV_THUMB_KEY = "kb-deliv-thumb-size";
 var POLL_MS = 5e3;
 var store = createStore();
 var savedUi = readSavedUi();
@@ -2883,6 +2902,7 @@ store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
 store.delivFilter = savedUi.delivFilter;
 store.delivMode = readDelivMode();
+store.delivThumbSize = readDelivThumbSize();
 var root = document.getElementById("app");
 if (!root) throw new Error("#app not found");
 root.textContent = "";
@@ -2956,6 +2976,19 @@ function readDelivMode() {
 function saveDelivMode(mode) {
   try {
     localStorage.setItem(DELIV_MODE_KEY, mode);
+  } catch {
+  }
+}
+function readDelivThumbSize() {
+  try {
+    return clampDelivThumb(parseFloat(localStorage.getItem(DELIV_THUMB_KEY) ?? ""));
+  } catch {
+    return clampDelivThumb(NaN);
+  }
+}
+function saveDelivThumbSize(px) {
+  try {
+    localStorage.setItem(DELIV_THUMB_KEY, String(px));
   } catch {
   }
 }
@@ -3711,6 +3744,11 @@ var view = mount(root, {
     saveDelivMode(mode);
     render();
   },
+  onDelivThumbSize: (n) => {
+    store.delivThumbSize = clampDelivThumb(n);
+    saveDelivThumbSize(store.delivThumbSize);
+    view.delivThumbs.style.setProperty("--rv-tw", store.delivThumbSize + "px");
+  },
   onVerdict: (key, label) => doVerdict(key, label),
   onComment: doComment,
   onToggleFocusQuery: (on) => {
@@ -3749,6 +3787,8 @@ installKeys({
     return card ? cardKey(card.projectId, card.id) : null;
   }
 });
+view.delivThumb.value = String(store.delivThumbSize);
+view.delivThumbs.style.setProperty("--rv-tw", store.delivThumbSize + "px");
 function render() {
   renderView(view, store);
   detail.render(store, store.projects);

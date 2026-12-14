@@ -96,7 +96,7 @@ test("成果物タブはツールバー 1 行が唯一の操作列で、タブ�
 
 test("ツールバーの追加欄は描き直しで消えない", () => {
   // The toolbar is built once, in mount(): rebuilding it on every poll would throw away a half-typed title.
-  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup\);/,
+  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup, delivThumb\);/,
     "the bar row is built once, in mount()");
   assert.doesNotMatch(render, /rvBar\.textContent = ''/, "a render must never clear the bar");
   assert.doesNotMatch(render, /delivAddForm\.textContent = ''/, "nor the add form");
@@ -111,7 +111,8 @@ test("サムネのグリッドは列数を固定せず、幅に応じて列を�
   const line = css.split("\n").find(l => l.startsWith(".rv-thumbs{"));
   assert.ok(line, ".rv-thumbs is missing from styles.css");
   // 固定の列数は中列の幅で潰れる。列は幅から決める（帯の列幅ドラッグの代わり）。
-  assert.match(line, /repeat\(auto-fill,minmax\(180px,1fr\)\)/);
+  // 列の最小幅はスライダーの CSS 変数（既定 180px は var のフォールバック）。
+  assert.match(line, /repeat\(auto-fill,minmax\(var\(--rv-tw,180px\),1fr\)\)/);
   assert.doesNotMatch(line, /repeat\(\d/, "a fixed column count collapses on a narrow tab");
   // 900px 以下では同じ auto-fill のままセルを 140px まで縮める。
   const narrow = css.slice(css.indexOf("@media (max-width:900px)"), css.indexOf("@media (max-width:600px)"));

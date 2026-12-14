@@ -67,7 +67,7 @@ test("帯は廃止: 成果物はレビュー欄のツールバーに集約され
 
 test("ツールバー: 追加欄・並び・表示切替がレビュー表の上に 1 行で並ぶ", () => {
   assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup\);/);
+  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup, delivThumb\);/);
   assert.match(render, /rvMain\.append\(rvBar, delivTable, delivThumbs\);/, "the bar sits inside the scrolling column");
   assert.match(render, /delivAddForm\.addEventListener\('submit'[\s\S]{0,200}onAddDeliverable/, "the band's add handler moved over unchanged");
   assert.match(css, /\.rv-bar\{position:sticky;top:0/, "add and the toggles stay reachable down a long list");
@@ -93,7 +93,7 @@ test("サムネ表示: 1 セル = 1 カードで、判定とコメントは詳�
   assert.match(render, /segs\.append\(\.\.\.verdictSegs\(view, card, key\)\);/, "no second copy of the verdict segments");
   assert.match(render, /if \(used\.has\(d\.id\)\) continue;/, "orphan deliverables are the ones no card previews");
   assert.match(render, /el\('div', 'rv-dim', '成果物なし'\)/);
-  assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(180px,1fr\)\)/);
+  assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(var\(--rv-tw,180px\),1fr\)\)/, "the column min is the slider's variable");
 });
 
 test("フィルタ空欄は review: ラベル（大小無視）のカードを並べる", () => {
@@ -143,4 +143,35 @@ test("成果物が無いカードは自身の ref を表紙にする（紐付け
   assert.match(render, /td\.append\(cardRefThumb\(card\) \?\? el\('span', 'rv-dim', '成果物なし'\)\);/, "and so does the table");
   assert.match(render, /theViewer\(\)\.open\(\[\{ title: card\.title, name, fileSrc: src, viewSrc: src \}\], 0\)/,
     "a click opens the shared viewer on the card's own ref");
+});
+
+test("サムネの大きさ: ツールバーのスライダーが --rv-tw を即時に動かし、kb-deliv-thumb-size に残る", () => {
+  // 効果はサムネ側だけ: 描き直さず CSS 変数を書き換える（表を組んでいるときも触らない）。
+  assert.match(render, /const delivThumb = el\('input', 'rv-tw'\);/);
+  assert.match(render, /delivThumb\.type = 'range';/);
+  assert.match(render, /delivThumb\.min = '120';[\s\S]{0,120}delivThumb\.max = '360';[\s\S]{0,120}delivThumb\.step = '10';/,
+    "120–360 を 10 刻みで");
+  assert.match(render, /delivThumb\.setAttribute\('aria-label', 'サムネイルの大きさ'\);/);
+  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup, delivThumb\);/,
+    "the slider sits in the bar, after the mode switch");
+  assert.match(render, /delivThumb\.addEventListener\('input'[\s\S]{0,200}setProperty\('--rv-tw'[\s\S]{0,120}onDelivThumbSize/,
+    "input writes the variable first and reports to the app");
+  assert.match(render, /delivThumbs\.style\.setProperty\('--rv-tw', delivThumb\.valueAsNumber \+ 'px'\);/,
+    "the container is sized at construction, before any input");
+
+  assert.match(store, /delivThumbSize: number;/, "the size lives in the store");
+  assert.match(store, /delivThumbSize: 180,/, "a fresh store opens at 180");
+  assert.match(store, /export function clampDelivThumb\(n: number\): number/, "one place owns the range");
+
+  assert.match(app, /const DELIV_THUMB_KEY = 'kb-deliv-thumb-size';/);
+  assert.match(app, /store\.delivThumbSize = readDelivThumbSize\(\);/);
+  assert.match(app, /function readDelivThumbSize\(\): number \{[\s\S]{0,160}clampDelivThumb\(parseFloat/,
+    "a missing or broken value falls back to the default, not to 0");
+  assert.match(app, /onDelivThumbSize: n => \{[\s\S]{0,200}saveDelivThumbSize\(/, "the handler persists what the slider reports");
+  assert.match(app, /onDelivThumbSize: n => \{[\s\S]{0,240}setProperty\('--rv-tw'/, "and writes the variable without a redraw");
+
+  assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(var\(--rv-tw,180px\),1fr\)\)/);
+  assert.match(css, /\.rv-tc \.rv-thumb\{[^}]*height:calc\(var\(--rv-tw,180px\)\*0\.54\)/, "180 → 97px keeps today's height");
+  assert.match(css, /\.rv-tc \.rv-dim\{[^}]*height:calc\(var\(--rv-tw,180px\)\*0\.54\)/);
+  assert.match(css, /\.rv-tw\{width:110px/);
 });

@@ -67,6 +67,8 @@ export interface Store {
   delivFilter: string;
   /** 中列の表示: 表（1 行 = 1 カード）か、サムネのグリッドか。Persisted（kb-deliv-mode）。 */
   delivMode: DelivMode;
+  /** サムネの大きさ（縮小表示の 1 辺）。Persisted（kb-deliv-thumb-size）。 */
+  delivThumbSize: number;
   /** Search box text; `hits === null` means the results overlay is closed. */
   q: string;
   hits: SearchHit[] | null;
@@ -111,7 +113,7 @@ export function createStore(): Store {
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,
     delSort: 'new',
-    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '', delivMode: 'table',
+    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '', delivMode: 'table', delivThumbSize: 180,
     q: '', hits: null, searchAll: false, qFocus: false, notifications: [], attachments: [], locks: [], loop: null,
     generation: null, buildHash: null, version: null,
     loaded: false, loading: false, error: null, pending: new Set(), selection: new Set(), vanishing: new Set(),
@@ -244,6 +246,14 @@ export function panelDeliverables(s: Store): Deliverable[] {
  */
 export function clampDelivW(w: number): number {
   return Number.isFinite(w) ? Math.min(520, Math.max(140, Math.round(w))) : 224;
+}
+
+/**
+ * サムネの大きさ。120〜360px を 1 箇所に持ち、非数（storage の壊れた値）は既定 180 へ落ちる。
+ * 真実は CSS 変数 --rv-tw で、ここは範囲の clamp だけ。
+ */
+export function clampDelivThumb(n: number): number {
+  return Number.isFinite(n) ? Math.min(360, Math.max(120, Math.round(n))) : 180;
 }
 
 /**

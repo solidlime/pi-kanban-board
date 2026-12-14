@@ -70,6 +70,8 @@ export interface Handlers {
   onDelivFilter(text: string): void;
   /** 成果物タブの表示切替（詳細 / サムネ）。app.ts が kb-deliv-mode に書く。 */
   onDelivMode(mode: DelivMode): void;
+  /** サムネの大きさ（px）。グリッドへの反映は呼び出し側でやらず render 側で済ませ、保存だけ頼む。 */
+  onDelivThumbSize(n: number): void;
   /** 判定を1つだけ残す。null は3つとも外す。 */
   onVerdict(key: CardKey, label: Verdict | null): void;
   /** コメント = カードの body。値が変わった時だけ呼ばれる。 */
@@ -150,6 +152,8 @@ export interface View {
   /** 詳細 / サムネの 2 ボタン。.on が今の表示。 */
   delivMode: { table: HTMLButtonElement; thumb: HTMLButtonElement };
   delivThumbs: HTMLElement;
+  /** サムネの大きさのスライダー（効果は --rv-tw 経由でサムネ側だけ）。 */
+  delivThumb: HTMLInputElement;
   delivCount: HTMLElement;
   delivCards: HTMLElement;
   delivTable: HTMLTableElement;
@@ -591,7 +595,21 @@ export function mount(root: HTMLElement, h: Handlers): View {
   modeThumb.addEventListener('click', () => h.onDelivMode('thumb'));
   const modeGroup = el('div', 'rv-mode');
   modeGroup.append(modeTable, modeThumb);
-  rvBar.append(delivAddForm, el('div', 'grow'), delivSort, modeGroup);
+  // サムネの大きさ: 真実はコンテナの CSS 変数 --rv-tw。input は変数を書いて保存を頼むだけで、
+  // 描き直しはしない（組み直すと書きかけのコメントとスライダーのドラッグが飛ぶ）。
+  const delivThumb = el('input', 'rv-tw');
+  delivThumb.type = 'range';
+  delivThumb.min = '120';
+  delivThumb.max = '360';
+  delivThumb.step = '10';
+  delivThumb.value = '180';
+  delivThumb.setAttribute('aria-label', 'サムネイルの大きさ');
+  delivThumb.title = 'サムネイルの大きさ（120〜360px）';
+  delivThumb.addEventListener('input', () => {
+    delivThumbs.style.setProperty('--rv-tw', delivThumb.valueAsNumber + 'px');
+    h.onDelivThumbSize(delivThumb.valueAsNumber);
+  });
+  rvBar.append(delivAddForm, el('div', 'grow'), delivSort, modeGroup, delivThumb);
 
   // 中央: 詳細は 1 行 = 1 カード。見出しは sticky なので、長い列でも何の列か見失わない。
   const delivTable = el('table', 'rv-table');
@@ -603,6 +621,8 @@ export function mount(root: HTMLElement, h: Handlers): View {
   delivTable.append(rvThead, delivBody);
   const delivThumbs = el('div', 'rv-thumbs');
   delivThumbs.hidden = true;
+  // 初期値はここで当てる: 以降 --rv-tw が未設定の瞬間を作らない（app.ts が保存値で上書きする）。
+  delivThumbs.style.setProperty('--rv-tw', delivThumb.valueAsNumber + 'px');
   const rvMain = el('section', 'rv-main');
   rvMain.append(rvBar, delivTable, delivThumbs);
 
@@ -661,7 +681,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
-    deliv, delivBtn, delivFilter, delivSort, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
+    deliv, delivBtn, delivFilter, delivSort, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
     q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',

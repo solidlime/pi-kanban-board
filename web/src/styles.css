@@ -211,13 +211,15 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-upd .cid{margin-right:6px}
 .rv-v{font-variant-numeric:tabular-nums;color:var(--muted)}
 /* サムネ表示: 1 セル = 1 カード。表と同じ部品（判定・コメント）を縦に積むだけ。 */
-.rv-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;padding:10px 12px}
+.rv-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--rv-tw,180px),1fr));gap:10px;padding:10px 12px}
+/* サムネの大きさのスライダー。ツールバー 1 行に収まる幅だけ。 */
+.rv-tw{width:110px;margin:0;accent-color:var(--accent)}
 .rv-tc{display:flex;flex-direction:column;gap:5px;min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card-2)}
 .rv-tc.picked{border-color:var(--accent-line);box-shadow:inset 2px 0 0 var(--accent)}
 /* 孤立成果物: カードに紐付かないもの。破線で「判定の対象ではない」ことを示す。 */
 .rv-tc.orphan{border-style:dashed}
-.rv-tc .rv-thumb{width:100%;height:96px;margin:0}
-.rv-tc .rv-dim{display:flex;align-items:center;justify-content:center;height:96px;border:1px dashed var(--line);border-radius:6px}
+.rv-tc .rv-thumb{width:100%;height:calc(var(--rv-tw,180px)*0.54);margin:0}
+.rv-tc .rv-dim{display:flex;align-items:center;justify-content:center;height:calc(var(--rv-tw,180px)*0.54);border:1px dashed var(--line);border-radius:6px}
 .rv-tc .rv-title{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rv-tmeta{display:flex;flex-wrap:wrap;gap:4px}
 .rv-ev{display:flex;flex-direction:column;gap:4px;max-height:60vh;overflow-y:auto;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
