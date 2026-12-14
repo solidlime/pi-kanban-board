@@ -114,9 +114,9 @@ test("サムネのグリッドは列数を固定せず、幅に応じて列を�
   // 列の最小幅はスライダーの CSS 変数（既定 180px は var のフォールバック）。
   assert.match(line, /repeat\(auto-fill,minmax\(min\(var\(--rv-tw,180px\),100%\),1fr\)\)/);
   assert.doesNotMatch(line, /repeat\(\d/, "a fixed column count collapses on a narrow tab");
-  // 900px 以下では同じ auto-fill のままセルを 140px まで縮める。
+  // 900px 以下でも列幅はスライダー変数のまま（140px の上書きは幅を無視して高さだけ伸びていた）。
   const narrow = css.slice(css.indexOf("@media (max-width:900px)"), css.indexOf("@media (max-width:600px)"));
-  assert.match(narrow, /\.rv-thumbs\{grid-template-columns:repeat\(auto-fill,minmax\(140px,1fr\)\)\}/);
+  assert.doesNotMatch(narrow, /\.rv-thumbs\{/, "narrow screens keep the slider's column min");
 });
 
 test("表示切替は表示中の片方だけを組み、書きかけのコメントで描き直しを止める", () => {
@@ -258,3 +258,12 @@ test("600px 以下では検索欄を縮めて通知まで 1 行に収める", ()
   assert.match(block, /\.top \.search\{flex:1 1 120px;min-width:0\}/);
 });
 
+
+test("基底の高さ 46px はセルのサムネに効かせない（セルは幅から高さが決まる）", () => {
+  const css = read("styles.css");
+  const base = css.split("\n").find(l => l.startsWith(".rv-thumb{"));
+  assert.ok(base, ".rv-thumb is missing from styles.css");
+  assert.match(base, /height:46px/, "the table's thumb keeps its size");
+  // 実測: 703px 幅のセルでも 46px に張り付いていた（基底の height が勝っていた）。
+  assert.match(css, /\.rv-tc \.rv-thumb\{[^}]*height:auto/, "the cell lets aspect-ratio decide the height");
+});

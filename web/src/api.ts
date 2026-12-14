@@ -114,6 +114,10 @@ export const getDeliverables = (project: string) =>
 export const createDeliverable = (body: CreateDeliverableReq) =>
   req<{ deliverable: Deliverable }>('POST', '/api/deliverables', body);
 
+/** 孤立成果物をカードへ: cardId を null にすると紐付けを外す（行は書き換えるだけ）。 */
+export const updateDeliverable = (project: string, id: number, patch: { cardId?: number | null; title?: string; ref?: string; kind?: string }) =>
+  req<{ deliverable: Deliverable }>('PATCH', `/api/deliverables/${p(project)}/${p(String(id))}`, patch);
+
 export const deleteDeliverable = (project: string, id: number) =>
   req<{ deleted: { projectId: string; id: number } }>('DELETE', `/api/deliverables/${p(project)}/${p(String(id))}`);
 

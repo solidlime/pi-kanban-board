@@ -3,7 +3,7 @@
 import './styles.css';
 import {
   ApiError, getMeta, getProjects, getBoard, createProject, deleteProject, createCard, moveCard, patchCard, deleteCard,
-  getDeliverables, getTimeline, createDeliverable, deleteDeliverable, addDependency, removeDependency,
+  getDeliverables, getTimeline, createDeliverable, deleteDeliverable, updateDeliverable, addDependency, removeDependency,
   patchColumn,
   getAttachments, uploadAttachment, deleteAttachment, searchBoard, getLocks, getNotifications, getGraph, getOverview,
   getLoop, startLoop, stopLoop, tickLoop, getSessions, openEvents, type EventsHandle,
@@ -465,6 +465,23 @@ async function doRemoveDep(projectId: string, from: number, to: number, type: De
   return true;
 }
 
+/**
+ * 孤立成果物をカードへ紐付ける。SSE の deliverable.updated は自クライアントには即時に届かないので、
+ * 成功したら取り直す —— セルがカード側（判定つき）へ移るのはその描き直しで起きる。
+ */
+async function doAttachDeliverable(deliverableId: number, cardId: number): Promise<void> {
+  const project = store.projectId;
+  if (!project) return;
+  try {
+    await updateDeliverable(project, deliverableId, { cardId });
+    store.error = null;
+  } catch (e) {
+    store.error = describe(e);
+    showToast(view, describe(e));
+  }
+  await loadBoard();
+}
+
 async function doAddDeliverable(title: string, cardId: number | null): Promise<boolean> {
   const project = store.projectId;
   if (!project) { showToast(view, 'プロジェクトを選んでください'); return false; }
@@ -851,6 +868,7 @@ const view: View = mount(root, {
   },
   onVerdict: (key, label) => doVerdict(key, label),
   onComment: doComment,
+  onAttachDeliverable: (deliverableId, cardId) => { void doAttachDeliverable(deliverableId, cardId); },
   onToggleFocusQuery: on => { store.qFocus = on; render(); },
 });
 

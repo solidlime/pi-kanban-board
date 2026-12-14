@@ -76,6 +76,8 @@ export interface Handlers {
   onVerdict(key: CardKey, label: Verdict | null): void;
   /** コメント = カードの body。値が変わった時だけ呼ばれる。 */
   onComment(key: CardKey, body: string): void;
+  /** 孤立成果物をカードへ紐付ける（判定欄はカードセル側にしか無い）。 */
+  onAttachDeliverable(deliverableId: number, cardId: number): void;
 }
 
 interface ColView {
@@ -1020,10 +1022,11 @@ function labelValue(card: Card, prefix: string): string | null {
 function renderReview(view: View, s: Store): void {
   const filter = s.delivFilter.trim().toLowerCase();
   // 空欄は review: ラベルのカードだけ。ラベル無しの全件を並べても、レビューする列は見えない。
+  const dir = s.delSort === 'old' ? 1 : -1;
   const cards = Object.values(s.cards)
     .filter(c => (c.labels ?? []).some(l =>
       filter ? l.toLowerCase().includes(filter) : l.toLowerCase().startsWith('review:')))
-    .sort((a, b) => a.id - b.id);
+    .sort((a, b) => (a.id - b.id) * dir);
   const sig = JSON.stringify([
     s.projectId, s.delivFilter, s.delSort, s.delivMode,
     cards.map(c => [c.id, c.version]),
@@ -1135,13 +1138,15 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     else cell.append(cardRefThumb(card) ?? el('div', 'rv-dim', '成果物なし'));
     const title = el('div', 'rv-title', card.title);
     title.title = card.title;
+    const name = refRow(linked[0]?.ref || card.ref || '');
     const meta = el('div', 'rv-tmeta');
+    meta.append(el('span', 'chip cid', '#' + card.id));
     const run = labelValue(card, 'run:');
     if (run) meta.append(el('span', 'chip run', run));
     meta.append(el('span', 'chip', labelValue(card, 'stage:') ?? s.columns[card.columnId]?.name ?? card.columnId));
     const segs = el('div', 'rv-verdict');
     segs.append(...verdictSegs(view, card, key));
-    cell.append(title, meta, segs, bodyInput(view, card, key));
+    cell.append(title, ...(name ? [name] : []), meta, segs, bodyInput(view, card, key));
     rvRows.set(key, cell);
     view.delivThumbs.append(cell);
   }
@@ -1149,14 +1154,55 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
   // フィルタにも関係なく末尾へ出す（帯が全件を並べていたのと同じ見え方）。
   const used = new Set<number>();
   for (const c of Object.values(s.cards)) for (const d of previewFor(c, s.deliverables)) used.add(d.id);
-  for (const d of s.deliverables) {
+  const dir = s.delSort === 'old' ? 1 : -1;
+  for (const d of [...s.deliverables].sort((a, b) => (a.id - b.id) * dir)) {
     if (used.has(d.id)) continue;
     const cell = el('div', 'rv-tc orphan');
     const title = el('div', 'rv-title', d.title);
     title.title = d.title;
-    cell.append(title, thumbButton(d, [d], 0));
+    const name = refRow(d.ref);
+    cell.append(title, ...(name ? [name] : []), thumbButton(d, [d], 0), attachSelect(view, s, d));
     view.delivThumbs.append(cell);
   }
+}
+
+/**
+ * ref のファイル名: 絶対パス・相対パス・URL のどれでも最後の '/' 以降。口頭の伝達はこの名前で
+ * 行われる（「#111 xxx.mp4」）ので、セルに出しておくと探さずに済む。
+ */
+function refName(ref: string): string {
+  return (ref ?? '').trim().split(/[\\/]/).filter(Boolean).pop() ?? '';
+}
+
+/** ファイル名の 1 行。長い名前は省略し、全文は title に逃がす。 */
+function refRow(ref: string): HTMLElement | null {
+  const name = refName(ref);
+  if (!name) return null;
+  const row = el('div', 'rv-fname', name);
+  row.title = name;
+  return row;
+}
+
+/**
+ * 孤立成果物をカードへ: cardId 無しで deliverable された行は判定欄の出ない孤立セルになる。
+ * ここで紐付けると、次の描画ではカードセル側（判定つき）に現れる。
+ */
+function attachSelect(view: View, s: Store, d: Deliverable): HTMLSelectElement {
+  const sel = el('select', 'rv-attach');
+  sel.setAttribute('aria-label', 'カードに紐付け');
+  const ph = el('option', undefined, 'カードに紐付け…');
+  ph.value = '';
+  sel.append(ph);
+  for (const c of Object.values(s.cards).sort((a, b) => a.id - b.id)) {
+    const o = el('option', undefined, '#' + c.id + ' ' + c.title);
+    o.value = String(c.id);
+    sel.append(o);
+  }
+  sel.addEventListener('change', () => {
+    const id = Number(sel.value);
+    if (sel.value && Number.isFinite(id)) view.h.onAttachDeliverable(d.id, id);
+  });
+  return sel;
 }
 
 /**
@@ -1182,47 +1228,59 @@ function cardRefThumb(card: Card): HTMLElement | null {
   const open = el('button', 'rv-thumb');
   open.type = 'button';
   open.title = card.title;
+  const video = REF_VIDEO.test(ref);
   if (REF_IMAGE.test(ref)) {
     const img = el('img');
     img.loading = 'lazy';
     img.src = src;
     img.alt = card.title;
     open.append(img);
-  } else if (REF_VIDEO.test(ref)) {
-    const vid = el('video');
-    vid.muted = true;
-    vid.preload = 'metadata';
-    vid.src = src;
-    open.append(vid);
+  } else if (video) {
+    open.append(videoThumb(src));
+    open.title = card.title + '（ダブルクリックで拡大）';
   } else {
     open.append(el('span', 'chip kind', 'ref'));
   }
   const name = ref.split(/[\\/]/).pop() || ref;
-  open.addEventListener('click', () => theViewer().open([{ title: card.title, name, fileSrc: src, viewSrc: src }], 0));
+  open.addEventListener(video ? 'dblclick' : 'click',
+    () => theViewer().open([{ title: card.title, name, fileSrc: src, viewSrc: src }], 0));
   return open;
 }
 
-/** 成果物 1 件のサムネ: 画像は img、動画は metadata だけ読む video、それ以外は kind の札。 */
+/**
+ * 動画のサムネ: コントロール付きでその場で再生できる。拡大はダブルクリック。
+ * video へのクリックは止める —— 再生ボタンの操作でビューアが開いては邪魔になる。
+ */
+function videoThumb(src: string): HTMLVideoElement {
+  const vid = el('video');
+  vid.controls = true;
+  vid.playsInline = true;
+  vid.preload = 'metadata';
+  vid.src = src;
+  vid.addEventListener('click', e => e.stopPropagation());
+  return vid;
+}
+
+/** 成果物 1 件のサムネ: 画像は img、動画は videoThumb、それ以外は kind の札。 */
 function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number): HTMLElement {
   const open = el('button', 'rv-thumb');
   open.type = 'button';
   open.title = d.title;
+  const src = deliverableFileSrc(d.projectId, d.id);
+  const video = REF_VIDEO.test(d.ref);
   if (REF_IMAGE.test(d.ref)) {
     const img = el('img');
     img.loading = 'lazy';
-    img.src = deliverableFileSrc(d.projectId, d.id);
+    img.src = src;
     img.alt = d.title;
     open.append(img);
-  } else if (REF_VIDEO.test(d.ref)) {
-    const vid = el('video');
-    vid.muted = true;
-    vid.preload = 'metadata';
-    vid.src = deliverableFileSrc(d.projectId, d.id);
-    open.append(vid);
+  } else if (video) {
+    open.append(videoThumb(src));
+    open.title = d.title + '（ダブルクリックで拡大）';
   } else {
     open.append(el('span', 'chip kind', d.kind));
   }
-  open.addEventListener('click', () => theViewer().open(deliverableItems(list), index));
+  open.addEventListener(video ? 'dblclick' : 'click', () => theViewer().open(deliverableItems(list), index));
   return open;
 }
 

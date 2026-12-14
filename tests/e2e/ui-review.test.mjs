@@ -88,7 +88,8 @@ test("表示切替は kb-deliv-mode に乗り、欠けた値は詳細へ戻る",
 test("サムネ表示: 1 セル = 1 カードで、判定とコメントは詳細表と同じ部品", () => {
   assert.match(render, /const linked = previewFor\(card, s\.deliverables\);[\s\S]{0,200}thumbButton\(linked\[0\], linked, 0\)/, "the first linked file is the cover");
   assert.match(render, /if \(thumbs\) renderReviewThumbs\(view, s, cards, filter\);[\s\S]{0,60}else renderReviewTable\(view, s, cards, filter\);/, "only the visible view is built");
-  assert.match(render, /cell\.append\(title, meta, segs, bodyInput\(view, card, key\)\);/);
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, bodyInput\(view, card, key\)\);/,
+    "the file name sits between the title and the meta row");
   assert.match(render, /td\.append\(bodyInput\(view, card, key\)\);/, "the table reads the same comment helper");
   assert.match(render, /segs\.append\(\.\.\.verdictSegs\(view, card, key\)\);/, "no second copy of the verdict segments");
   assert.match(render, /if \(used\.has\(d\.id\)\) continue;/, "orphan deliverables are the ones no card previews");
@@ -173,7 +174,69 @@ test("サムネの大きさ: ツールバーのスライダーが --rv-tw を即
   assert.match(app, /onDelivThumbSize: n => \{[\s\S]{0,240}setProperty\('--rv-tw'/, "and writes the variable without a redraw");
 
   assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(min\(var\(--rv-tw,180px\),100%\),1fr\)\)/);
-  assert.match(css, /\.rv-tc \.rv-thumb\{[^}]*height:calc\(var\(--rv-tw,180px\)\*0\.54\)/, "180 → 97px keeps today's height");
-  assert.match(css, /\.rv-tc \.rv-dim\{[^}]*height:calc\(var\(--rv-tw,180px\)\*0\.54\)/);
+  assert.match(css, /\.rv-tc \.rv-thumb\{[^}]*aspect-ratio:50\/27/, "180 → 97px keeps today's height");
+  assert.match(css, /\.rv-tc \.rv-dim\{[^}]*aspect-ratio:50\/27/);
   assert.match(css, /\.rv-tw\{width:110px/);
+});
+
+test("狭画面でもサムネはスライダーの幅に従い、高さはセルの実幅から決まる", () => {
+  // 900px 以下の 140px 上書きはスライダーを無視し、高さだけ伸びていたので消した。
+  const narrow = css.slice(css.indexOf("@media (max-width:900px)"), css.indexOf("@media (max-width:600px)"));
+  assert.doesNotMatch(narrow, /\.rv-thumbs\{/, "no column override on narrow screens");
+  // 高さはスライダーの値ではなく実幅に追随させる（50/27 = 0.54 の逆数、現行比のまま）。
+  assert.match(css, /\.rv-tc \.rv-thumb\{[^}]*aspect-ratio:50\/27/, "the thumb keeps the 0.54 ratio from its own width");
+  assert.match(css, /\.rv-tc \.rv-dim\{[^}]*aspect-ratio:50\/27/);
+  assert.doesNotMatch(css, /\.rv-tc \.rv-thumb\{[^}]*height:calc/, "the slider value no longer sets the height directly");
+});
+
+test("動画サムネはその場で再生でき、拡大はダブルクリック", () => {
+  assert.match(render, /function videoThumb\(src: string\): HTMLVideoElement \{\s*const vid = el\('video'\);\s*vid\.controls = true;\s*vid\.playsInline = true;\s*vid\.preload = 'metadata';/,
+    "controls + playsInline + metadata only");
+  assert.match(render, /vid\.addEventListener\('click', e => e\.stopPropagation\(\)\);/,
+    "a control click must not reach the button");
+  assert.doesNotMatch(render, /\.muted = true;/, "the thumbnail keeps its audio for the controls");
+  // 二重実装にしない: 成果物もカードの ref も同じ helper を通る。
+  assert.match(render, /const video = REF_VIDEO\.test\(d\.ref\);\s*if \(REF_IMAGE\.test\(d\.ref\)\)[\s\S]{0,240}open\.append\(videoThumb\(src\)\);/,
+    "thumbButton uses the helper");
+  assert.match(render, /const video = REF_VIDEO\.test\(ref\);\s*if \(REF_IMAGE\.test\(ref\)\)[\s\S]{0,240}open\.append\(videoThumb\(src\)\);/,
+    "cardRefThumb uses the same helper");
+  assert.match(render, /open\.addEventListener\(video \? 'dblclick' : 'click'/,
+    "videos open the viewer on double click; images keep the single click");
+  assert.match(render, /ダブルクリックで拡大/, "the video title says how to enlarge");
+});
+
+test("新旧ソートはカードの並びも孤立成果物の並びも反転させる", () => {
+  assert.match(render, /const dir = s\.delSort === 'old' \? 1 : -1;/, "the same direction rule as panelDeliverables");
+  assert.match(render, /\.sort\(\(a, b\) => \(a\.id - b\.id\) \* dir\)/, "the review cards follow delSort");
+  assert.match(render, /\[\.\.\.s\.deliverables\]\.sort\(\(a, b\) => \(a\.id - b\.id\) \* dir\)/,
+    "orphan deliverables follow the same direction");
+});
+
+test("サムネセルはカード番号とファイル名を出し、タイトルは2行まで折り返す", () => {
+  // 口頭伝達は「#111 xxx.mp4」: 番号は meta 行の先頭、名前はタイトルの下の 1 行。
+  assert.match(render, /meta\.append\(el\('span', 'chip cid', '#' \+ card\.id\)\);/, "the card number leads the meta row");
+  assert.match(render, /function refName\(ref: string\): string \{[\s\S]{0,160}\.filter\(Boolean\)\.pop\(\)/,
+    "one helper takes the basename of a path or a URL (the last '/' wins)");
+  assert.match(render, /function refRow\(ref: string\): HTMLElement \| null \{\s*const name = refName\(ref\);/, "a missing name adds no empty line");
+  assert.match(render, /row\.title = name;/, "the full name survives the ellipsis in title");
+  assert.match(render, /refRow\(linked\[0\]\?\.ref \|\| card\.ref \|\| ''\)/, "the cell names the deliverable it shows, else the card's ref");
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, bodyInput\(view, card, key\)\);/);
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, \[d\], 0\), attachSelect\(view, s, d\)\);/, "an orphan names its file too");
+  assert.match(css, /\.rv-tc \.rv-title\{[^}]*display:-webkit-box/);
+  assert.match(css, /\.rv-tc \.rv-title\{[^}]*webkit-line-clamp:2/);
+  assert.match(css, /\.rv-tc \.rv-title\{[^}]*overflow-wrap:anywhere/);
+  assert.doesNotMatch(css, /\.rv-tc \.rv-title\{[^}]*white-space:nowrap/, "one ellipsized line hid the long file names");
+});
+
+test("孤立成果物はカードに紐付けられ、判定はカードセル側に出る", () => {
+  assert.match(api, /export const updateDeliverable = \(project: string, id: number, patch: \{ cardId\?: number \| null;/, "the client sends only the fields it owns");
+  assert.ok(api.includes("req<{ deliverable: Deliverable }>('PATCH',"), "the client PATCHes the row itself");
+  assert.ok(api.includes("/api/deliverables/${p(project)}/${p(String(id))}"), "one PATCH on the row's own URL");
+  assert.match(render, /view\.h\.onAttachDeliverable\(d\.id, id\);/, "the select reports the pair");
+  assert.match(render, /sel\.setAttribute\('aria-label', 'カードに紐付け'\);/);
+  assert.match(render, /el\('option', undefined, 'カードに紐付け…'\)/, "the placeholder is an empty value, never a card");
+  assert.match(render, /el\('option', undefined, '#' \+ c\.id \+ ' ' \+ c\.title\)/);
+  assert.match(app, /onAttachDeliverable: \(deliverableId, cardId\) => \{ void doAttachDeliverable\(deliverableId, cardId\); \}/);
+  assert.match(app, /await updateDeliverable\(project, deliverableId, \{ cardId \}\);/, "the patch carries the attachment");
+  assert.match(app, /async function doAttachDeliverable\(deliverableId: number, cardId: number\): Promise<void> \{[\s\S]{0,600}await loadBoard\(\);/, "the board is re-read so the cell moves to its card");
 });

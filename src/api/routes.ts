@@ -22,7 +22,7 @@ import {
   getAttachment, getCard, getColumn, getDeliverable, getLoop, getLoopSettings, getProject, getProjectBySlug, listAttachments,
   listCards, listColumns,
   listDeliverables, listDependencies, listProjects, listTemplates, listTimeline, listViews, moveCard,
-  readBoard, removeDependency, saveLoop, saveLoopSettings, updateCard, updateColumn, updateView, addDependency, digestInput,
+  readBoard, removeDependency, saveLoop, saveLoopSettings, updateCard, updateColumn, updateDeliverable, updateView, addDependency, digestInput,
   type UpdateCardPatch,
 } from "../persistence/repos.js";
 import { defaultColumnId, makeBoard, staleDoingCount } from "../core/board.js";
@@ -664,6 +664,25 @@ async function postDeliverable(ctx: Ctx): Promise<void> {
     projectId: project.projectId, title, ref: optText(body.ref, "ref"), kind: kind || "note", cardId,
   }, ACTOR);
   sendJson(ctx, 201, ok({ deliverable }));
+}
+
+/**
+ * 孤立成果物（cardId 無しで deliverable された行）をカードへ紐付ける。行は書き換えるだけで、
+ * 作り直さない —— 判定欄が出ない原因は「カードに繋がっていないこと」だけなので。
+ */
+async function patchDeliverableRoute(ctx: Ctx, m: RegExpExecArray): Promise<void> {
+  const db = requireDb(ctx);
+  const project = projectOr404(db, decodeSegment(m[1]));
+  const id = assertId(Number(m[2]));
+  const body = await readJson(ctx);
+  const deliverable = updateDeliverable(db, project.projectId, id, {
+    ...("title" in body ? { title: assertTitle(body.title) } : {}),
+    ...("ref" in body ? { ref: optText(body.ref, "ref", 2000) } : {}),
+    ...("kind" in body ? { kind: optText(body.kind, "kind", 32) } : {}),
+    // null は紐付けを外す。存在しないカードは repos が NOT_FOUND を出す。
+    ...("cardId" in body ? { cardId: body.cardId === null ? null : assertId(Number(body.cardId), "cardId") } : {}),
+  }, ACTOR);
+  sendJson(ctx, 200, ok({ deliverable }));
 }
 
 async function deleteDeliverableRoute(ctx: Ctx, m: RegExpExecArray): Promise<void> {
@@ -1335,6 +1354,7 @@ const routes: Route[] = [
   { m: "DELETE", re: /^\/api\/dependencies$/, h: deleteDependency },
   { m: "GET", re: /^\/api\/deliverables$/, h: getDeliverables },
   { m: "POST", re: /^\/api\/deliverables$/, h: postDeliverable },
+  { m: "PATCH", re: /^\/api\/deliverables\/([^/]+)\/(\d+)$/, h: patchDeliverableRoute },
   { m: "DELETE", re: /^\/api\/deliverables\/([^/]+)\/(\d+)$/, h: deleteDeliverableRoute },
   { m: "GET", re: /^\/api\/deliverables\/([^/]+)\/(\d+)\/file$/, h: (c, m) => sendFileBytes(c, deliverableRef(c, m)) },
   { m: "GET", re: /^\/api\/deliverables\/([^/]+)\/(\d+)\/view$/, h: (c, m) => sendFileView(c, deliverableRef(c, m)) },

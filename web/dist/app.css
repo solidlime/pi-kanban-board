@@ -998,22 +998,37 @@ a.chip:hover {
 }
 .rv-tc .rv-thumb {
   width: 100%;
-  height: calc(var(--rv-tw,180px)*0.54);
+  height: auto;
+  aspect-ratio: 50/27;
   margin: 0;
 }
 .rv-tc .rv-dim {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: calc(var(--rv-tw,180px)*0.54);
+  aspect-ratio: 50/27;
   border: 1px dashed var(--line);
   border-radius: 6px;
 }
 .rv-tc .rv-title {
   font-size: 12.5px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.rv-fname {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.rv-attach {
+  width: 100%;
+  font-size: 11.5px;
+  min-width: 0;
 }
 .rv-tmeta {
   display: flex;
@@ -2100,9 +2115,6 @@ button.chip {
     width: auto;
     min-width: 0;
     min-height: 36px;
-  }
-  .rv-thumbs {
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   }
   .v-open {
     min-height: 36px;

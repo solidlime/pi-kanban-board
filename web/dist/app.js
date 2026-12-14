@@ -68,6 +68,7 @@ var deleteCard = (project, id, body) => req("DELETE", cardPath(project, id), bod
 var getTimeline = (project, limit = 200) => req("GET", `/api/timeline?project=${p(project)}&limit=${p(String(limit))}`);
 var getDeliverables = (project) => req("GET", `/api/deliverables?project=${p(project)}`);
 var createDeliverable = (body) => req("POST", "/api/deliverables", body);
+var updateDeliverable = (project, id, patch) => req("PATCH", `/api/deliverables/${p(project)}/${p(String(id))}`, patch);
 var deleteDeliverable = (project, id) => req("DELETE", `/api/deliverables/${p(project)}/${p(String(id))}`);
 var addDependency = (body) => req("POST", "/api/dependencies", body);
 var removeDependency = (project, fromCard, toCard, type = "blocks") => req(
@@ -1509,7 +1510,8 @@ function labelValue(card, prefix) {
 }
 function renderReview(view2, s) {
   const filter = s.delivFilter.trim().toLowerCase();
-  const cards = Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => filter ? l.toLowerCase().includes(filter) : l.toLowerCase().startsWith("review:"))).sort((a, b) => a.id - b.id);
+  const dir = s.delSort === "old" ? 1 : -1;
+  const cards = Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => filter ? l.toLowerCase().includes(filter) : l.toLowerCase().startsWith("review:"))).sort((a, b) => (a.id - b.id) * dir);
   const sig = JSON.stringify([
     s.projectId,
     s.delivFilter,
@@ -1620,26 +1622,57 @@ function renderReviewThumbs(view2, s, cards, filter) {
     else cell.append(cardRefThumb(card) ?? el3("div", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
     const title = el3("div", "rv-title", card.title);
     title.title = card.title;
+    const name = refRow(linked[0]?.ref || card.ref || "");
     const meta = el3("div", "rv-tmeta");
+    meta.append(el3("span", "chip cid", "#" + card.id));
     const run = labelValue(card, "run:");
     if (run) meta.append(el3("span", "chip run", run));
     meta.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
     const segs = el3("div", "rv-verdict");
     segs.append(...verdictSegs(view2, card, key));
-    cell.append(title, meta, segs, bodyInput(view2, card, key));
+    cell.append(title, ...name ? [name] : [], meta, segs, bodyInput(view2, card, key));
     rvRows.set(key, cell);
     view2.delivThumbs.append(cell);
   }
   const used = /* @__PURE__ */ new Set();
   for (const c of Object.values(s.cards)) for (const d of previewFor(c, s.deliverables)) used.add(d.id);
-  for (const d of s.deliverables) {
+  const dir = s.delSort === "old" ? 1 : -1;
+  for (const d of [...s.deliverables].sort((a, b) => (a.id - b.id) * dir)) {
     if (used.has(d.id)) continue;
     const cell = el3("div", "rv-tc orphan");
     const title = el3("div", "rv-title", d.title);
     title.title = d.title;
-    cell.append(title, thumbButton(d, [d], 0));
+    const name = refRow(d.ref);
+    cell.append(title, ...name ? [name] : [], thumbButton(d, [d], 0), attachSelect(view2, s, d));
     view2.delivThumbs.append(cell);
   }
+}
+function refName(ref) {
+  return (ref ?? "").trim().split(/[\\/]/).filter(Boolean).pop() ?? "";
+}
+function refRow(ref) {
+  const name = refName(ref);
+  if (!name) return null;
+  const row = el3("div", "rv-fname", name);
+  row.title = name;
+  return row;
+}
+function attachSelect(view2, s, d) {
+  const sel = el3("select", "rv-attach");
+  sel.setAttribute("aria-label", "\u30AB\u30FC\u30C9\u306B\u7D10\u4ED8\u3051");
+  const ph = el3("option", void 0, "\u30AB\u30FC\u30C9\u306B\u7D10\u4ED8\u3051\u2026");
+  ph.value = "";
+  sel.append(ph);
+  for (const c of Object.values(s.cards).sort((a, b) => a.id - b.id)) {
+    const o = el3("option", void 0, "#" + c.id + " " + c.title);
+    o.value = String(c.id);
+    sel.append(o);
+  }
+  sel.addEventListener("change", () => {
+    const id = Number(sel.value);
+    if (sel.value && Number.isFinite(id)) view2.h.onAttachDeliverable(d.id, id);
+  });
+  return sel;
 }
 function previewFor(card, deliverables) {
   const linked = deliverables.filter((d) => d.cardId === card.id);
@@ -1655,45 +1688,54 @@ function cardRefThumb(card) {
   const open = el3("button", "rv-thumb");
   open.type = "button";
   open.title = card.title;
+  const video = REF_VIDEO.test(ref);
   if (REF_IMAGE.test(ref)) {
     const img = el3("img");
     img.loading = "lazy";
     img.src = src;
     img.alt = card.title;
     open.append(img);
-  } else if (REF_VIDEO.test(ref)) {
-    const vid = el3("video");
-    vid.muted = true;
-    vid.preload = "metadata";
-    vid.src = src;
-    open.append(vid);
+  } else if (video) {
+    open.append(videoThumb(src));
+    open.title = card.title + "\uFF08\u30C0\u30D6\u30EB\u30AF\u30EA\u30C3\u30AF\u3067\u62E1\u5927\uFF09";
   } else {
     open.append(el3("span", "chip kind", "ref"));
   }
   const name = ref.split(/[\\/]/).pop() || ref;
-  open.addEventListener("click", () => theViewer().open([{ title: card.title, name, fileSrc: src, viewSrc: src }], 0));
+  open.addEventListener(
+    video ? "dblclick" : "click",
+    () => theViewer().open([{ title: card.title, name, fileSrc: src, viewSrc: src }], 0)
+  );
   return open;
+}
+function videoThumb(src) {
+  const vid = el3("video");
+  vid.controls = true;
+  vid.playsInline = true;
+  vid.preload = "metadata";
+  vid.src = src;
+  vid.addEventListener("click", (e) => e.stopPropagation());
+  return vid;
 }
 function thumbButton(d, list, index) {
   const open = el3("button", "rv-thumb");
   open.type = "button";
   open.title = d.title;
+  const src = deliverableFileSrc(d.projectId, d.id);
+  const video = REF_VIDEO.test(d.ref);
   if (REF_IMAGE.test(d.ref)) {
     const img = el3("img");
     img.loading = "lazy";
-    img.src = deliverableFileSrc(d.projectId, d.id);
+    img.src = src;
     img.alt = d.title;
     open.append(img);
-  } else if (REF_VIDEO.test(d.ref)) {
-    const vid = el3("video");
-    vid.muted = true;
-    vid.preload = "metadata";
-    vid.src = deliverableFileSrc(d.projectId, d.id);
-    open.append(vid);
+  } else if (video) {
+    open.append(videoThumb(src));
+    open.title = d.title + "\uFF08\u30C0\u30D6\u30EB\u30AF\u30EA\u30C3\u30AF\u3067\u62E1\u5927\uFF09";
   } else {
     open.append(el3("span", "chip kind", d.kind));
   }
-  open.addEventListener("click", () => theViewer().open(deliverableItems(list), index));
+  open.addEventListener(video ? "dblclick" : "click", () => theViewer().open(deliverableItems(list), index));
   return open;
 }
 function delivCell(s, card) {
@@ -3332,6 +3374,18 @@ async function doRemoveDep(projectId, from, to, type) {
   await loadBoard();
   return true;
 }
+async function doAttachDeliverable(deliverableId, cardId) {
+  const project = store.projectId;
+  if (!project) return;
+  try {
+    await updateDeliverable(project, deliverableId, { cardId });
+    store.error = null;
+  } catch (e) {
+    store.error = describe(e);
+    showToast(view, describe(e));
+  }
+  await loadBoard();
+}
 async function doAddDeliverable(title, cardId) {
   const project = store.projectId;
   if (!project) {
@@ -3751,6 +3805,9 @@ var view = mount(root, {
   },
   onVerdict: (key, label) => doVerdict(key, label),
   onComment: doComment,
+  onAttachDeliverable: (deliverableId, cardId) => {
+    void doAttachDeliverable(deliverableId, cardId);
+  },
   onToggleFocusQuery: (on) => {
     store.qFocus = on;
     render();

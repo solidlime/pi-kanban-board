@@ -219,9 +219,13 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-tc.picked{border-color:var(--accent-line);box-shadow:inset 2px 0 0 var(--accent)}
 /* 孤立成果物: カードに紐付かないもの。破線で「判定の対象ではない」ことを示す。 */
 .rv-tc.orphan{border-style:dashed}
-.rv-tc .rv-thumb{width:100%;height:calc(var(--rv-tw,180px)*0.54);margin:0}
-.rv-tc .rv-dim{display:flex;align-items:center;justify-content:center;height:calc(var(--rv-tw,180px)*0.54);border:1px dashed var(--line);border-radius:6px}
-.rv-tc .rv-title{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-tc .rv-thumb{width:100%;height:auto;aspect-ratio:50/27;margin:0}
+.rv-tc .rv-dim{display:flex;align-items:center;justify-content:center;aspect-ratio:50/27;border:1px dashed var(--line);border-radius:6px}
+/* 2 行まで折り返す: 1 行省略では長いファイル名・タイトルが読めない。表側の .rv-title は触らない。 */
+.rv-tc .rv-title{font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+/* ファイル名の 1 行（口頭ではカード番号とファイル名で伝わるので、セルに出しておく）。 */
+.rv-fname{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-attach{width:100%;font-size:11.5px;min-width:0}
 .rv-tmeta{display:flex;flex-wrap:wrap;gap:4px}
 .rv-ev{display:flex;flex-direction:column;gap:4px;max-height:60vh;overflow-y:auto;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
 .rv-ev-row{display:flex;flex-wrap:wrap;gap:6px;padding:4px 6px;border-radius:6px;background:var(--card-2)}
@@ -464,7 +468,6 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .d-foot select{max-width:45vw}
   .p-add button{min-height:36px}
   .rv-bar .p-add input{width:auto;min-width:0;min-height:36px}
-  .rv-thumbs{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
   .v-open{min-height:36px}
   /* ヘッダーは 390px では固定費。畳まない（全ボタン常設）代わりに高さだけ落とす。
      44px の汎用規則と特異度が並ぶので、必ずその後に置くこと。 */
