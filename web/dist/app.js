@@ -75,15 +75,6 @@ var removeDependency = (project, fromCard, toCard, type = "blocks") => req(
   `/api/dependencies?project=${p(project)}&from=${p(String(fromCard))}&to=${p(String(toCard))}&type=${p(type)}`
 );
 var patchColumn = (project, columnId, body) => req("PATCH", `/api/columns/${p(project)}/${p(columnId)}`, body);
-var viewPath = (project, id) => `/api/views/${p(project)}/${p(String(id))}`;
-var getViews = (project) => req("GET", `/api/views?project=${p(project)}`);
-var createView = (body) => req("POST", "/api/views", body);
-var deleteView = (project, id) => req("DELETE", viewPath(project, id));
-var templatePath = (project, id) => `/api/templates/${p(project)}/${p(String(id))}`;
-var getTemplates = (project) => req("GET", `/api/templates?project=${p(project)}`);
-var createTemplate = (body) => req("POST", "/api/templates", body);
-var useTemplate = (project, id, body = {}) => req("POST", templatePath(project, id), body);
-var deleteTemplate = (project, id) => req("DELETE", templatePath(project, id));
 var attachQuery = (project, target) => {
   const base = `/api/attachments?project=${p(project)}`;
   if (!target) return base;
@@ -156,8 +147,6 @@ function createStore() {
     attachments: [],
     locks: [],
     loop: null,
-    templates: [],
-    views: [],
     generation: null,
     buildHash: null,
     version: null,
@@ -190,8 +179,6 @@ function resetBoard(s, projectId) {
   s.attachments = [];
   s.locks = [];
   s.loop = null;
-  s.templates = [];
-  s.views = [];
   s.graphLayout = null;
   s.graph = false;
   s.gantt = false;
@@ -893,14 +880,6 @@ function mount(root2, h) {
   ganttBtn.type = "button";
   ganttBtn.title = "due\u30FB\u79FB\u52D5\u30FB\u5B8C\u4E86\u304B\u3089\u6642\u9593\u306E\u68D2\u3092\u51FA\u3059\uFF08\u8AAD\u307F\u53D6\u308A\u5C02\u7528\uFF09";
   ganttBtn.addEventListener("click", () => h.onToggleGantt());
-  const viewsBtn = el3("button", "toggle", "\u30D3\u30E5\u30FC");
-  viewsBtn.type = "button";
-  viewsBtn.title = "\u4FDD\u5B58\u3057\u305F\u691C\u7D22\u30D3\u30E5\u30FC";
-  viewsBtn.addEventListener("click", () => h.onTogglePane("views"));
-  const templatesBtn = el3("button", "toggle", "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8");
-  templatesBtn.type = "button";
-  templatesBtn.title = "\u30AB\u30FC\u30C9\u306E\u96DB\u5F62";
-  templatesBtn.addEventListener("click", () => h.onTogglePane("templates"));
   const notifBtn = el3("button", "toggle notif", "\u901A\u77E5");
   notifBtn.type = "button";
   notifBtn.title = "\u8B66\u544A\u30FB\u901A\u77E5\u3092\u958B\u304F";
@@ -958,14 +937,9 @@ function mount(root2, h) {
     graphBtn,
     ganttBtn,
     sep(),
-    templatesBtn,
-    viewsBtn,
-    sep(),
-    themeBtn,
-    densityBtn,
     status
   );
-  top.append(brand, pick2, searchWrap, el3("div", "grow"), spin, notifBtn, tools);
+  top.append(brand, pick2, searchWrap, el3("div", "grow"), spin, notifBtn, themeBtn, densityBtn, tools);
   const parkPanels = () => {
     root2.style.setProperty("--top-h", `${top.offsetHeight}px`);
   };
@@ -1161,8 +1135,6 @@ function mount(root2, h) {
     aside.append(head, body);
     return { aside, body };
   };
-  const tplPane = mkPane("\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8", () => h.onTogglePane("templates"));
-  const viewPane = mkPane("\u30D3\u30E5\u30FC", () => h.onTogglePane("views"));
   const notifPane = mkPane("\u901A\u77E5", () => h.onTogglePane("notifications"));
   root2.append(
     top,
@@ -1175,8 +1147,6 @@ function mount(root2, h) {
     graph,
     gantt,
     focus,
-    tplPane.aside,
-    viewPane.aside,
     notifPane.aside,
     band,
     toast
@@ -1215,8 +1185,6 @@ function mount(root2, h) {
     overviewBtn,
     graphBtn,
     ganttBtn,
-    viewsBtn,
-    templatesBtn,
     loopBar,
     loopStatus,
     loopText,
@@ -1232,10 +1200,8 @@ function mount(root2, h) {
     locks: locksBar,
     locksText,
     locksSig: "",
-    paneTemplates: tplPane.aside,
-    paneViews: viewPane.aside,
     paneNotif: notifPane.aside,
-    paneSig: { templates: "", views: "", notif: "" },
+    paneSig: { notif: "" },
     cols: /* @__PURE__ */ new Map(),
     cards: /* @__PURE__ */ new Map(),
     focusRows: /* @__PURE__ */ new Map(),
@@ -1805,111 +1771,6 @@ function renderNotifications(view2, s) {
     body.append(sec);
   }
 }
-function renderTemplates(view2, s) {
-  if (view2.paneTemplates.hidden) {
-    view2.paneSig.templates = "";
-    return;
-  }
-  const sig = [s.projectId, ...s.templates.map((t) => `${t.id}:${t.name}:${t.title}:${t.columnId ?? ""}`)].join("");
-  if (view2.paneSig.templates === sig) return;
-  view2.paneSig.templates = sig;
-  const body = paneBody(view2.paneTemplates);
-  body.textContent = "";
-  if (!s.templates.length) {
-    body.append(el3("div", "p-empty", "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306F\u307E\u3060\u306A\u3044\uFF08\u30AB\u30FC\u30C9\u3092\u958B\u3044\u3066\u300C\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u5316\u300D\uFF09"));
-    return;
-  }
-  const list = el3("div", "p-list");
-  for (const t of s.templates) {
-    const row = el3("div", "p-row");
-    const main = el3("div", "p-main");
-    const title = el3("div", "p-title", t.name);
-    title.title = t.name;
-    main.append(title);
-    const sub = el3("div", "p-sub");
-    sub.append(el3("span", "chip", t.title));
-    sub.append(el3("span", "chip", `p${t.priority}`));
-    if (t.columnId) sub.append(el3("span", "chip", s.columns[t.columnId]?.name ?? t.columnId));
-    main.append(sub);
-    const use = el3("button", "link", "\u4F7F\u3046");
-    use.type = "button";
-    use.title = "\u3053\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089\u30AB\u30FC\u30C9\u3092\u4F5C\u308B";
-    use.addEventListener("click", () => view2.h.onUseTemplate(t.id));
-    const rm = el3("button", "ic", "\xD7");
-    rm.type = "button";
-    rm.title = "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u3092\u524A\u9664";
-    rm.addEventListener("click", () => view2.h.onDeleteTemplate(t.id));
-    row.append(main, use, rm);
-    list.append(row);
-  }
-  body.append(list);
-}
-function renderViews(view2, s) {
-  if (view2.paneViews.hidden) {
-    view2.paneSig.views = "";
-    return;
-  }
-  let body = paneBody(view2.paneViews);
-  if (body.dataset.built !== "1") {
-    body.dataset.built = "1";
-    body.textContent = "";
-    const form = el3("form", "p-add");
-    const nameInput2 = el3("input");
-    nameInput2.setAttribute("aria-label", "view name");
-    const save = el3("button", void 0, "\u4FDD\u5B58");
-    save.type = "submit";
-    form.append(nameInput2, save);
-    form.addEventListener("submit", (ev) => {
-      ev.preventDefault();
-      const name = nameInput2.value.trim();
-      if (!name) return;
-      void view2.h.onSaveView(name).then((ok) => {
-        if (ok) nameInput2.value = "";
-      });
-    });
-    const focus = el3("label", "ce-focus");
-    const box = el3("input");
-    box.type = "checkbox";
-    box.addEventListener("change", () => view2.h.onToggleFocusQuery(box.checked));
-    focus.append(box, el3("span", void 0, "\u30DC\u30FC\u30C9\u3082\u3053\u306E\u6761\u4EF6\u3067\u7D5E\u308A\u8FBC\u3080"));
-    body.append(form, focus, el3("div", "p-list"));
-  }
-  const nameInput = body.querySelector(".p-add input");
-  if (nameInput instanceof HTMLInputElement) nameInput.placeholder = s.q ? `\u300C${s.q}\u300D\u3092\u30D3\u30E5\u30FC\u3068\u3057\u3066\u4FDD\u5B58` : "\u30D3\u30E5\u30FC\u540D";
-  const focusLabel = body.querySelector(".ce-focus");
-  if (focusLabel instanceof HTMLElement) {
-    focusLabel.hidden = !s.q;
-    const box = focusLabel.querySelector("input");
-    if (box instanceof HTMLInputElement) box.checked = s.qFocus;
-  }
-  const sig = [s.projectId, ...s.views.map((v) => `${v.id}:${v.name}:${v.query.q ?? ""}:${v.query.focus ? 1 : 0}`)].join("");
-  if (view2.paneSig.views === sig) return;
-  view2.paneSig.views = sig;
-  const list = body.querySelector(".p-list");
-  if (!(list instanceof HTMLElement)) return;
-  list.textContent = "";
-  if (!s.views.length) list.append(el3("div", "p-empty", "\u30D3\u30E5\u30FC\u306F\u307E\u3060\u306A\u3044"));
-  for (const v of s.views) {
-    const row = el3("div", "p-row");
-    const main = el3("div", "p-main");
-    const title = el3("div", "p-title", v.name);
-    title.title = v.name;
-    main.append(title);
-    const sub = el3("div", "p-sub");
-    sub.append(el3("span", "chip", v.query.q ? `q: ${v.query.q}` : "\u6761\u4EF6\u306A\u3057"));
-    if (v.query.focus) sub.append(el3("span", "chip", "\u7D5E\u308A\u8FBC\u307F"));
-    main.append(sub);
-    const apply = el3("button", "link", "\u9069\u7528");
-    apply.type = "button";
-    apply.addEventListener("click", () => view2.h.onApplyView(v.id));
-    const rm = el3("button", "ic", "\xD7");
-    rm.type = "button";
-    rm.title = "\u30D3\u30E5\u30FC\u3092\u524A\u9664";
-    rm.addEventListener("click", () => view2.h.onDeleteView(v.id));
-    row.append(main, apply, rm);
-    list.append(row);
-  }
-}
 function renderOverview(view2, s) {
   view2.overview.hidden = !s.overview;
   if (!s.overview) {
@@ -2248,12 +2109,8 @@ function renderView(view2, s) {
       onOpen: (card) => view2.h.onOpen(cardKey(card.projectId, card.id))
     });
   }
-  view2.paneTemplates.hidden = s.pane !== "templates" || !s.projectId;
-  view2.paneViews.hidden = s.pane !== "views" || !s.projectId;
   view2.paneNotif.hidden = s.pane !== "notifications" || !s.projectId;
   renderNotifications(view2, s);
-  renderTemplates(view2, s);
-  renderViews(view2, s);
   renderFocus(view2, s);
   if (s.focus || s.graph || s.overview || s.gantt) view2.board.hidden = true;
   if (s.graph || s.overview || s.gantt) view2.focus.hidden = true;
@@ -2266,8 +2123,6 @@ function renderView(view2, s) {
   toggle(view2.graphBtn, s.graph && !s.overview);
   toggle(view2.ganttBtn, s.gantt && !s.overview && !s.graph);
   toggle(view2.searchAllBtn, s.searchAll);
-  toggle(view2.viewsBtn, s.pane === "views");
-  toggle(view2.templatesBtn, s.pane === "templates");
   toggle(view2.notifBtn, s.pane === "notifications");
   if (view2.q.value !== s.q) view2.q.value = s.q;
 }
@@ -2516,17 +2371,11 @@ function mountDetail(root2, h) {
   moveSel.setAttribute("aria-label", "move to column");
   const delBtn = el4("button", "danger", "\u524A\u9664");
   delBtn.type = "button";
-  const tplBtn = el4("button", "ghost", "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u5316");
-  tplBtn.type = "button";
-  tplBtn.title = "\u3053\u306E\u30AB\u30FC\u30C9\u306E\u5185\u5BB9\u3092\u96DB\u5F62\u3068\u3057\u3066\u4FDD\u5B58";
-  tplBtn.addEventListener("click", () => {
-    if (key) h.onTemplateFromCard(key);
-  });
   const cancelBtn = el4("button", "ghost", "\u9589\u3058\u308B");
   cancelBtn.type = "button";
   const saveBtn = el4("button", "primary", "\u4FDD\u5B58");
   saveBtn.type = "button";
-  foot.append(el4("div", "grow"), tplBtn, moveSel, delBtn, cancelBtn, saveBtn);
+  foot.append(el4("div", "grow"), moveSel, delBtn, cancelBtn, saveBtn);
   dlg.append(head, grid, depSec, dvSec, atSec, tlSec, foot);
   root2.append(dlg);
   const viewer = sharedViewer();
@@ -3399,40 +3248,10 @@ async function loadGraph() {
   }
   render();
 }
-async function loadTemplates() {
-  const project = store.projectId;
-  if (!project) return;
-  try {
-    const { templates } = await getTemplates(project);
-    if (store.projectId !== project) return;
-    store.templates = templates;
-    store.error = null;
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-  }
-  render();
-}
-async function loadViews() {
-  const project = store.projectId;
-  if (!project) return;
-  try {
-    const { views } = await getViews(project);
-    if (store.projectId !== project) return;
-    store.views = views;
-    store.error = null;
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-  }
-  render();
-}
 function openPane(pane) {
   store.pane = store.pane === pane ? "none" : pane;
   saveUi(store);
   render();
-  if (store.pane === "templates") void loadTemplates();
-  else if (store.pane === "views") void loadViews();
 }
 async function doEditColumn(columnId, patch) {
   const project = store.projectId;
@@ -3455,115 +3274,6 @@ async function doEditColumn(columnId, patch) {
     render();
     return message;
   }
-}
-async function doUseTemplate(id) {
-  const project = store.projectId;
-  if (!project) return;
-  try {
-    const { card } = await useTemplate(project, id);
-    upsertCard(store, card);
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-    render();
-    return;
-  }
-  await loadBoard();
-  showToast(view, "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089\u30AB\u30FC\u30C9\u3092\u4F5C\u6210\u3057\u305F");
-}
-async function doDeleteTemplate(id) {
-  const project = store.projectId;
-  if (!project) return;
-  try {
-    await deleteTemplate(project, id);
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-    render();
-    return;
-  }
-  await loadTemplates();
-}
-async function doSaveTemplate(key) {
-  const cur = cardOf(key);
-  if (!cur) {
-    showToast(view, "\u5225\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u30AB\u30FC\u30C9\u3067\u3059\u3002\u518D\u8AAD\u307F\u8FBC\u307F\u3057\u307E\u3059\u3002");
-    await loadBoard();
-    return false;
-  }
-  const { card, projectId } = cur;
-  const asked = window.prompt("\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u540D", card.title);
-  if (asked === null) return false;
-  const name = asked.trim();
-  if (!name) {
-    showToast(view, "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u540D\u306F\u7A7A\u306B\u3067\u304D\u306A\u3044");
-    return false;
-  }
-  try {
-    await createTemplate({
-      project: projectId,
-      name,
-      title: card.title,
-      body: card.body ?? "",
-      columnId: card.columnId,
-      priority: card.priority,
-      ...card.labels && card.labels.length ? { labels: card.labels } : {}
-    });
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-    render();
-    return false;
-  }
-  store.pane = "templates";
-  saveUi(store);
-  await loadTemplates();
-  showToast(view, "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306B\u4FDD\u5B58\u3057\u305F");
-  return true;
-}
-async function doSaveView(name) {
-  const project = store.projectId;
-  if (!project) {
-    showToast(view, "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044");
-    return false;
-  }
-  try {
-    await createView({
-      project,
-      name,
-      query: { ...store.q.trim() ? { q: store.q.trim() } : {}, ...store.qFocus ? { focus: true } : {} }
-    });
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-    render();
-    return false;
-  }
-  await loadViews();
-  return true;
-}
-async function doDeleteView(id) {
-  const project = store.projectId;
-  if (!project) return;
-  try {
-    await deleteView(project, id);
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-    render();
-    return;
-  }
-  await loadViews();
-}
-function doApplyView(id) {
-  const view_ = store.views.find((v) => v.id === id);
-  if (!view_) return;
-  store.q = view_.query.q ?? "";
-  store.qFocus = Boolean(view_.query.focus);
-  store.hits = null;
-  if (store.q) void runSearch(store.q);
-  else render();
-  showToast(view, store.qFocus ? "\u30D3\u30E5\u30FC\u3092\u9069\u7528\uFF08\u30DC\u30FC\u30C9\u3092\u7D5E\u308A\u8FBC\u307F\uFF09" : "\u30D3\u30E5\u30FC\u3092\u9069\u7528");
 }
 async function doLoop(action) {
   const project = store.projectId;
@@ -3732,17 +3442,6 @@ var view = mount(root, {
     if (store.graph) void loadGraph();
   },
   onEditColumn: (columnId, patch) => doEditColumn(columnId, patch),
-  onUseTemplate: (id) => {
-    void doUseTemplate(id);
-  },
-  onDeleteTemplate: (id) => {
-    void doDeleteTemplate(id);
-  },
-  onApplyView: (id) => doApplyView(id),
-  onSaveView: (name) => doSaveView(name),
-  onDeleteView: (id) => {
-    void doDeleteView(id);
-  },
   onLoop: (action) => {
     void doLoop(action);
   },
@@ -3766,9 +3465,6 @@ var detail = mountDetail(root, {
   onUploadAttachment: (key, file) => doUpload(key, file),
   onDeleteAttachment: (projectId, id) => doDeleteAttachment(projectId, id),
   onUploadDeliverableAttachment: (deliverableId, file) => doUploadDeliverable(deliverableId, file),
-  onTemplateFromCard: (key) => {
-    void doSaveTemplate(key);
-  },
   onSessions: (projectId) => getSessions(projectId).then((r) => r.sessions),
   notify: (message) => showToast(view, message)
 });

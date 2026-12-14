@@ -27,8 +27,6 @@ export interface DetailHandlers {
   onUploadAttachment(key: CardKey, file: File): Promise<boolean>;
   onDeleteAttachment(projectId: string, id: number): Promise<boolean>;
   onUploadDeliverableAttachment(deliverableId: number, file: File): Promise<boolean>;
-  /** Snapshot this card's fields as a card template. */
-  onTemplateFromCard(key: CardKey): void;
   /** The pi sessions of this board's cwd, for the session-name picker. */
   onSessions(projectId: string): Promise<SessionRef[]>;
   notify(message: string): void;
@@ -214,15 +212,11 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
   moveSel.setAttribute('aria-label', 'move to column');
   const delBtn = el('button', 'danger', '削除');
   delBtn.type = 'button';
-  const tplBtn = el('button', 'ghost', 'テンプレート化');
-  tplBtn.type = 'button';
-  tplBtn.title = 'このカードの内容を雛形として保存';
-  tplBtn.addEventListener('click', () => { if (key) h.onTemplateFromCard(key); });
   const cancelBtn = el('button', 'ghost', '閉じる');
   cancelBtn.type = 'button';
   const saveBtn = el('button', 'primary', '保存');
   saveBtn.type = 'button';
-  foot.append(el('div', 'grow'), tplBtn, moveSel, delBtn, cancelBtn, saveBtn);
+  foot.append(el('div', 'grow'), moveSel, delBtn, cancelBtn, saveBtn);
 
   dlg.append(head, grid, depSec, dvSec, atSec, tlSec, foot);
   root.append(dlg);

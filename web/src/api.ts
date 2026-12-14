@@ -1,8 +1,8 @@
 // Typed-ish client for the frozen v2 HTTP surface.
 // Every call returns the envelope's `data`; failures throw ApiError so the UI has one shape to show.
 import type {
-  BoardSnapshot, Card, ColumnDef, Deliverable, Dependency, Project, SavedView, CardTemplate, Attachment,
-  LoopState, Notification, SearchHit, GraphLayout, OverviewRow, ViewQuery,
+  BoardSnapshot, Card, ColumnDef, Deliverable, Dependency, Project, Attachment,
+  LoopState, Notification, SearchHit, GraphLayout, OverviewRow,
 } from '../../src/shared/dto.js';
 import type { TimelineEvent } from '../../src/shared/events.js';
 import type {
@@ -12,7 +12,7 @@ import type {
 
 export type {
   BoardSnapshot, Card, ColumnDef, Deliverable, Dependency, Project, Meta, ProjectRef, TimelineEvent,
-  SavedView, CardTemplate, Attachment, LoopState, Notification, SearchHit, GraphLayout, OverviewRow, ViewQuery,
+  Attachment, LoopState, Notification, SearchHit, GraphLayout, OverviewRow,
 };
 
 export class ApiError extends Error {
@@ -130,36 +130,6 @@ export const removeDependency = (project: string, fromCard: number, toCard: numb
 
 export const patchColumn = (project: string, columnId: string, body: { name?: string; wipLimit?: number | null; ord?: number }) =>
   req<{ column: ColumnDef }>('PATCH', `/api/columns/${p(project)}/${p(columnId)}`, body);
-
-const viewPath = (project: string, id: number) => `/api/views/${p(project)}/${p(String(id))}`;
-
-export const getViews = (project: string) => req<{ views: SavedView[] }>('GET', `/api/views?project=${p(project)}`);
-
-export const createView = (body: { project: string; name: string; query?: ViewQuery }) =>
-  req<{ view: SavedView }>('POST', '/api/views', body);
-
-export const patchView = (project: string, id: number, body: { name?: string; query?: ViewQuery }) =>
-  req<{ view: SavedView }>('PATCH', viewPath(project, id), body);
-
-export const deleteView = (project: string, id: number) =>
-  req<{ deleted: { projectId: string; id: number } }>('DELETE', viewPath(project, id));
-
-const templatePath = (project: string, id: number) => `/api/templates/${p(project)}/${p(String(id))}`;
-
-export const getTemplates = (project: string) =>
-  req<{ templates: CardTemplate[] }>('GET', `/api/templates?project=${p(project)}`);
-
-export const createTemplate = (body: {
-  project: string; name: string; title: string; body?: string;
-  columnId?: string; priority?: number; labels?: string[];
-}) => req<{ template: CardTemplate }>('POST', '/api/templates', body);
-
-/** Instantiate a template: one POST yields a real card. */
-export const useTemplate = (project: string, id: number, body: { columnId?: string } = {}) =>
-  req<{ card: Card }>('POST', templatePath(project, id), body);
-
-export const deleteTemplate = (project: string, id: number) =>
-  req<{ deleted: { projectId: string; id: number } }>('DELETE', templatePath(project, id));
 
 /** `target` picks the owner: an attachment belongs to exactly one card or deliverable. */
 export type AttachmentTarget = { cardId: number } | { deliverableId: number };

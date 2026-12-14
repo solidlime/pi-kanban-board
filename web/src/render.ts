@@ -52,18 +52,13 @@ export interface Handlers {
   onToggleSearchAll(): void;
   onToggleGantt(): void;
   onGanttScale(scale: GanttScale): void;
-  onTogglePane(pane: 'templates' | 'views' | 'notifications'): void;
+  onTogglePane(pane: 'notifications'): void;
   onToggleOverview(): void;
   onToggleGraph(): void;
   /** Narrow the board to cards matching the search box (saved views with focus). */
   onToggleFocusQuery(on: boolean): void;
   /** Resolves the server's complaint (already formatted) or null when the patch was accepted. */
   onEditColumn(columnId: string, patch: { name?: string; wipLimit?: number | null }): Promise<string | null>;
-  onUseTemplate(id: number): void;
-  onDeleteTemplate(id: number): void;
-  onApplyView(id: number): void;
-  onSaveView(name: string): Promise<boolean>;
-  onDeleteView(id: number): void;
   onLoop(action: 'start' | 'stop' | 'tick'): void;
 }
 
@@ -126,8 +121,6 @@ export interface View {
   overviewBtn: HTMLButtonElement;
   graphBtn: HTMLButtonElement;
   ganttBtn: HTMLButtonElement;
-  viewsBtn: HTMLButtonElement;
-  templatesBtn: HTMLButtonElement;
   loopBar: HTMLElement;
   loopStatus: HTMLElement;
   loopText: HTMLElement;
@@ -143,10 +136,8 @@ export interface View {
   locks: HTMLElement;
   locksText: HTMLElement;
   locksSig: string;
-  paneTemplates: HTMLElement;
-  paneViews: HTMLElement;
   paneNotif: HTMLElement;
-  paneSig: { templates: string; views: string; notif: string };
+  paneSig: { notif: string };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -413,14 +404,6 @@ export function mount(root: HTMLElement, h: Handlers): View {
   ganttBtn.type = 'button';
   ganttBtn.title = 'due・移動・完了から時間の棒を出す（読み取り専用）';
   ganttBtn.addEventListener('click', () => h.onToggleGantt());
-  const viewsBtn = el('button', 'toggle', 'ビュー');
-  viewsBtn.type = 'button';
-  viewsBtn.title = '保存した検索ビュー';
-  viewsBtn.addEventListener('click', () => h.onTogglePane('views'));
-  const templatesBtn = el('button', 'toggle', 'テンプレート');
-  templatesBtn.type = 'button';
-  templatesBtn.title = 'カードの雛形';
-  templatesBtn.addEventListener('click', () => h.onTogglePane('templates'));
 
   // ---- notifications: per-level counts on the button itself
   const notifBtn = el('button', 'toggle notif', '通知');
@@ -471,9 +454,10 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const sep = (): HTMLElement => el('span', 'sep');
   const tools = el('div', 'tools');
   tools.append(newForm, focusBtn, staleWrap, sep(),
-    overviewBtn, graphBtn, ganttBtn, sep(), templatesBtn, viewsBtn, sep(), themeBtn, densityBtn, status);
+    overviewBtn, graphBtn, ganttBtn, sep(), status);
 
-  top.append(brand, pick, searchWrap, el('div', 'grow'), spin, notifBtn, tools);
+  // Theme and density are presentation, not project scope: they sit in the first row.
+  top.append(brand, pick, searchWrap, el('div', 'grow'), spin, notifBtn, themeBtn, densityBtn, tools);
 
   // The drawers are parked below the header by --top-h. The header wraps, so its height is
   // observed instead of measured once per render pass.
@@ -694,21 +678,19 @@ export function mount(root: HTMLElement, h: Handlers): View {
     aside.append(head, body);
     return { aside, body };
   };
-  const tplPane = mkPane('テンプレート', () => h.onTogglePane('templates'));
-  const viewPane = mkPane('ビュー', () => h.onTogglePane('views'));
   const notifPane = mkPane('通知', () => h.onTogglePane('notifications'));
 
   root.append(top, errBar, loopBar, locksBar, empty, board, overview, graph, gantt, focus,
-    tplPane.aside, viewPane.aside, notifPane.aside, band, toast);
+    notifPane.aside, band, toast);
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
     band, bandCount, bandSort, bandBody, bandSig: '',
-    q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn, viewsBtn, templatesBtn,
+    q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
-    paneTemplates: tplPane.aside, paneViews: viewPane.aside, paneNotif: notifPane.aside,
-    paneSig: { templates: '', views: '', notif: '' },
+    paneNotif: notifPane.aside,
+    paneSig: { notif: '' },
     cols: new Map(), cards: new Map(), focusRows: new Map(), projectSig: '', focusSig: '',
   };
 }
@@ -1323,110 +1305,6 @@ function renderNotifications(view: View, s: Store): void {
   }
 }
 
-function renderTemplates(view: View, s: Store): void {
-  if (view.paneTemplates.hidden) { view.paneSig.templates = ''; return; }
-  const sig = [s.projectId, ...s.templates.map(t => `${t.id}:${t.name}:${t.title}:${t.columnId ?? ''}`)].join('\u0001');
-  if (view.paneSig.templates === sig) return;
-  view.paneSig.templates = sig;
-  const body = paneBody(view.paneTemplates);
-  body.textContent = '';
-  if (!s.templates.length) {
-    body.append(el('div', 'p-empty', 'テンプレートはまだない（カードを開いて「テンプレート化」）'));
-    return;
-  }
-  const list = el('div', 'p-list');
-  for (const t of s.templates) {
-    const row = el('div', 'p-row');
-    const main = el('div', 'p-main');
-    const title = el('div', 'p-title', t.name);
-    title.title = t.name;
-    main.append(title);
-    const sub = el('div', 'p-sub');
-    sub.append(el('span', 'chip', t.title));
-    sub.append(el('span', 'chip', `p${t.priority}`));
-    if (t.columnId) sub.append(el('span', 'chip', s.columns[t.columnId]?.name ?? t.columnId));
-    main.append(sub);
-    const use = el('button', 'link', '使う');
-    use.type = 'button';
-    use.title = 'このテンプレートからカードを作る';
-    use.addEventListener('click', () => view.h.onUseTemplate(t.id));
-    const rm = el('button', 'ic', '×');
-    rm.type = 'button';
-    rm.title = 'テンプレートを削除';
-    rm.addEventListener('click', () => view.h.onDeleteTemplate(t.id));
-    row.append(main, use, rm);
-    list.append(row);
-  }
-  body.append(list);
-}
-
-function renderViews(view: View, s: Store): void {
-  if (view.paneViews.hidden) { view.paneSig.views = ''; return; }
-  // The form and the focus checkbox are built once: rebuilding them on every keystroke would
-  // eat what the user is typing into the name field. Only the list is signature-guarded.
-  let body = paneBody(view.paneViews);
-  if (body.dataset.built !== '1') {
-    body.dataset.built = '1';
-    body.textContent = '';
-    const form = el('form', 'p-add');
-    const nameInput = el('input');
-    nameInput.setAttribute('aria-label', 'view name');
-    const save = el('button', undefined, '保存');
-    save.type = 'submit';
-    form.append(nameInput, save);
-    form.addEventListener('submit', (ev) => {
-      ev.preventDefault();
-      const name = nameInput.value.trim();
-      if (!name) return;
-      void view.h.onSaveView(name).then(ok => { if (ok) nameInput.value = ''; });
-    });
-    const focus = el('label', 'ce-focus');
-    const box = el('input');
-    box.type = 'checkbox';
-    box.addEventListener('change', () => view.h.onToggleFocusQuery(box.checked));
-    focus.append(box, el('span', undefined, 'ボードもこの条件で絞り込む'));
-    body.append(form, focus, el('div', 'p-list'));
-  }
-
-  const nameInput = body.querySelector('.p-add input');
-  if (nameInput instanceof HTMLInputElement) nameInput.placeholder = s.q ? `「${s.q}」をビューとして保存` : 'ビュー名';
-  const focusLabel = body.querySelector('.ce-focus');
-  if (focusLabel instanceof HTMLElement) {
-    focusLabel.hidden = !s.q;
-    const box = focusLabel.querySelector('input');
-    if (box instanceof HTMLInputElement) box.checked = s.qFocus;
-  }
-
-  const sig = [s.projectId, ...s.views.map(v => `${v.id}:${v.name}:${v.query.q ?? ''}:${v.query.focus ? 1 : 0}`)].join('\u0001');
-  if (view.paneSig.views === sig) return;
-  view.paneSig.views = sig;
-  const list = body.querySelector('.p-list');
-  if (!(list instanceof HTMLElement)) return;
-  list.textContent = '';
-
-  if (!s.views.length) list.append(el('div', 'p-empty', 'ビューはまだない'));
-  for (const v of s.views) {
-    const row = el('div', 'p-row');
-    const main = el('div', 'p-main');
-    const title = el('div', 'p-title', v.name);
-    title.title = v.name;
-    main.append(title);
-    const sub = el('div', 'p-sub');
-    sub.append(el('span', 'chip', v.query.q ? `q: ${v.query.q}` : '条件なし'));
-    if (v.query.focus) sub.append(el('span', 'chip', '絞り込み'));
-    main.append(sub);
-    const apply = el('button', 'link', '適用');
-    apply.type = 'button';
-    apply.addEventListener('click', () => view.h.onApplyView(v.id));
-    const rm = el('button', 'ic', '×');
-    rm.type = 'button';
-    rm.title = 'ビューを削除';
-    rm.addEventListener('click', () => view.h.onDeleteView(v.id));
-    row.append(main, apply, rm);
-    list.append(row);
-  }
-}
-
 function renderOverview(view: View, s: Store): void {
   view.overview.hidden = !s.overview;
   if (!s.overview) { view.overviewSig = ''; return; }
@@ -1793,12 +1671,8 @@ export function renderView(view: View, s: Store): void {
       onOpen: card => view.h.onOpen(cardKey(card.projectId, card.id)),
     });
   }
-  view.paneTemplates.hidden = s.pane !== 'templates' || !s.projectId;
-  view.paneViews.hidden = s.pane !== 'views' || !s.projectId;
   view.paneNotif.hidden = s.pane !== 'notifications' || !s.projectId;
   renderNotifications(view, s);
-  renderTemplates(view, s);
-  renderViews(view, s);
   renderFocus(view, s);
   if (s.focus || s.graph || s.overview || s.gantt) view.board.hidden = true;
   if (s.graph || s.overview || s.gantt) view.focus.hidden = true;
@@ -1811,8 +1685,6 @@ export function renderView(view: View, s: Store): void {
   toggle(view.graphBtn, s.graph && !s.overview);
   toggle(view.ganttBtn, s.gantt && !s.overview && !s.graph);
   toggle(view.searchAllBtn, s.searchAll);
-  toggle(view.viewsBtn, s.pane === 'views');
-  toggle(view.templatesBtn, s.pane === 'templates');
   toggle(view.notifBtn, s.pane === 'notifications');
   if (view.q.value !== s.q) view.q.value = s.q;
 }

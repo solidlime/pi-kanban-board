@@ -2,7 +2,7 @@
 // Every mutation is a plain function over one object so a render can be diffed against the last one.
 import type {
   BoardSnapshot, Card, ColumnDef, Deliverable, Dependency, Project,
-  Attachment, CardTemplate, GraphLayout, LoopState, Notification, OverviewRow, SavedView, SearchHit,
+  Attachment, GraphLayout, LoopState, Notification, OverviewRow, SearchHit,
 } from '../../src/shared/dto.js';
 import type { ProjectRef } from '../../src/shared/api.js';
 import type { TimelineEvent } from '../../src/shared/events.js';
@@ -10,7 +10,7 @@ import type { BoardLock, LoopInfo } from './api.js';
 
 export type {
   BoardSnapshot, Card, ColumnDef, Deliverable, Dependency, Project, ProjectRef, TimelineEvent,
-  Attachment, CardTemplate, GraphLayout, LoopState, Notification, OverviewRow, SavedView, SearchHit,
+  Attachment, GraphLayout, LoopState, Notification, OverviewRow, SearchHit,
 };
 
 export type CardKey = string; // `${projectId}#${id}` — never a bare id
@@ -70,8 +70,6 @@ export interface Store {
   /** A6: display only — who holds this board right now. Empty when the endpoint says nothing. */
   locks: BoardLock[];
   loop: LoopInfo | null;
-  templates: CardTemplate[];
-  views: SavedView[];
   generation: string | null;
   buildHash: string | null;
   version: string | null;
@@ -91,7 +89,7 @@ export interface Store {
   vanishing: Set<CardKey>;
 }
 
-export type Pane = 'none' | 'templates' | 'views' | 'notifications';
+export type Pane = 'none' | 'notifications';
 
 export function createStore(): Store {
   return {
@@ -104,7 +102,6 @@ export function createStore(): Store {
     delSort: 'new',
     gantt: false, ganttScale: 'week',
     q: '', hits: null, searchAll: false, qFocus: false, notifications: [], attachments: [], locks: [], loop: null,
-    templates: [], views: [],
     generation: null, buildHash: null, version: null,
     loaded: false, loading: false, error: null, pending: new Set(), selection: new Set(), vanishing: new Set(),
   };
@@ -135,8 +132,6 @@ export function resetBoard(s: Store, projectId: string | null): void {
   s.attachments = [];
   s.locks = [];
   s.loop = null;
-  s.templates = [];
-  s.views = [];
   s.graphLayout = null;
   s.graph = false;
   s.gantt = false;

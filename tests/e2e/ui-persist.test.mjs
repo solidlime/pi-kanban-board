@@ -70,9 +70,14 @@ test("ヘッダーの その他 は無い: 全ボタンが常時 2 行目に並�
   assert.doesNotMatch(render, /その他/, "the disclosure button is gone");
   assert.doesNotMatch(render, /tools\.hidden/, ".tools is a row, not a drawer");
   assert.doesNotMatch(render, /panelBtns|onTogglePanel/, "no panel toggles remain in the header");
-  // Only 履歴 and 成果物 lost their buttons; the two pane entries still have nowhere else to go.
-  assert.match(render, /const templatesBtn = el\('button', 'toggle', 'テンプレート'\);/);
-  assert.match(render, /const viewsBtn = el\('button', 'toggle', 'ビュー'\);/);
+});
+
+test("テンプレート/ビューの画面入口は無い: テーマと密度は 1 行目", () => {
+  assert.doesNotMatch(render, /templatesBtn|viewsBtn/, "the pane toggles are gone from the header");
+  assert.doesNotMatch(render, /paneTemplates|paneViews|renderTemplates|renderViews/, "the panes are gone");
+  assert.doesNotMatch(app, /onTemplateFromCard|onSaveView|doApplyView/, "the handlers are gone too");
+  // Theme and density are not project-scoped, so they belong in the first row.
+  assert.match(render, /top\.append\(brand, pick, searchWrap, el\('div', 'grow'\), spin, notifBtn, themeBtn, densityBtn, tools\);/);
 });
 
 test("成果物の帯は全表示面の後ろに置かれ、project 未選択のときだけ隠れる", () => {

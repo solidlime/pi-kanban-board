@@ -4,7 +4,7 @@ import './styles.css';
 import {
   ApiError, getMeta, getProjects, getBoard, createProject, deleteProject, createCard, moveCard, patchCard, deleteCard,
   getDeliverables, getTimeline, createDeliverable, deleteDeliverable, addDependency, removeDependency,
-  patchColumn, getViews, createView, deleteView, getTemplates, createTemplate, useTemplate, deleteTemplate,
+  patchColumn,
   getAttachments, uploadAttachment, deleteAttachment, searchBoard, getLocks, getNotifications, getGraph, getOverview,
   getLoop, startLoop, stopLoop, tickLoop, getSessions,
 } from './api.js';
@@ -582,43 +582,11 @@ async function loadGraph(): Promise<void> {
   render();
 }
 
-async function loadTemplates(): Promise<void> {
-  const project = store.projectId;
-  if (!project) return;
-  try {
-    const { templates } = await getTemplates(project);
-    if (store.projectId !== project) return;
-    store.templates = templates;
-    store.error = null;
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-  }
-  render();
-}
-
-async function loadViews(): Promise<void> {
-  const project = store.projectId;
-  if (!project) return;
-  try {
-    const { views } = await getViews(project);
-    if (store.projectId !== project) return;
-    store.views = views;
-    store.error = null;
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-  }
-  render();
-}
-
 /** One pane at a time: the deliverables panel and the overlay panes share the right edge. */
 function openPane(pane: Store['pane']): void {
   store.pane = store.pane === pane ? 'none' : pane;
   saveUi(store);
   render();
-  if (store.pane === 'templates') void loadTemplates();
-  else if (store.pane === 'views') void loadViews();
 }
 
 async function doEditColumn(columnId: string, patch: { name?: string; wipLimit?: number | null }): Promise<string | null> {
@@ -639,107 +607,6 @@ async function doEditColumn(columnId: string, patch: { name?: string; wipLimit?:
     render();
     return message;
   }
-}
-
-async function doUseTemplate(id: number): Promise<void> {
-  const project = store.projectId;
-  if (!project) return;
-  try {
-    const { card } = await useTemplate(project, id);
-    upsertCard(store, card);
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-    render();
-    return;
-  }
-  await loadBoard();
-  showToast(view, 'テンプレートからカードを作成した');
-}
-
-async function doDeleteTemplate(id: number): Promise<void> {
-  const project = store.projectId;
-  if (!project) return;
-  try {
-    await deleteTemplate(project, id);
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-    render();
-    return;
-  }
-  await loadTemplates();
-}
-
-async function doSaveTemplate(key: CardKey): Promise<boolean> {
-  const cur = cardOf(key);
-  if (!cur) { showToast(view, '別プロジェクトのカードです。再読み込みします。'); await loadBoard(); return false; }
-  const { card, projectId } = cur;
-  const asked = window.prompt('テンプレート名', card.title);
-  if (asked === null) return false;
-  const name = asked.trim();
-  if (!name) { showToast(view, 'テンプレート名は空にできない'); return false; }
-  try {
-    await createTemplate({
-      project: projectId, name, title: card.title, body: card.body ?? '',
-      columnId: card.columnId, priority: card.priority,
-      ...(card.labels && card.labels.length ? { labels: card.labels } : {}),
-    });
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-    render();
-    return false;
-  }
-  store.pane = 'templates';
-  saveUi(store);
-  await loadTemplates();
-  showToast(view, 'テンプレートに保存した');
-  return true;
-}
-
-async function doSaveView(name: string): Promise<boolean> {
-  const project = store.projectId;
-  if (!project) { showToast(view, 'プロジェクトを選んでください'); return false; }
-  try {
-    await createView({
-      project, name,
-      query: { ...(store.q.trim() ? { q: store.q.trim() } : {}), ...(store.qFocus ? { focus: true } : {}) },
-    });
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-    render();
-    return false;
-  }
-  await loadViews();
-  return true;
-}
-
-async function doDeleteView(id: number): Promise<void> {
-  const project = store.projectId;
-  if (!project) return;
-  try {
-    await deleteView(project, id);
-  } catch (e) {
-    store.error = describe(e);
-    showToast(view, describe(e));
-    render();
-    return;
-  }
-  await loadViews();
-}
-
-function doApplyView(id: number): void {
-  const view_ = store.views.find(v => v.id === id);
-  if (!view_) return;
-  store.q = view_.query.q ?? '';
-  store.qFocus = Boolean(view_.query.focus);
-  store.hits = null;
-  // The pane stays open on purpose: it holds the "ボードもこの条件で絞り込む" toggle for this view.
-  if (store.q) void runSearch(store.q);
-  else render();
-  showToast(view, store.qFocus ? 'ビューを適用（ボードを絞り込み）' : 'ビューを適用');
 }
 
 async function doLoop(action: 'start' | 'stop' | 'tick'): Promise<void> {
@@ -867,11 +734,6 @@ const view: View = mount(root, {
     if (store.graph) void loadGraph();
   },
   onEditColumn: (columnId, patch) => doEditColumn(columnId, patch),
-  onUseTemplate: id => { void doUseTemplate(id); },
-  onDeleteTemplate: id => { void doDeleteTemplate(id); },
-  onApplyView: id => doApplyView(id),
-  onSaveView: name => doSaveView(name),
-  onDeleteView: id => { void doDeleteView(id); },
   onLoop: action => { void doLoop(action); },
   onToggleFocusQuery: on => { store.qFocus = on; render(); },
 });
@@ -887,7 +749,6 @@ const detail: DetailView = mountDetail(root, {
   onUploadAttachment: (key, file) => doUpload(key, file),
   onDeleteAttachment: (projectId, id) => doDeleteAttachment(projectId, id),
   onUploadDeliverableAttachment: (deliverableId, file) => doUploadDeliverable(deliverableId, file),
-  onTemplateFromCard: key => { void doSaveTemplate(key); },
   onSessions: projectId => getSessions(projectId).then(r => r.sessions),
   notify: message => showToast(view, message),
 });
