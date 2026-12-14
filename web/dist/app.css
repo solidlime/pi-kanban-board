@@ -746,6 +746,9 @@ a.chip:hover {
   gap: 12px;
   align-items: start;
 }
+.rv-side {
+  order: -1;
+}
 .rv > section {
   background: var(--card);
   border: 1px solid var(--line);
@@ -910,6 +913,9 @@ a.chip:hover {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+.rv-thumb.rv-vq video {
+  pointer-events: none;
 }
 .rv-thumb:hover {
   border-color: var(--accent-line);
@@ -2316,9 +2322,135 @@ button.chip {
     max-width: none;
   }
 }
+.rv-title.rv-topen {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rv-title.rv-topen:hover {
+  text-decoration: underline;
+}
+.dvd {
+  width: min(760px, 94vw);
+  max-height: 90vh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sunken);
+  color: var(--fg);
+}
+.dvd::backdrop {
+  background: rgba(0, 0, 0, .55);
+}
+.dvd-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 90vh;
+  overflow: auto;
+  padding: 12px 14px;
+  font-size: 12.5px;
+}
+.dvd-h {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.dvd-t {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.dvd-x {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dvd-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.dvd-lab {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: .04em;
+}
+.dvd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.dvd-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--card-2);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.dvd-ver {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.dvd-ver:hover {
+  background: var(--btn-hover);
+}
+.dvd-ver.on {
+  font-weight: 600;
+  border-color: var(--muted);
+}
+.dvd-file {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.dvd-vd {
+  font-weight: 600;
+  background: none;
+  padding: 0;
+}
+.dvd-vd.pass {
+  color: var(--ok);
+}
+.dvd-body-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.dvd-ev {
+  max-height: none;
+}
 @media (max-width: 1100px) {
   .rv {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .rv-side {
+    order: 0;
   }
   .rv-cards,
   .rv-ev {

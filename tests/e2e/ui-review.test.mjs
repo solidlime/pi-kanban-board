@@ -249,8 +249,8 @@ test("動画サムネは初期表示で読み込まず、ホバー/フォーカ�
   assert.equal(render.match(/open\.append\(videoThumb\(src\)\);\n/g)?.length, 2, "thumbButton uses the helper");
   assert.equal(render.match(/const kind = kindOf\(/g)?.length, 2, "both paths ask the viewer's kindOf");
   assert.doesNotMatch(render, /const REF_(IMAGE|VIDEO) =/, "a second extension table is how m4v/ogv drifted apart");
-  assert.match(render, /open\.addEventListener\(video \? 'dblclick' : 'click'/,
-    "videos open the viewer on double click; images keep the single click");
+  assert.match(render, /oneClick \? 'click' : video \? 'dblclick' : 'click'/,
+    "サムネ表示では動画はダブルクリック、画像は 1 クリック（詳細行のサムネは 1 クリックで開く）");
   assert.match(render, /ダブルクリックで拡大/, "the video title says how to enlarge");
   assert.match(css, /\.rv-vwrap\{[^}]*position:relative/, "the placeholder is positioned over the video");
   assert.match(css, /\.rv-vplay\{[^}]*border-width:[^}]*transparent/, "the play mark is a CSS triangle, not an emoji");
@@ -395,10 +395,10 @@ test("版違いの孤立セルは 1 つ: 最新を出し、全N件バッジ・�
   assert.match(render, /newest: all\[all\.length - 1\]/, "the representative is the newest (max id), whatever the sort");
   assert.match(render, /return groups\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups follow delSort by their newest id");
   assert.match(render, /for \(const g of orphanGroups\(s\)\)/, "one cell per group in the thumb view");
-  assert.equal(render.split("thumbButton(d, g.all, g.all.length - 1)").length - 1, 2,
+  assert.equal(render.split("thumbButton(d, g.all, g.all.length - 1").length - 1, 2,
     "the thumb cell and the table row both open the viewer on the whole group, at the newest");
-  assert.match(render, /open\.addEventListener\(video \? 'dblclick' : 'click', \(\) => theViewer\(\)\.open\(deliverableItems\(list\), index\)\);/,
-    "thumbButton hands the list it was given to the viewer, opened at index");
+  assert.match(render, /open\.addEventListener\(oneClick \? 'click' : video \? 'dblclick' : 'click',\s*\(\) => theViewer\(\)\.open\(deliverableItems\(list\), index\), oneClick\);/,
+    "thumbButton hands the list it was given to the viewer, opened at index, on one click when asked");
   assert.match(render, /el\('span', 'chip rv-vers', '最新 · 全' \+ g\.all\.length \+ '件'\)/, "the badge says the cell stands for the newest of N");
   assert.match(render, /verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)/,
     "the segments write to the newest deliverable's own meta");
@@ -432,3 +432,98 @@ test("サムネセルは表示中の成果物の番号を別チップで出す�
   // 成果物が無いセル（カード自身の ref だけ）はカード番号だけで足りる。
   assert.doesNotMatch(render, /成果物#' \+ card\.id/, "a card's own id is never the deliverable's");
 });
+
+// #56(1): 詳細表のサムネは 1 回で開く。表のセルは小さく、動画はダブルクリックを狙えないので、
+// 表の行だけ click を capture で受けてビューアを開く（読み込み済み動画は自分で click を止めるため）。
+// サムネ表示の 1 クリック再生 / ダブルクリック拡大はそのまま。
+test("詳細表のサムネは1クリックでビューアを開く（動画も・サムネ表示は従来どおり）", () => {
+  assert.match(render, /function thumbButton\(d: Deliverable, list: readonly Deliverable\[\], index: number, oneClick = false\): HTMLElement/,
+    "one flag, not a second button component");
+  assert.match(render, /open\.addEventListener\(oneClick \? 'click' : video \? 'dblclick' : 'click',[\s\S]{0,120}oneClick\);/,
+    "the flag decides both the event and whether the listener captures");
+  assert.match(render, /thumbButton\(d, linked, i, true\)/, "the table's cell opens on a single click");
+  assert.match(render, /deliv\.append\(thumbButton\(d, g\.all, g\.all\.length - 1, true\)\);/,
+    "so does an orphan row");
+  assert.match(render, /if \(linked\.length\) cell\.append\(thumbButton\(linked\[0\], linked, 0\)\);/, "the thumb card cell keeps one click = play");
+  assert.match(render, /thumbButton\(d, g\.all, g\.all\.length - 1\), \.\.\.\(badge/, "the orphan thumb cell is untouched");
+});
+
+// #56(2): タイトルは素の div をやめてボタンにし、成果物ダイアログを開く。押す先はその成果物
+// （カードの成果物なら代表、孤立成果物なら自分自身）。行の選択は止めない。
+test("成果物タイトルを押すと成果物ダイアログが開く（表・サムネ両方）", () => {
+  assert.match(render, /function titleButton\(text: string, s: Store, d\?: Deliverable\): HTMLElement/);
+  assert.match(render, /const open = el\('button', 'rv-title rv-topen', text\);/, "a real button: keyboard reachable");
+  assert.match(render, /open\.addEventListener\('click', \(\) => showDeliverableDialog\(s, d\)\);/, "closed over the deliverable, not the card");
+  assert.match(render, /delivCell\(s, card\), whatCell\(s, card\)/, "the table row passes the store down");
+  assert.match(render, /td\.append\(titleButton\(card\.title, s, previewFor\(card, s\.deliverables\)\[0\]\)\);/, "a card row opens its representative deliverable");
+  assert.match(render, /what\.append\(titleButton\(d\.title, s, d\)\);/, "an orphan row opens its own deliverable");
+  assert.match(render, /const title = titleButton\(card\.title, s, linked\[0\]\);/, "the thumb card cell shares the part");
+  assert.match(render, /const title = titleButton\(d\.title, s, d\);/, "so does the thumb orphan cell");
+  // 成果物の無いカードは押す先が無い: div のまま（行の選択もタイトルも今までどおり）。
+  assert.match(render, /const div = el\('div', 'rv-title', text\);/, "no deliverable, no button");
+  assert.doesNotMatch(grab("titleButton"), /stopPropagation/, "the click still reaches the row, so picking keeps working");
+});
+
+test("成果物ダイアログの中身: 素性・紐付け・版・履歴・判定とコメント", () => {
+  assert.match(render, /function showDeliverableDialog\(s: Store, d: Deliverable\): void/, "one entry point for every title");
+  assert.match(render, /function deliverableDialog\(\): HTMLDialogElement/, "one <dialog> reused, like viewer / detail");
+  assert.match(render, /dl\.addEventListener\('cancel', ev => \{ ev\.preventDefault\(\); dl\.close\(\); \}\)/, "Esc closes");
+  assert.match(render, /if \(ev\.target === dl\) dl\.close\(\);/, "the backdrop closes");
+  assert.match(render, /el\('button', 'dvd-x', '×'\)/, "and so does the ×");
+  for (const label of ["ファイル", "紐付け先", "版", "履歴", "判定"]) {
+    assert.ok(render.includes("dvdSection('" + label), "the dialog keeps a " + label + " section");
+  }
+  assert.match(render, /const card = d\.cardId \? Object\.values\(s\.cards\)\.find\(c => c\.id === d\.cardId\) \?\? null : null;/,
+    "the link comes from cardId, not from the preview order");
+  assert.match(render, /'#' \+ card\.id \+ ' ' \+ card\.title/, "a linked card shows its number and title");
+  assert.match(render, /'未紐付け'/, "an orphan says so");
+  // 版: 同じ groupKey を新しい順に、先頭だけ「最新」。
+  assert.match(render, /function versionsOf\(s: Store, d: Deliverable\): Deliverable\[\]/);
+  assert.match(render, /s\.deliverables\.filter\(o => groupKey\(o\) === groupKey\(d\)\)\.sort\(\(a, b\) => b\.id - a\.id\)/, "newest first");
+  assert.match(render, /el\('span', 'chip rv-vers', '最新'\)/, "the newest version is marked");
+  // 履歴: その成果物の deliverable.* だけを古い順に、右ペインと同じ行部品で。
+  assert.match(render, /function deliverableEventsOf\(s: Store, id: number\): TimelineEvent\[\]/);
+  assert.match(render, /e\.entityType === 'deliverable' && e\.entityId\.slice\(e\.entityId\.lastIndexOf\('#'\) \+ 1\) === String\(id\)/,
+    "filtered on the target id");
+  assert.match(render, /function eventRow\(e: TimelineEvent\): HTMLElement/, "the pane and the dialog share one row");
+  assert.match(render, /for \(const e of events\) view\.delivEvents\.append\(eventRow\(e\)\);/, "the pane uses it too");
+  assert.match(render, /import type \{ TimelineEvent \} from '\.\.\/\.\.\/src\/shared\/events\.js';/);
+  // 判定とコメント: カードがあればカードの判定/コメント、無ければ成果物の meta.verdict。
+  assert.match(render, /vd = card \? verdictOf\(card\) : deliverableVerdictOf\(d\)/, "the verdict follows the target");
+  assert.match(render, /VERDICTS\.find\(v => v\.label === vd\)\?\.text \?\? '未判定'/, "通過 / 要修正 / 確定, or nothing yet");
+  assert.match(render, /const comment = card\?\.body \?\? '';[\s\S]{0,60}if \(comment\) box\.append\(el\('div', 'dvd-body-text', comment\)\);/, "the comment comes from the card");
+  assert.match(css, /\.dvd\{[^}]*width:min\(760px,94vw\)/, "never wider than the phone");
+});
+
+// #56(3): 何を作ったか（成果物一覧）を先に読み、カード一覧は後。モバイルでもこの順。
+test("成果物タブのカラム順は 成果物一覧 → カード一覧 → イベント（デスクトップもモバイルも）", () => {
+  assert.match(render, /review\.append\(rvMain, rvSide, rvEvents\);/, "DOM order puts the deliverables first");
+  assert.match(css, /\.rv-side\{order:-1\}/, "the narrow card pane still takes the left grid column on desktop");
+  assert.match(css, /@media \(max-width:1100px\)\{[\s\S]*\.rv-side\{order:0\}/, "and stacks under the deliverables on mobile");
+});
+
+// #56(4): 更新が来るたびに先頭へ跳ねる／入力と読書を壊すのをやめる。
+test("外部更新の再描画はスクロールを保ち、入力中・ダイアログ中は保留して1回にまとめる", () => {
+  assert.match(app, /const SCROLLERS = '\.rv-main,\.rv-cards,\.rv-ev,\.board,\.cards';/, "the panes that scroll");
+  assert.match(app, /const tops = keep\.map\(n => n\.scrollTop\);/, "measured before the paint");
+  assert.match(app, /keep\.forEach\(\(n, i\) => \{ if \(n\.scrollTop !== tops\[i\]\) n\.scrollTop = tops\[i\]; \}\);/,
+    "put back after it");
+  assert.match(app, /function holdRender\(\): boolean/, "one predicate decides whether to paint");
+  assert.match(app, /active instanceof HTMLInputElement && active\.classList\.contains\('rv-body'\)/, "typing a comment holds the paint");
+  assert.match(app, /document\.querySelector\('dialog\[open\]'\) !== null/, "an open dialog holds it too");
+  assert.match(app, /if \(holdRender\(\)\) \{ renderPending = true; return; \}/, "the update is remembered, not dropped");
+  assert.match(app, /document\.addEventListener\('focusout'[\s\S]{0,160}setTimeout\(flushRender, 0\)/, "leaving the field flushes it");
+  assert.match(app, /document\.addEventListener\('close', \(\) => setTimeout\(flushRender, 0\), true\)/, "so does closing a dialog");
+});
+
+
+// #56(1) 実機の追加欠陥: 実マウスだと pointerenter で読み込まれた <video controls> がクリックを
+// 食べ、document まで click が届かなかった（合成クリックでは再現しない）。詳細表の動画だけ
+// video を透過させてボタンへ通す。サムネ表示は自前で再生するので触らない。
+test("詳細表の動画サムネは video を透過させ、実クリックをボタンへ通す", () => {
+  assert.match(render, /if \(oneClick && video\) open\.classList\.add\('rv-vq'\);/, "only the detail row's video button gets the class");
+  assert.match(css, /\.rv-thumb\.rv-vq video\{pointer-events:none\}/, "the loaded video stops eating the click");
+  assert.doesNotMatch(css, /\.rv-thumb video\{[^}]*pointer-events:none/, "the thumb view still plays on one click");
+  assert.match(css, /\.rv-thumb video\{display:block;width:100%;height:100%;object-fit:contain\}/, "the layout rule is untouched");
+});
+

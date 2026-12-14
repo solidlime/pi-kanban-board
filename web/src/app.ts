@@ -923,10 +923,41 @@ installKeys({
 view.delivThumb.value = String(store.delivThumbSize);
 view.delivThumbs.style.setProperty('--rv-tw', store.delivThumbSize + 'px');
 
+/** スクロールする面。更新のたびに先頭へ跳ねると、読みかけの位置が消える。 */
+const SCROLLERS = '.rv-main,.rv-cards,.rv-ev,.board,.cards';
+/** 外部更新の描画を保留したか。保留は溜めず、条件が消えたら 1 回だけ最新で描く。 */
+let renderPending = false;
+
+/** コメント入力中とダイアログ表示中は描かない: 入力の途中と読書を外部更新で壊さない。 */
+function holdRender(): boolean {
+  const active = document.activeElement;
+  if (active instanceof HTMLInputElement && active.classList.contains('rv-body')) return true;
+  return document.querySelector('dialog[open]') !== null;
+}
+
+/** 保留分を流す。条件がまだ続いているなら何もしない（次の focusout / close で再度呼ばれる）。 */
+function flushRender(): void {
+  if (!renderPending || holdRender()) return;
+  render();
+}
+
 function render(): void {
+  renderPending = false;
+  if (holdRender()) { renderPending = true; return; }
+  const keep = [...document.querySelectorAll<HTMLElement>(SCROLLERS)];
+  const tops = keep.map(n => n.scrollTop);
+  const y = window.scrollY;
   renderView(view, store);
   detail.render(store, store.projects);
+  keep.forEach((n, i) => { if (n.scrollTop !== tops[i]) n.scrollTop = tops[i]; });
+  if (window.scrollY !== y) window.scrollTo(window.scrollX, y);
 }
+
+// 保留分はフォーカスが外れた / ダイアログが閉じた瞬間に流す（close は bubble しないので capture）。
+document.addEventListener('focusout', ev => {
+  if (ev.target instanceof HTMLElement && ev.target.classList.contains('rv-body')) setTimeout(flushRender, 0);
+});
+document.addEventListener('close', () => setTimeout(flushRender, 0), true);
 
 async function boot(): Promise<void> {
   render();

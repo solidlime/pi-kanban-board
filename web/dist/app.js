@@ -1106,7 +1106,7 @@ function mount(root2, h) {
   rvEventsHead.append(el3("h2", void 0, "\u30A4\u30D9\u30F3\u30C8"));
   const delivEvents = el3("div", "rv-ev");
   rvEvents.append(rvEventsHead, delivEvents);
-  review.append(rvSide, rvMain, rvEvents);
+  review.append(rvMain, rvSide, rvEvents);
   deliv.append(review);
   document.addEventListener("pointerdown", (ev) => {
     const target = ev.target;
@@ -1611,7 +1611,7 @@ function renderReviewTable(view2, s, cards, filter) {
     tr.dataset.key = key;
     tr.append(
       delivCell(s, card),
-      whatCell(card),
+      whatCell(s, card),
       stageCell(s, card),
       verdictCell(view2, card, key),
       bodyCell(view2, card, key),
@@ -1635,8 +1635,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
     const linked = previewFor(card, s.deliverables);
     if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
     else cell.append(cardRefThumb(card) ?? el3("div", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
-    const title = el3("div", "rv-title", card.title);
-    title.title = card.title;
+    const title = titleButton(card.title, s, linked[0]);
     const name = refRow(linked[0]?.ref || card.ref || "");
     const meta = el3("div", "rv-tmeta");
     meta.append(el3("span", "chip cid", "#" + card.id));
@@ -1653,8 +1652,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
   for (const g of orphanGroups(s)) {
     const d = g.newest;
     const cell = el3("div", "rv-tc orphan");
-    const title = el3("div", "rv-title", d.title);
-    title.title = d.title;
+    const title = titleButton(d.title, s, d);
     const name = refRow(d.ref);
     const segs = el3("div", "rv-verdict");
     segs.append(...verdictSegs(deliverableVerdictOf(d), (v) => view2.h.onDeliverableVerdict(d.id, v)));
@@ -1705,15 +1703,25 @@ function orphanGroups(s) {
 function versBadge(g) {
   return g.all.length > 1 ? el3("span", "chip rv-vers", "\u6700\u65B0 \xB7 \u5168" + g.all.length + "\u4EF6") : null;
 }
+function titleButton(text, s, d) {
+  if (!d) {
+    const div = el3("div", "rv-title", text);
+    div.title = text;
+    return div;
+  }
+  const open = el3("button", "rv-title rv-topen", text);
+  open.type = "button";
+  open.title = text;
+  open.addEventListener("click", () => showDeliverableDialog(s, d));
+  return open;
+}
 function orphanRow(view2, s, g) {
   const d = g.newest;
   const tr = el3("tr", "rv-orphan");
   const deliv = el3("td", "rv-deliv");
-  deliv.append(thumbButton(d, g.all, g.all.length - 1));
+  deliv.append(thumbButton(d, g.all, g.all.length - 1, true));
   const what = el3("td", "rv-what");
-  const title = el3("div", "rv-title", d.title);
-  title.title = d.title;
-  what.append(title);
+  what.append(titleButton(d.title, s, d));
   const name = refRow(d.ref);
   if (name) what.append(name);
   what.append(el3("span", "chip cid", "#" + d.id));
@@ -1830,13 +1838,14 @@ function embedThumb(host, src, sandbox) {
   for (const ev of VLOAD_EVENTS) host.addEventListener(ev, load);
   host.append(fr);
 }
-function thumbButton(d, list, index) {
+function thumbButton(d, list, index, oneClick = false) {
   const open = el3("button", "rv-thumb");
   open.type = "button";
   open.title = d.title;
   const src = deliverableFileSrc(d.projectId, d.id);
   const kind = kindOf(d.ref);
   const video = kind === "video";
+  if (oneClick && video) open.classList.add("rv-vq");
   if (kind === "image") {
     const img = el3("img");
     img.loading = "lazy";
@@ -1856,7 +1865,11 @@ function thumbButton(d, list, index) {
   } else {
     open.append(el3("span", "chip kind", d.kind));
   }
-  open.addEventListener(video ? "dblclick" : "click", () => theViewer().open(deliverableItems(list), index));
+  open.addEventListener(
+    oneClick ? "click" : video ? "dblclick" : "click",
+    () => theViewer().open(deliverableItems(list), index),
+    oneClick
+  );
   return open;
 }
 function delivCell(s, card) {
@@ -1866,14 +1879,12 @@ function delivCell(s, card) {
     td.append(cardRefThumb(card) ?? el3("span", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
     return td;
   }
-  for (const [i, d] of linked.entries()) td.append(thumbButton(d, linked, i));
+  for (const [i, d] of linked.entries()) td.append(thumbButton(d, linked, i, true));
   return td;
 }
-function whatCell(card) {
+function whatCell(s, card) {
   const td = el3("td", "rv-what");
-  const title = el3("div", "rv-title", card.title);
-  title.title = card.title;
-  td.append(title);
+  td.append(titleButton(card.title, s, previewFor(card, s.deliverables)[0]));
   const run = labelValue(card, "run:");
   if (run) td.append(el3("span", "chip run", run));
   return td;
@@ -1929,6 +1940,18 @@ function updatedCell(card) {
   td.append(el3("span", "cid", "#" + card.id), el3("span", "rv-v", "v" + card.version));
   return td;
 }
+function eventRow(e) {
+  const pl = e.payload ?? {};
+  const fields = pl.patches ?? pl.changed ?? [];
+  const row = el3("div", "rv-ev-row");
+  row.append(el3("span", "rv-ev-k", e.kind));
+  row.append(el3("span", "cid", "#" + e.entityId.slice(e.entityId.lastIndexOf("#") + 1)));
+  if (typeof pl.version === "number") row.append(el3("span", "rv-v", "v" + pl.version));
+  if (fields.length) row.append(el3("span", "rv-ev-f", fields.join(" ")));
+  if (e.actor) row.append(el3("span", "rv-ev-a", e.actor));
+  row.append(el3("span", "rv-ev-at", e.at.slice(5, 16).replace("T", " ")));
+  return row;
+}
 function renderReviewEvents(view2, s) {
   view2.delivEvents.textContent = "";
   const events2 = s.timeline.filter((e) => e.entityType === "card").sort((a, b) => a.at === b.at ? (b.seq ?? 0) - (a.seq ?? 0) : a.at < b.at ? 1 : -1).slice(0, 40);
@@ -1936,18 +1959,81 @@ function renderReviewEvents(view2, s) {
     view2.delivEvents.append(el3("div", "rv-empty", "\u30A4\u30D9\u30F3\u30C8\u306A\u3057"));
     return;
   }
-  for (const e of events2) {
-    const pl = e.payload ?? {};
-    const fields = pl.patches ?? pl.changed ?? [];
-    const row = el3("div", "rv-ev-row");
-    row.append(el3("span", "rv-ev-k", e.kind));
-    row.append(el3("span", "cid", "#" + e.entityId.slice(e.entityId.lastIndexOf("#") + 1)));
-    if (typeof pl.version === "number") row.append(el3("span", "rv-v", "v" + pl.version));
-    if (fields.length) row.append(el3("span", "rv-ev-f", fields.join(" ")));
-    if (e.actor) row.append(el3("span", "rv-ev-a", e.actor));
-    row.append(el3("span", "rv-ev-at", e.at.slice(5, 16).replace("T", " ")));
-    view2.delivEvents.append(row);
-  }
+  for (const e of events2) view2.delivEvents.append(eventRow(e));
+}
+function versionsOf(s, d) {
+  return s.deliverables.filter((o) => groupKey(o) === groupKey(d)).sort((a, b) => b.id - a.id);
+}
+function deliverableEventsOf(s, id) {
+  return s.timeline.filter((e) => e.entityType === "deliverable" && e.entityId.slice(e.entityId.lastIndexOf("#") + 1) === String(id)).sort((a, b) => a.at === b.at ? (a.seq ?? 0) - (b.seq ?? 0) : a.at < b.at ? -1 : 1);
+}
+function dvdSection(label, ...nodes) {
+  const sec = el3("div", "dvd-sec");
+  sec.append(el3("div", "dvd-lab", label));
+  for (const n of nodes) if (n) sec.append(n);
+  return sec;
+}
+function deliverableDialog() {
+  const dl = el3("dialog", "dvd");
+  dl.append(el3("div", "dvd-body"));
+  dl.addEventListener("cancel", (ev) => {
+    ev.preventDefault();
+    dl.close();
+  });
+  dl.addEventListener("click", (ev) => {
+    if (ev.target === dl) dl.close();
+  });
+  document.body.append(dl);
+  return dl;
+}
+var dvdEl = null;
+var deliverableDlg = () => dvdEl ??= deliverableDialog();
+function showDeliverableDialog(s, d) {
+  const dl = deliverableDlg();
+  const box = dl.querySelector(".dvd-body");
+  box.textContent = "";
+  const close = el3("button", "dvd-x", "\xD7");
+  close.type = "button";
+  close.setAttribute("aria-label", "\u9589\u3058\u308B");
+  close.addEventListener("click", () => dl.close());
+  const head = el3("div", "dvd-h");
+  head.append(el3("h2", "dvd-t", d.title), close);
+  box.append(head);
+  const chips = el3("div", "dvd-chips");
+  chips.append(el3("span", "chip kind", d.kind), el3("span", "chip cid dcid", "\u6210\u679C\u7269#" + d.id));
+  box.append(dvdSection("\u30D5\u30A1\u30A4\u30EB", refRow(d.ref) ?? el3("div", "dvd-file", d.ref), chips));
+  const card = d.cardId ? Object.values(s.cards).find((c) => c.id === d.cardId) ?? null : null;
+  box.append(dvdSection(
+    "\u7D10\u4ED8\u3051\u5148",
+    el3("div", "dvd-row", card ? "#" + card.id + " " + card.title : "\u672A\u7D10\u4ED8\u3051")
+  ));
+  const vers = versionsOf(s, d);
+  const vbox = el3("div", "dvd-vers");
+  vers.forEach((o, i) => {
+    const row = el3("button", "dvd-row dvd-ver" + (o.id === d.id ? " on" : ""), "#" + o.id + " " + (refName(o.ref) || o.title));
+    row.type = "button";
+    row.title = o.createdAt.slice(5, 16).replace("T", " ");
+    if (i === 0) row.append(el3("span", "chip rv-vers", "\u6700\u65B0"));
+    row.addEventListener("click", () => {
+      if (o.id !== d.id) showDeliverableDialog(s, o);
+    });
+    vbox.append(row);
+  });
+  box.append(dvdSection("\u7248 \xB7 \u5168" + vers.length + "\u4EF6", vbox));
+  const evs = deliverableEventsOf(s, d.id);
+  const evbox = el3("div", "rv-ev dvd-ev");
+  if (evs.length) for (const e of evs) evbox.append(eventRow(e));
+  else evbox.append(el3("div", "rv-empty", "\u5C65\u6B74\u306A\u3057"));
+  box.append(dvdSection("\u5C65\u6B74", evbox));
+  const vd = card ? verdictOf(card) : deliverableVerdictOf(d);
+  box.append(dvdSection(
+    "\u5224\u5B9A",
+    el3("div", "dvd-row dvd-vd" + (vd ? " " + vd : ""), VERDICTS.find((v) => v.label === vd)?.text ?? "\u672A\u5224\u5B9A")
+  ));
+  const comment = card?.body ?? "";
+  if (comment) box.append(el3("div", "dvd-body-text", comment));
+  if (!dl.open) dl.showModal();
+  box.scrollTop = 0;
 }
 function renderFocus(view2, s) {
   view2.focus.hidden = !s.focus || !s.projectId;
@@ -3981,10 +4067,37 @@ installKeys({
 });
 view.delivThumb.value = String(store.delivThumbSize);
 view.delivThumbs.style.setProperty("--rv-tw", store.delivThumbSize + "px");
+var SCROLLERS = ".rv-main,.rv-cards,.rv-ev,.board,.cards";
+var renderPending = false;
+function holdRender() {
+  const active = document.activeElement;
+  if (active instanceof HTMLInputElement && active.classList.contains("rv-body")) return true;
+  return document.querySelector("dialog[open]") !== null;
+}
+function flushRender() {
+  if (!renderPending || holdRender()) return;
+  render();
+}
 function render() {
+  renderPending = false;
+  if (holdRender()) {
+    renderPending = true;
+    return;
+  }
+  const keep = [...document.querySelectorAll(SCROLLERS)];
+  const tops = keep.map((n) => n.scrollTop);
+  const y = window.scrollY;
   renderView(view, store);
   detail.render(store, store.projects);
+  keep.forEach((n, i) => {
+    if (n.scrollTop !== tops[i]) n.scrollTop = tops[i];
+  });
+  if (window.scrollY !== y) window.scrollTo(window.scrollX, y);
 }
+document.addEventListener("focusout", (ev) => {
+  if (ev.target instanceof HTMLElement && ev.target.classList.contains("rv-body")) setTimeout(flushRender, 0);
+});
+document.addEventListener("close", () => setTimeout(flushRender, 0), true);
 async function boot() {
   render();
   await Promise.allSettled([loadMeta(), loadProjects()]);

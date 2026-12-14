@@ -4,6 +4,7 @@
 import type {
   Card, ColumnDef, Deliverable, GraphLayout, GraphNode, NotificationLevel, SearchHit,
 } from '../../src/shared/dto.js';
+import type { TimelineEvent } from '../../src/shared/events.js';
 import { cardRefFileSrc, deliverableFileSrc, deliverableViewSrc, type LoopInfo } from './api.js';
 import { deliverableItems, kindOf, sharedViewer } from './viewer.js';
 import {
@@ -636,7 +637,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const delivEvents = el('div', 'rv-ev');
   rvEvents.append(rvEventsHead, delivEvents);
 
-  review.append(rvSide, rvMain, rvEvents);
+  review.append(rvMain, rvSide, rvEvents);
   deliv.append(review);
 
   // Outside click / Escape close the search overlay (the box keeps its text).
@@ -1117,7 +1118,7 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
     const tr = el('tr', rvPicked === key ? 'picked' : undefined);
     tr.dataset.key = key;
     tr.append(
-      delivCell(s, card), whatCell(card), stageCell(s, card),
+      delivCell(s, card), whatCell(s, card), stageCell(s, card),
       verdictCell(view, card, key), bodyCell(view, card, key), updatedCell(card),
     );
     rvRows.set(key, tr);
@@ -1145,8 +1146,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     // 表の 1 枚目と同じく、出すのは先頭 1 件だけ（残りはビューアで送れる）。
     if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
     else cell.append(cardRefThumb(card) ?? el('div', 'rv-dim', '成果物なし'));
-    const title = el('div', 'rv-title', card.title);
-    title.title = card.title;
+    const title = titleButton(card.title, s, linked[0]);
     const name = refRow(linked[0]?.ref || card.ref || '');
     const meta = el('div', 'rv-tmeta');
     meta.append(el('span', 'chip cid', '#' + card.id));
@@ -1166,8 +1166,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
   for (const g of orphanGroups(s)) {
     const d = g.newest;
     const cell = el('div', 'rv-tc orphan');
-    const title = el('div', 'rv-title', d.title);
-    title.title = d.title;
+    const title = titleButton(d.title, s, d);
     const name = refRow(d.ref);
     // 紐付けの有無に関わらず判定は書ける: 対象がカードではなく成果物自身なので、meta に持たせる。
     const segs = el('div', 'rv-verdict');
@@ -1233,6 +1232,23 @@ function versBadge(g: OrphanGroup): HTMLElement | null {
 }
 
 /**
+ * 成果物タイトル: 押すと成果物ダイアログを開くボタン。成果物が無いカードは押す先が無いので
+ * 今までどおりの div。行の選択（picked）は親の click に任せるため、伝播は止めない。
+ */
+function titleButton(text: string, s: Store, d?: Deliverable): HTMLElement {
+  if (!d) {
+    const div = el('div', 'rv-title', text);
+    div.title = text;
+    return div;
+  }
+  const open = el('button', 'rv-title rv-topen', text);
+  open.type = 'button';
+  open.title = text;
+  open.addEventListener('click', () => showDeliverableDialog(s, d));
+  return open;
+}
+
+/**
  * 詳細表の孤立成果物 1 行（グループ最新）。カードが無いのでコメント欄は出さず、紐付け select は
  * 工程セルに置く。更新セルはカード番号の代わりに成果物 id を出す。
  */
@@ -1240,11 +1256,9 @@ function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   const d = g.newest;
   const tr = el('tr', 'rv-orphan');
   const deliv = el('td', 'rv-deliv');
-  deliv.append(thumbButton(d, g.all, g.all.length - 1));
+  deliv.append(thumbButton(d, g.all, g.all.length - 1, true));
   const what = el('td', 'rv-what');
-  const title = el('div', 'rv-title', d.title);
-  title.title = d.title;
-  what.append(title);
+  what.append(titleButton(d.title, s, d));
   const name = refRow(d.ref);
   if (name) what.append(name);
   what.append(el('span', 'chip cid', '#' + d.id));
@@ -1400,13 +1414,16 @@ function embedThumb(host: HTMLElement, src: string, sandbox: boolean): void {
 }
 
 /** 成果物 1 件のサムネ: 画像は img、動画は videoThumb、md / html / pdf は縮小 iframe、それ以外は kind の札。 */
-function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number): HTMLElement {
+function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number, oneClick = false): HTMLElement {
   const open = el('button', 'rv-thumb');
   open.type = 'button';
   open.title = d.title;
   const src = deliverableFileSrc(d.projectId, d.id);
   const kind = kindOf(d.ref);
   const video = kind === 'video';
+  // 実マウスでは、読み込まれた <video controls> が実クリックを食べて document まで届かない。
+  // 詳細表（1 クリックで開く側）だけ video をポインタ透過にして、クリックをボタンへ通す。
+  if (oneClick && video) open.classList.add('rv-vq');
   if (kind === 'image') {
     const img = el('img');
     img.loading = 'lazy';
@@ -1427,7 +1444,11 @@ function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number
   } else {
     open.append(el('span', 'chip kind', d.kind));
   }
-  open.addEventListener(video ? 'dblclick' : 'click', () => theViewer().open(deliverableItems(list), index));
+  // 詳細表のセルは小さく、動画はダブルクリックを狙えない: 表の行だけ 1 回で開く。サムネ表示は
+  // 従来どおり（動画=ダブルクリック、それ以外=1クリック）。読み込み済みの動画は自分で click を
+  // 止めるので、capture で受ける（oneClick がそのまま capture 指定を兼ねる）。
+  open.addEventListener(oneClick ? 'click' : video ? 'dblclick' : 'click',
+    () => theViewer().open(deliverableItems(list), index), oneClick);
   return open;
 }
 
@@ -1437,15 +1458,14 @@ function delivCell(s: Store, card: Card): HTMLElement {
   const linked = previewFor(card, s.deliverables);
   // 紐付けも run: の一致も無いときだけ、カード自身の ref を表紙にする。
   if (!linked.length) { td.append(cardRefThumb(card) ?? el('span', 'rv-dim', '成果物なし')); return td; }
-  for (const [i, d] of linked.entries()) td.append(thumbButton(d, linked, i));
+  for (const [i, d] of linked.entries()) td.append(thumbButton(d, linked, i, true));
   return td;
 }
 
-function whatCell(card: Card): HTMLElement {
+function whatCell(s: Store, card: Card): HTMLElement {
   const td = el('td', 'rv-what');
-  const title = el('div', 'rv-title', card.title);
-  title.title = card.title;
-  td.append(title);
+  // カード行が指すのは、この行の表紙になっている成果物（無ければ押す先なし = 素の div）。
+  td.append(titleButton(card.title, s, previewFor(card, s.deliverables)[0]));
   const run = labelValue(card, 'run:');
   if (run) td.append(el('span', 'chip run', run));
   return td;
@@ -1511,6 +1531,21 @@ function updatedCell(card: Card): HTMLElement {
   return td;
 }
 
+/** イベント 1 件の行。右ペインと成果物ダイアログの履歴が同じ見た目を共有する。 */
+function eventRow(e: TimelineEvent): HTMLElement {
+  const pl = (e.payload ?? {}) as { version?: number; patches?: string[]; changed?: string[] };
+  const fields = pl.patches ?? pl.changed ?? [];
+  const row = el('div', 'rv-ev-row');
+  row.append(el('span', 'rv-ev-k', e.kind));
+  // entityId は 'projectId#id'。表示に要るのは id だけなので最後の # 以降を取る。
+  row.append(el('span', 'cid', '#' + e.entityId.slice(e.entityId.lastIndexOf('#') + 1)));
+  if (typeof pl.version === 'number') row.append(el('span', 'rv-v', 'v' + pl.version));
+  if (fields.length) row.append(el('span', 'rv-ev-f', fields.join(' ')));
+  if (e.actor) row.append(el('span', 'rv-ev-a', e.actor));
+  row.append(el('span', 'rv-ev-at', e.at.slice(5, 16).replace('T', ' ')));
+  return row;
+}
+
 /** SSE が届く前の「何が起きたか」: timeline のカードイベントを新しい順に、等幅で並べるだけ。 */
 function renderReviewEvents(view: View, s: Store): void {
   view.delivEvents.textContent = '';
@@ -1519,19 +1554,96 @@ function renderReviewEvents(view: View, s: Store): void {
     .sort((a, b) => (a.at === b.at ? (b.seq ?? 0) - (a.seq ?? 0) : a.at < b.at ? 1 : -1))
     .slice(0, 40);
   if (!events.length) { view.delivEvents.append(el('div', 'rv-empty', 'イベントなし')); return; }
-  for (const e of events) {
-    const pl = (e.payload ?? {}) as { version?: number; patches?: string[]; changed?: string[] };
-    const fields = pl.patches ?? pl.changed ?? [];
-    const row = el('div', 'rv-ev-row');
-    row.append(el('span', 'rv-ev-k', e.kind));
-    // entityId は 'projectId#id'。表示に要るのは id だけなので最後の # 以降を取る。
-    row.append(el('span', 'cid', '#' + e.entityId.slice(e.entityId.lastIndexOf('#') + 1)));
-    if (typeof pl.version === 'number') row.append(el('span', 'rv-v', 'v' + pl.version));
-    if (fields.length) row.append(el('span', 'rv-ev-f', fields.join(' ')));
-    if (e.actor) row.append(el('span', 'rv-ev-a', e.actor));
-    row.append(el('span', 'rv-ev-at', e.at.slice(5, 16).replace('T', ' ')));
-    view.delivEvents.append(row);
-  }
+  for (const e of events) view.delivEvents.append(eventRow(e));
+}
+
+
+/** 版グループの全件（新しい順）。ダイアログの「版」欄は最新が先頭。 */
+function versionsOf(s: Store, d: Deliverable): Deliverable[] {
+  return s.deliverables.filter(o => groupKey(o) === groupKey(d)).sort((a, b) => b.id - a.id);
+}
+
+/** その成果物のイベントだけ。右ペインと同じ整形を、履歴として古い順に並べる。 */
+function deliverableEventsOf(s: Store, id: number): TimelineEvent[] {
+  return s.timeline
+    .filter(e => e.entityType === 'deliverable' && e.entityId.slice(e.entityId.lastIndexOf('#') + 1) === String(id))
+    .sort((a, b) => (a.at === b.at ? (a.seq ?? 0) - (b.seq ?? 0) : a.at < b.at ? -1 : 1));
+}
+
+/** ダイアログの 1 節: 見出し + 中身（組めなかったものは渡さない）。 */
+function dvdSection(label: string, ...nodes: (HTMLElement | null)[]): HTMLElement {
+  const sec = el('div', 'dvd-sec');
+  sec.append(el('div', 'dvd-lab', label));
+  for (const n of nodes) if (n) sec.append(n);
+  return sec;
+}
+
+/** 成果物ダイアログは viewer / detail と同じく 1 枚を使い回す（描画のたびに作らない）。 */
+function deliverableDialog(): HTMLDialogElement {
+  const dl = el('dialog', 'dvd');
+  dl.append(el('div', 'dvd-body'));
+  // Esc と背景クリックは既存の viewer / detail に揃える。
+  dl.addEventListener('cancel', ev => { ev.preventDefault(); dl.close(); });
+  dl.addEventListener('click', ev => { if (ev.target === dl) dl.close(); });
+  document.body.append(dl);
+  return dl;
+}
+
+let dvdEl: HTMLDialogElement | null = null;
+const deliverableDlg = (): HTMLDialogElement => (dvdEl ??= deliverableDialog());
+
+/**
+ * 成果物 1 件の素性・紐付け・版・履歴・判定を 1 枚で見せる。サムネは小さく、表の行からは
+ * 何が何だか分からない —— という実機の声への答え。中身は開いた瞬間の store から組む。
+ */
+function showDeliverableDialog(s: Store, d: Deliverable): void {
+  const dl = deliverableDlg();
+  const box = dl.querySelector('.dvd-body') as HTMLElement;
+  box.textContent = '';
+  const close = el('button', 'dvd-x', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', '閉じる');
+  close.addEventListener('click', () => dl.close());
+  const head = el('div', 'dvd-h');
+  head.append(el('h2', 'dvd-t', d.title), close);
+  box.append(head);
+
+  const chips = el('div', 'dvd-chips');
+  chips.append(el('span', 'chip kind', d.kind), el('span', 'chip cid dcid', '成果物#' + d.id));
+  box.append(dvdSection('ファイル', refRow(d.ref) ?? el('div', 'dvd-file', d.ref), chips));
+
+  const card = d.cardId ? Object.values(s.cards).find(c => c.id === d.cardId) ?? null : null;
+  box.append(dvdSection('紐付け先',
+    el('div', 'dvd-row', card ? '#' + card.id + ' ' + card.title : '未紐付け')));
+
+  // 版: 同じグループを新しい順に。押すとその版のダイアログに差し替わる（読み直し不要）。
+  const vers = versionsOf(s, d);
+  const vbox = el('div', 'dvd-vers');
+  vers.forEach((o, i) => {
+    const row = el('button', 'dvd-row dvd-ver' + (o.id === d.id ? ' on' : ''), '#' + o.id + ' ' + (refName(o.ref) || o.title));
+    row.type = 'button';
+    row.title = o.createdAt.slice(5, 16).replace('T', ' ');
+    if (i === 0) row.append(el('span', 'chip rv-vers', '最新'));
+    row.addEventListener('click', () => { if (o.id !== d.id) showDeliverableDialog(s, o); });
+    vbox.append(row);
+  });
+  box.append(dvdSection('版 · 全' + vers.length + '件', vbox));
+
+  const evs = deliverableEventsOf(s, d.id);
+  const evbox = el('div', 'rv-ev dvd-ev');
+  if (evs.length) for (const e of evs) evbox.append(eventRow(e));
+  else evbox.append(el('div', 'rv-empty', '履歴なし'));
+  box.append(dvdSection('履歴', evbox));
+
+  // 判定とコメントは対象に従う: カードがあるならカードの判定/コメント、孤立なら成果物の meta。
+  const vd = card ? verdictOf(card) : deliverableVerdictOf(d);
+  box.append(dvdSection('判定',
+    el('div', 'dvd-row dvd-vd' + (vd ? ' ' + vd : ''), VERDICTS.find(v => v.label === vd)?.text ?? '未判定')));
+  const comment = card?.body ?? '';
+  if (comment) box.append(el('div', 'dvd-body-text', comment));
+
+  if (!dl.open) dl.showModal();
+  box.scrollTop = 0;
 }
 
 
