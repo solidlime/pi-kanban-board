@@ -64,6 +64,26 @@ test("判定ワードは 通過 / 要修正 / 確定 / 中止 の順（旧 合�
   assert.ok(!/\.rv-seg\.on\.hold\{/.test(css), "旧 hold の色分けは消す");
 });
 
+test("選択中の判定は判定ごとに背景・枠・文字を出し分ける（#71）", () => {
+  // .rv-seg.on は 詳細/サムネ と すべて/判定済/未判定 も共有するので共通の背景は残す。判定別の
+  // 指定を後に置いて上書きする（同じ詳細度なら後勝ち）。
+  assert.ok(css.includes(".rv-seg.on{"), "共通の .rv-seg.on が消えている");
+  const tint = {
+    pass: ["--ok-bg", "--ok-deep", "--ok"],
+    retake: ["--danger-bg", "--danger-deep", "--danger-fg"],
+    final: ["--accent-bg", "--accent-line", "--accent"],
+    abort: ["--sunken", "--muted", "--muted"],
+  };
+  for (const [v, [bg, border, color]] of Object.entries(tint)) {
+    const rule = css.split("\n").find(l => l.startsWith(".rv-seg.on." + v + "{"));
+    assert.ok(rule, ".rv-seg.on." + v + " の指定が無い（未選択と見分けられない）");
+    assert.ok(css.indexOf(rule) > css.indexOf(".rv-seg.on{"), ".rv-seg.on." + v + " は共通指定より後（上書きする位置）に置く");
+    assert.ok(rule.includes("background:var(" + bg + ")"), v + " の背景は " + bg);
+    assert.ok(rule.includes("border-color:var(" + border + ")"), v + " の枠は " + border);
+    assert.ok(rule.includes("color:var(" + color + ")"), v + " の文字は " + color);
+  }
+});
+
 test("モバイル ≤900px: 判定セグメントは 44px のタップ高さで、要修正 が折り返さない", () => {
   const from = css.indexOf('@media (max-width:900px)');
   const block = css.slice(from, css.indexOf('@media (max-width:600px)', from));

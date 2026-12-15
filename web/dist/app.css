@@ -26,8 +26,10 @@
   --danger-fg:#ffd7de;
   --danger-deep:#5b2430;
   --ok-deep:#1f5545;
+  --ok-bg:#102a21;
   --ok-line:#2b6f5b;
   --accent-line:#31456b;
+  --accent-bg:#17263f;
   --accent-soft:#7fb2ff;
   --info-bg:#7fb2ff;
   --ink:#04121f;
@@ -68,8 +70,10 @@ html[data-theme=light] {
   --danger-fg:#8c1f33;
   --danger-deep:#c02a45;
   --ok-deep:#2f7d4e;
+  --ok-bg:#e7f4ec;
   --ok-line:#7fbf9a;
   --accent-line:#b9cdf0;
+  --accent-bg:#e8eefb;
   --accent-soft:#1d4ed8;
   --info-bg:#1d4ed8;
   --ink:#ffffff;
@@ -1033,16 +1037,24 @@ a.chip:hover {
   background: var(--card-2);
 }
 .rv-seg.on.pass {
-  color: var(--ok);
+  background: var(--ok-bg);
   border-color: var(--ok-deep);
+  color: var(--ok);
 }
 .rv-seg.on.retake {
-  color: var(--danger);
+  background: var(--danger-bg);
   border-color: var(--danger-deep);
+  color: var(--danger-fg);
 }
 .rv-seg.on.final {
-  color: var(--accent);
+  background: var(--accent-bg);
   border-color: var(--accent-line);
+  color: var(--accent);
+}
+.rv-seg.on.abort {
+  background: var(--sunken);
+  border-color: var(--muted);
+  color: var(--muted);
 }
 .rv-body {
   width: 100%;
