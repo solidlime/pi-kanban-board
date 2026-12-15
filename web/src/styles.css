@@ -164,7 +164,9 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .fr-h .grow{flex:1}
 
 /* 成果物タブ: レビュー面が全面。帯は無い —— ツールバー 1 行（追加・並び・表示切替）が唯一の操作列。 */
-.deliv{display:flex;flex-direction:column;gap:12px;padding:12px 16px 16px;min-height:0}
+/* 成果物ビューも板と同じ高さ予算を最低限として持つ: 中身が短いときにフッターが画面途中へ上がらず、
+   ダイアログの裏に帯が覗かない。min-height なので長い一覧は従来どおり伸びてページがスクロールする。 */
+.deliv{display:flex;flex-direction:column;gap:12px;padding:12px 16px 16px;min-height:calc(100vh - var(--top-h,45px) - 62px - var(--band-h,0px))}
 /* ツールバーは表の上に貼り付く: 長い一覧を送っても切替と追加が消えない。 */
 .rv-bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--card)}
 .rv-bar .grow{flex:1}
@@ -499,6 +501,8 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   body{font-size:16px}
   .top{padding:5px 8px;gap:5px}
   .board{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);overflow-x:visible;height:auto;min-height:0;padding:12px;gap:10px}
+  /* 縦積みでは成果物も内容なりに流す（画面高の予算は要らない）。 */
+  .deliv{min-height:0}
   .col{max-height:none}
   /* 縦積みでは板の後ろに流す: --band-h を見る計算を素の値に戻す。 */
   #app{padding-bottom:0}

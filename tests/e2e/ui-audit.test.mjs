@@ -130,6 +130,12 @@ test("#63 build 表示はフッターへ: ツールバーには残さない", ()
   assert.match(css, /\.foot \.status\{[^}]*text-overflow:ellipsis/, "one line on a phone, even if it clips");
 });
 
+test("#65 成果物タブは板と同じ高さ予算を持ち、フッターは画面の下に残る", () => {
+  assert.match(css, /\.deliv\{[^}]*min-height:calc\(100vh - var\(--top-h,45px\) - 62px - var\(--band-h,0px\)\)/, "short 成果物 does not lift the footer into the middle of the screen");
+  const mobile = css.slice(css.indexOf("@media (max-width:900px)"));
+  assert.ok(mobile.includes(".deliv{min-height:0}"), "phones keep the stacked page scroll");
+});
+
 test("#64 モバイルのヘッダーとダイアログは指の寸法（デスクトップは不変）", () => {
   const mobile = css.slice(css.indexOf("@media (max-width:900px)"));
   const desktop = css.slice(0, css.indexOf("@media (max-width:900px)"));
