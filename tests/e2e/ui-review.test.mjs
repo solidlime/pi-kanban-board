@@ -42,24 +42,25 @@ test("SSE はタブが開いている間だけ張り、2回切れたら1度だ�
   assert.match(app, /onToggleDeliv: \(\) => \{[\s\S]{0,400}syncEvents\(\);/, "the toggle resubscribes");
 });
 
-test("判定は3つのラベルの排他: 押し直すと3つとも外れる", () => {
-  assert.match(app, /const VERDICT_LABELS = \['pass', 'retake', 'final'\];/);
+test("判定は4つのラベルの排他: 押し直すと4つとも外れる", () => {
+  assert.match(app, /const VERDICT_LABELS: readonly string\[\] = VERDICTS\.map\(v => v\.label\);/, "the list comes from the one truth in store.ts");
   assert.match(app, /filter\(l => !VERDICT_LABELS\.includes\(l\)\)/, "old verdicts are dropped before the new one");
   assert.match(app, /if \(label\) labels\.push\(label\);/, "null = cleared, so nothing is pushed back");
   assert.match(render, /pick\(on \? null : v\.label\)/, "a pressed segment clears instead of re-setting");
   assert.match(render, /aria-pressed/, "the chosen verdict is announced, not just coloured");
 });
 
-test("判定ワードは 通過 / 要修正 / 確定 の順（旧 合格 / リテイク / 保留 は残さない）", () => {
-  assert.match(store, /export type Verdict = 'pass' \| 'retake' \| 'final';/, "保存値は 3 つで固定");
-  assert.match(store, /\{ label: 'pass', text: '通過' \},[\s\S]{0,80}\{ label: 'retake', text: '要修正' \},[\s\S]{0,80}\{ label: 'final', text: '確定' \},/,
-    "表示順は 通過 → 要修正 → 確定");
+test("判定ワードは 通過 / 要修正 / 確定 / 中止 の順（旧 合格 / リテイク / 保留 は残さない）", () => {
+  assert.match(store, /export type Verdict = 'pass' \| 'retake' \| 'final' \| 'abort';/, "保存値は 4 つで固定");
+  assert.match(store, /\{ label: 'pass', text: '通過' \},[\s\S]{0,80}\{ label: 'retake', text: '要修正' \},[\s\S]{0,80}\{ label: 'final', text: '確定' \},[\s\S]{0,80}\{ label: 'abort', text: '中止' \},/,
+    "表示順は 通過 → 要修正 → 確定 → 中止");
 
-  assert.match(render, /' · 通過 ' \+ tally\.pass \+ ' \/ 要修正 ' \+ tally\.retake \+ ' \/ 確定 ' \+ tally\.final/,
-    "左ペインの件数も同じ 3 語");
+  assert.match(render, /' · 通過 ' \+ tally\.pass \+ ' \/ 要修正 ' \+ tally\.retake \+ ' \/ 確定 ' \+ tally\.final \+ ' \/ 中止 ' \+ tally\.abort/,
+    "左ペインの件数も同じ 4 語");
   for (const old of ['合格', 'リテイク', '保留']) assert.ok(!render.includes(old), '旧ワード ' + old + ' は残さない');
   assert.match(css, /\.rv-seg\.on\.final\{/, "確定 の色分けを足す");
   assert.match(css, /\.rv-dot\.final\{/);
+  assert.match(css, /\.rv-dot\.abort\{background:var\(--muted\)\}/, "中止 の点は控えめに");
   assert.ok(!/\.rv-seg\.on\.hold\{/.test(css), "旧 hold の色分けは消す");
 });
 
@@ -495,7 +496,7 @@ test("成果物ダイアログの中身: 素性・紐付け・版・履歴・判
   assert.match(render, /import type \{ TimelineEvent \} from '\.\.\/\.\.\/src\/shared\/events\.js';/);
   // 判定とコメント: カードがあればカードの判定/コメント、無ければ成果物の meta.verdict。
   assert.match(render, /vd = card \? verdictOf\(card\) : deliverableVerdictOf\(d\)/, "the verdict follows the target");
-  assert.match(render, /VERDICTS\.find\(v => v\.label === vd\)\?\.text \?\? '未判定'/, "通過 / 要修正 / 確定, or nothing yet");
+  assert.match(render, /VERDICTS\.find\(v => v\.label === vd\)\?\.text \?\? '未判定'/, "通過 / 要修正 / 確定 / 中止, or nothing yet");
   assert.match(render, /const comment = card\?\.body \?\? '';[\s\S]{0,60}if \(comment\) box\.append\(el\('div', 'dvd-body-text', comment\)\);/, "the comment comes from the card");
   assert.match(css, /\.dvd\{[^}]*width:min\(760px,94vw\)/, "never wider than the phone");
 });

@@ -10,7 +10,7 @@ import {
 } from './api.js';
 import {
   STALE_DAYS_DEFAULT, clampDelivW, clampDelivH, clampDelivThumb, createStore, applySnapshot, upsertCard, resetBoard, setProjects, setMeta, vanishCard,
-  revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, type CardKey, type DelivMode, type DelivVerdict, type Store, type SearchHit,
+  revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, VERDICTS, type CardKey, type DelivMode, type DelivVerdict, type Store, type SearchHit,
 } from './store.js';
 import { loopBarText, mount, renderView, showToast, type Verdict, type View } from './render.js';
 import { installKeys } from './keys.js';
@@ -405,11 +405,11 @@ async function doSave(key: CardKey, patch: Omit<PatchCardReq, 'version'>): Promi
 }
 
 /**
- * 判定はカードの labels を丸ごと書き換える（3つのうち1つ、無しなら他はそのまま）。
+ * 判定はカードの labels を丸ごと書き換える（4つのうち1つ、無しなら他はそのまま）。
  * コメントの blur コミットとセグメントのクリックは、同じ version で2本の PATCH を出して
  * 2本目が STALE_VERSION になる。カードごとに直列化して、2本目は1本目の後の版で送る。
  */
-const VERDICT_LABELS = ['pass', 'retake', 'final'];
+const VERDICT_LABELS: readonly string[] = VERDICTS.map(v => v.label);
 /** カードごとの保存待ち行列。先行が settle するまで次のタスクは走らない。 */
 const cardChain = new Map<CardKey, Promise<unknown>>();
 

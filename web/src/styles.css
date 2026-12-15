@@ -203,6 +203,7 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-dot.pass{background:var(--ok)}
 .rv-dot.retake{background:var(--danger)}
 .rv-dot.final{background:var(--accent)}
+.rv-dot.abort{background:var(--muted)}
 .rv-empty{padding:10px;border:1px dashed var(--line);border-radius:8px;color:var(--muted);font-size:12px}
 .rv-empty-cell{padding:14px 10px;color:var(--muted);font-size:12px}
 .rv-table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}

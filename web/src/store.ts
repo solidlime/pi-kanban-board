@@ -246,17 +246,18 @@ export function panelDeliverables(s: Store): Deliverable[] {
   return [...list].sort((a, b) => (a.id - b.id) * dir);
 }
 
-/** レビューの判定ラベル。3つは排他のはずだが、2つ付いていたら先に並ぶ方（通過 > 要修正 > 確定）を採る。 */
-export type Verdict = 'pass' | 'retake' | 'final';
+/** レビューの判定ラベル。4つは排他のはずだが、2つ付いていたら先に並ぶ方（通過 > 要修正 > 確定 > 中止）を採る。 */
+export type Verdict = 'pass' | 'retake' | 'final' | 'abort';
 
-/** 表示順は 通過 → 要修正 → 確定。保存値はサーバー側 src/core/verdict.ts と同じ 3 つ。 */
+/** 表示順は 通過 → 要修正 → 確定 → 中止。保存値はサーバー側 src/core/verdict.ts と同じ 4 つ。 */
 export const VERDICTS: { label: Verdict; text: string }[] = [
   { label: 'pass', text: '通過' },
   { label: 'retake', text: '要修正' },
   { label: 'final', text: '確定' },
+  { label: 'abort', text: '中止' },
 ];
 
-/** 判定の表示状態は 3 値のどれか 1 つ。カードは labels、孤立成果物は meta.verdict から読む。 */
+/** 判定の表示状態は 4 値のどれか 1 つ。カードは labels、孤立成果物は meta.verdict から読む。 */
 const verdictIn = (values: readonly string[]): Verdict | null =>
   VERDICTS.find(v => values.includes(v.label))?.label ?? null;
 export const verdictOf = (card: Card): Verdict | null => verdictIn(card.labels ?? []);

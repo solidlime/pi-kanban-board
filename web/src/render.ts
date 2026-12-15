@@ -1144,12 +1144,12 @@ function renderReview(view: View, s: Store): void {
 }
 
 function renderReviewCards(view: View, s: Store, cards: Card[], filter: string): void {
-  const tally: Record<Verdict, number> = { pass: 0, retake: 0, final: 0 };
+  const tally: Record<Verdict, number> = { pass: 0, retake: 0, final: 0, abort: 0 };
   for (const c of cards) { const v = verdictOf(c); if (v) tally[v] += 1; }
   // 件数は絞ったあとの実数: 判定フィルタ中に「review: ラベル N 件」と言うと嘘になる。
   const scope = s.delivVerdict === 'all' ? (filter ? '' : 'review: ラベル') : s.delivVerdict === 'judged' ? '判定済' : '未判定';
   view.delivCount.textContent = (scope ? scope + ' ' : '') + cards.length + ' 件'
-    + (s.delivVerdict === 'all' ? ' · 通過 ' + tally.pass + ' / 要修正 ' + tally.retake + ' / 確定 ' + tally.final : '');
+    + (s.delivVerdict === 'all' ? ' · 通過 ' + tally.pass + ' / 要修正 ' + tally.retake + ' / 確定 ' + tally.final + ' / 中止 ' + tally.abort : '');
   view.delivCards.textContent = '';
   if (!cards.length) {
     view.delivCards.append(el('div', 'rv-empty', noReviewCards(s, filter)));
