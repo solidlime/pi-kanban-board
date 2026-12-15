@@ -108,7 +108,7 @@ export interface View {
   select: HTMLSelectElement;
   newName: HTMLInputElement;
   status: HTMLElement;
-  /** "fetch in flight" tell in the header; the status line itself lives in the tools row. */
+  /** "fetch in flight" tell in the header; the status line itself lives in the footer. */
   spin: HTMLElement;
   errBar: HTMLElement;
   empty: HTMLElement;
@@ -518,7 +518,10 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const sep = (): HTMLElement => el('span', 'sep');
   const tools = el('div', 'tools');
   tools.append(newForm, focusBtn, staleWrap, sep(),
-    overviewBtn, graphBtn, ganttBtn, delivBtn, sep(), status);
+    overviewBtn, graphBtn, ganttBtn, delivBtn);
+  // build/version は板の下に流す（ツールバーの右端だと狭い画面でラベルを食う）。
+  const foot = el('div', 'foot');
+  foot.append(status);
 
   // Theme and density are presentation, not project scope: they sit in the first row.
   top.append(brand, pick, searchWrap, el('div', 'grow'), spin, notifBtn, themeBtn, densityBtn, tools);
@@ -735,7 +738,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const notifPane = mkPane('通知', () => h.onTogglePane('notifications'));
 
   root.append(top, errBar, loopBar, locksBar, empty, board, overview, graph, gantt, focus,
-    notifPane.aside, deliv, toast);
+    notifPane.aside, deliv, toast, foot);
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,

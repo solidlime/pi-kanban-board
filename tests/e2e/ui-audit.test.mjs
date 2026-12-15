@@ -99,3 +99,33 @@ test("#62-14 焦点カードはラベルと本文抜粋も出す", () => {
   assert.ok(render.includes("function bodyExcerpt(body: string | null | undefined): string {"));
   assert.ok(render.includes("row.append(head, title, meta, body, moves);"), "the focus row now has a body line");
 });
+
+test("#63 全モーダルは実効ビューポート(dvh): vh のフォールバック + dvh の本命", () => {
+  assert.match(css, /\.detail\{[^}]*max-height:calc\(100vh - 16px\);max-height:calc\(100dvh - 16px\);overflow-y:auto/, "detail scrolls itself inside a real viewport");
+  assert.ok(!css.includes("max-height:90vh"), "no dialog budgets against the address-bar viewport");
+  assert.ok(!css.includes("max-height:92vh"));
+  assert.ok(css.includes(".dvd{width:min(760px,94vw);max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);display:flex;flex-direction:column;overflow:hidden"), "the dvd is a column capped by dvh");
+  assert.match(css, /\.dvd-body\{[^}]*flex:1;min-height:0;overflow-y:auto/, "and only its body scrolls");
+  assert.match(css, /\.viewer\{[^}]*max-height:calc\(100dvh - 16px\);[^}]*overflow:hidden/, "the viewer is a column too");
+  assert.match(css, /\.v-body\{[^}]*flex:1;min-height:0;overflow:auto/, "media scrolls inside the body, the dialog never leaves the screen");
+  assert.match(css, /\.v-img\{[^}]*calc\(100dvh - /, "media heights are dvh-based");
+  assert.ok(css.includes(".v-frame{width:min(1000px,90vw);height:calc(100vh - 112px);height:calc(100dvh - 112px)"), "an iframe gets the same budget");
+  assert.match(css, /\.qres\{[^}]*max-height:min\(60dvh,460px\)/);
+  assert.ok(css.includes("max-height:min(70dvh,520px)"), "the mobile dropdown too");
+  assert.match(css, /@media \(max-width:900px\)\{[\s\S]{0,2000}?\.detail,\.dvd,\.viewer\{max-height:calc\(100vh - 12px\);max-height:calc\(100dvh - 12px\)\}/, "phones keep a margin on both sides");
+});
+
+test("#63 右クリックメニューは画面の外に出ない", () => {
+  assert.match(css, /\.ctxmenu\{[^}]*max-height:calc\(100dvh - 16px\);overflow-y:auto/);
+  assert.ok(render.includes("m.style.left = `${Math.max(pad, x + r.width > window.innerWidth - pad ? x - r.width : x)}px`;"), "already clipped on the right");
+  assert.ok(render.includes("m.style.top = `${Math.max(pad, y + r.height > window.innerHeight - pad ? y - r.height : y)}px`;"), "and on the bottom");
+});
+
+test("#63 build 表示はフッターへ: ツールバーには残さない", () => {
+  assert.ok(render.includes("const foot = el('div', 'foot');"), "a footer element exists");
+  assert.ok(render.includes("foot.append(status);"));
+  assert.ok(!render.includes("sep(), status)"), "the tools row no longer ends with the status line");
+  assert.ok(render.includes("deliv, toast, foot);"), "the footer is the last child of the flow, not a fixed overlay");
+  assert.match(css, /\.foot\{[^}]*justify-content:flex-end;[^}]*border-top:1px solid var\(--line\)/, "right-aligned, with a rule above it");
+  assert.match(css, /\.foot \.status\{[^}]*text-overflow:ellipsis/, "one line on a phone, even if it clips");
+});

@@ -1042,10 +1042,10 @@ function mount(root2, h) {
     overviewBtn,
     graphBtn,
     ganttBtn,
-    delivBtn,
-    sep(),
-    status
+    delivBtn
   );
+  const foot = el3("div", "foot");
+  foot.append(status);
   top.append(brand, pick2, searchWrap, el3("div", "grow"), spin, notifBtn, themeBtn, densityBtn, tools);
   const parkPanels = () => {
     root2.style.setProperty("--top-h", `${top.offsetHeight}px`);
@@ -1244,7 +1244,8 @@ function mount(root2, h) {
     focus,
     notifPane.aside,
     deliv,
-    toast
+    toast,
+    foot
   );
   return {
     root: root2,

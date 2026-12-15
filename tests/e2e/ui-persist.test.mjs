@@ -88,7 +88,7 @@ test("成果物タブはツールバー 1 行が唯一の操作列で、タブ�
   assert.doesNotMatch(css, /\.band\{/, "and gone from styles.css");
   assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
   assert.match(render, /deliv\.append\(review\);/, "the tab holds the review surface and nothing above it");
-  assert.match(render, /root\.append\([\s\S]*?notifPane\.aside, deliv, toast\);/, "the tab is the last surface in root");
+  assert.match(render, /root\.append\([\s\S]*?notifPane\.aside, deliv, toast, foot\);/, "the tab is the last surface; only the build footer follows it");
   assert.match(render, /const delivOn = s\.deliv && !s\.overview && !s\.graph && !s\.gantt && Boolean\(s\.projectId\);/);
   assert.match(render, /view\.deliv\.hidden = !delivOn;/, "the toolbar lives and dies with the tab");
   // 全面表示の間は板も焦点も引っ込む: ツールバーだけ残すとタブの裏で板が覗く。

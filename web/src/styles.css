@@ -41,6 +41,9 @@ body{margin:0;font:14px/1.45 system-ui,"Segoe UI",sans-serif;background:var(--bg
 .brand{font-weight:700;letter-spacing:.02em}
 .grow{flex:1}
 .status{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+/* build/version は板の下の 1 行に置く（fixed にしない: 板を覆わない）。 */
+.foot{flex:none;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:4px 12px;border-top:1px solid var(--line);background:var(--card)}
+.foot .status{min-width:0;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .spin{color:var(--accent);font-size:14px;line-height:1;padding:0 2px}
 .pick{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:12px}
 .newproj{display:flex;gap:6px;align-items:center}
@@ -88,7 +91,7 @@ body.mq-on{user-select:none;cursor:crosshair}
 .selbar button:hover:not(:disabled){background:var(--btn-hover)}
 .selbar button:disabled{opacity:.45;cursor:default}
 .selbar button.danger{color:var(--danger);border-color:var(--danger-line)}
-.ctxmenu{position:fixed;z-index:7;display:flex;flex-direction:column;min-width:170px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.ctxmenu{position:fixed;z-index:7;display:flex;flex-direction:column;min-width:170px;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 12px 30px rgba(0,0,0,.5)}
 .ctxmenu button{padding:6px 10px;border:0;border-radius:6px;background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
 .ctxmenu button:hover:not(:disabled){background:var(--btn-hover)}
 .ctxmenu button:disabled{opacity:.45;cursor:default}
@@ -290,7 +293,7 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .tl-actor{color:var(--muted);margin-left:auto}
 
 /* card detail dialog */
-.detail{width:min(760px,94vw);max-height:90vh;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--sunken);color:var(--fg)}
+.detail{width:min(760px,94vw);max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--sunken);color:var(--fg)}
 .detail::backdrop{background:rgba(4,7,16,.66)}
 .d-h{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--sunken);z-index:1}
 .d-title{margin:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -332,7 +335,7 @@ button.ghost{background:transparent}
 /* search box + results overlay */
 .search{position:relative;flex:1 1 240px;min-width:160px;max-width:420px;display:flex;gap:6px;align-items:center}
 .search .q{width:auto;flex:1;min-width:0}
-.qres{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:3;max-height:min(60vh,460px);overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.5);padding:6px;display:flex;flex-direction:column;gap:4px}
+.qres{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:3;max-height:min(60vh,460px);max-height:min(60dvh,460px);overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.5);padding:6px;display:flex;flex-direction:column;gap:4px}
 .q-hit{display:block;width:100%;text-align:left;background:transparent;border:1px solid transparent;border-radius:8px;padding:6px 8px;cursor:pointer}
 div.q-hit{cursor:default}
 button.q-hit:hover{background:var(--card-2);border-color:var(--line)}
@@ -458,20 +461,20 @@ div.gantt-row:hover,div.gantt-row:focus-visible{background:var(--card);border-co
 button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now (#19), not a link */
 
 /* ---- viewer (#16/#19): one <dialog> for image / video / pdf / md / html ---- */
-.viewer{width:min(1100px,94vw);max-height:92vh;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--sunken);color:var(--fg)}
+.viewer{width:min(1100px,94vw);max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);display:flex;flex-direction:column;overflow:hidden;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--sunken);color:var(--fg)}
 .viewer::backdrop{background:rgba(4,7,16,.8)}
 .v-h{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
 .v-cap{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .v-count{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 /* flex:0 0 auto: cap gets the ellipsis, this link must not. */
 .v-open{display:flex;align-items:center;flex:0 0 auto;font-size:12px;color:var(--accent);text-decoration:none;white-space:nowrap}
-/* 高さの予算は dialog の 92vh からヘッダ（.v-h, モバイルの 44px 則で最大 ~54px）と枠線を引いた
+/* 高さの予算は dialog の 100dvh - 16px からヘッダ（.v-h, モバイルの 44px 則で最大 ~54px）と枠線を引いた
    残り。ヘッダを引かないと、はみ出した縦長動画は flex の中央寄せで上端が切れて戻せない（#54）。 */
-.v-body{display:flex;align-items:center;justify-content:center;padding:10px;min-height:180px;max-height:calc(92vh - 64px);overflow:auto}
-.v-img{max-width:100%;max-height:calc(92vh - 72px);border-radius:8px;background:var(--bg)}
+.v-body{display:flex;align-items:center;justify-content:center;padding:10px;flex:1;min-height:0;overflow:auto}
+.v-img{max-width:100%;max-height:calc(100vh - 96px);max-height:calc(100dvh - 96px);border-radius:8px;background:var(--bg)}
 /* 本文の padding 20px を引いた高さが上限。contain で、枠と比率がずれても絵は切らない（#54）。 */
-.v-media{max-width:100%;max-height:calc(92vh - 84px);width:auto;height:auto;object-fit:contain;border-radius:8px;background:var(--bg)}
-.v-frame{width:min(1000px,90vw);height:calc(92vh - 90px);border:0;border-radius:8px;background:var(--card)}
+.v-media{max-width:100%;max-height:calc(100vh - 106px);max-height:calc(100dvh - 106px);width:auto;height:auto;object-fit:contain;border-radius:8px;background:var(--bg)}
+.v-frame{width:min(1000px,90vw);height:calc(100vh - 112px);height:calc(100dvh - 112px);border:0;border-radius:8px;background:var(--card)}
 .v-dl{color:var(--accent);font-size:13px}
 /* #62: 見せられない種別は空の大画面にしない。名前・種別・2 つの導線だけの帯に畳む。 */
 .viewer.compact .v-body{min-height:0;max-height:none;padding:0}
@@ -508,10 +511,10 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .thumb-x{min-width:0;min-height:0}
   .card{padding:10px 12px}
   .q-hit{padding:10px 12px}
-  .qres{max-height:min(70vh,520px)}
+  .qres{max-height:min(70vh,520px);max-height:min(70dvh,520px)}
   .gantt-row{grid-template-columns:minmax(90px,1fr) minmax(0,2fr)}
   .g-tick{font-size:10px}
-  .detail{width:96vw}
+  .detail,.dvd,.viewer{max-height:calc(100vh - 12px);max-height:calc(100dvh - 12px)}
   .panel{width:min(420px,100vw)}
   /* カードのアイコンと移動ボタンも 44px は要らない。触れる高さのまま密度を上げる。 */
   .ic{min-width:36px;min-height:36px;font-size:13px}
@@ -581,9 +584,9 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 .rv-title.rv-topen{padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .rv-title.rv-topen:hover{text-decoration:underline}
 /* 成果物ダイアログ: 詳細（.detail）と同じ作法で、携帯では 94vw まで。 */
-.dvd{width:min(760px,94vw);max-height:90vh;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--sunken);color:var(--fg)}
+.dvd{width:min(760px,94vw);max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);display:flex;flex-direction:column;overflow:hidden;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--sunken);color:var(--fg)}
 .dvd::backdrop{background:rgba(0,0,0,.55)}
-.dvd-body{display:flex;flex-direction:column;gap:10px;max-height:90vh;overflow:auto;padding:12px 14px;font-size:12.5px}
+.dvd-body{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow-y:auto;padding:12px 14px;font-size:12.5px}
 .dvd-h{display:flex;align-items:flex-start;gap:8px}
 .dvd-t{flex:1;min-width:0;margin:0;font-size:14px;overflow-wrap:anywhere}
 .dvd-x{flex:none;width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:var(--card-2);color:var(--fg);font-size:15px;line-height:1;cursor:pointer}
