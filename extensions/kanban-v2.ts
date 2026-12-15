@@ -247,7 +247,10 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 			"Actions: add posts one (text, optional ref/cardId); list shows them; edit rewrites the text; remove deletes it; ref stores a local path in place (not copied); img copies a local image into the media store and attaches it.\n" +
 			"An HTML deliverable can embed a sibling deliverable by relative path - <img src=\"shot.png\"> - resolved against the page's own URL; a subdirectory (\"img/shot.png\") is not resolved, the bare file name is the whole reference.\n" +
 			"A deliverable is a row, not a card: no column, no owner, no phase. Ids are the deliverable space, so #3 here and card #3 are different things.\n" +
-			"scope: project (default, this repo — or project=<slug>) or global (read-only aggregate; ids repeat per board, so a global listing names the board with each id).",
+			"scope: project (default, this repo — or project=<slug>) or global (read-only aggregate; ids repeat per board, so a global listing names the board with each id)." +
+			"Posting standard: ref is required - attach a real, previewable file (image, video webm/mp4, md, html, pdf); a text-only post gives the user nothing to open.\n" +
+			"Name files as a stable name plus a version token (report.md, report-v2.md): version grouping is filename-based (extension, parentheticals and a trailing v/r/ver+digits are stripped), so a consistent stem keeps one output versions together.\n" +
+			"The title (text) is one line naming what the content is, not the filename again. Nothing judges quality for you - these are the posting bar.",
 		parameters: Type.Object({
 			action: Type.Union(
 				[

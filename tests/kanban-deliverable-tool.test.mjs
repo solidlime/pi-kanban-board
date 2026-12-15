@@ -5,7 +5,7 @@
 // ボードは cards_*.mjs の流儀どおり seedBoard/readBoardAt で読み書きする（サーバを経由しない）。
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { createRequire } from "node:module";
 import { readBoardAt, seedBoard, useKanban } from "./helpers/board.mjs";
@@ -226,6 +226,23 @@ await check("#90 の流儀: deliverable の description は 4 ブロック + 全
 		assert.ok(desc.includes(marker), `説明に "${marker}" が無い`);
 	}
 	assert.match(desc, /do not create a TODO card for output/);
+});
+
+// #72: 投稿基準（ref 必須・命名・タイトル・自動判定なし）は説明文に書く。エージェントが読むのは
+// 説明文だけで、ここに無い基準は守られない。v1（kanban.ts、このテストが読み込む方）と v2
+// （kanban-v2.ts、実際に pi が読み込む方）が同じ 4 点を持つこと。
+await check("#72 投稿基準: deliverable の説明文に ref 必須・命名・タイトル・自動判定なしを持つ", () => {
+  const v2src = readFileSync(new URL("../extensions/kanban-v2.ts", import.meta.url), "utf8");
+  const markers = [
+    "Posting standard:",
+    "a real, previewable file",
+    "stable name plus a version token",
+    "not the filename again",
+    "Nothing judges quality for you",
+  ];
+  for (const [who, src] of [["v1", tools.deliverable.description], ["v2", v2src]]) {
+    for (const marker of markers) assert.ok(src.includes(marker), who + " の説明に " + marker + " が無い");
+  }
 });
 
 for (const f of failures) console.error(`FAIL ${f}`);

@@ -7212,7 +7212,10 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 			"Output you want the user to see: a screenshot, a report, a video, a file. Shown in the belt under the board, not in a column - do not create a TODO card for output.\n" +
 			"Actions: add posts one (text); list shows them; edit rewrites the text; remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots).\n" +
 			"A deliverable is a deliv row, not a card: it has no column, no owner and no phase. ids are the deliv space, so #3 here and card #3 are different things.\n" +
-			"scope picks the board: project (default, this repo) or global (read-only aggregate; writes are refused, and a global listing shows the id as <slug>/<id> because ids repeat per board).",
+			"scope picks the board: project (default, this repo) or global (read-only aggregate; writes are refused, and a global listing shows the id as <slug>/<id> because ids repeat per board)." +
+			"Posting standard: ref is required - attach a real, previewable file (image, video webm/mp4, md, html, pdf); a text-only post gives the user nothing to open.\n" +
+			"Name files as a stable name plus a version token (report.md, report-v2.md): version grouping is filename-based (extension, parentheticals and a trailing v/r/ver+digits are stripped), so a consistent stem keeps one output versions together.\n" +
+			"The title (text) is one line naming what the content is, not the filename again. Nothing judges quality for you - these are the posting bar.",
 		parameters: Type.Object({
 			action: Type.Union(
 				[
