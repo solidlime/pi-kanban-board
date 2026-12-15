@@ -65,6 +65,8 @@ export interface Store {
   deliv: boolean;
   /** 成果物タブの左列のラベル絞込。Persisted with the other UI prefs. */
   delivFilter: string;
+  /** 成果物検索: #id / タイトル / ref / 種別 / 紐付け先カード名。Persisted（判定フィルタ・並びとは直交）。 */
+  delivQuery: string;
   /** 判定フィルタ: すべて / 判定済 / 未判定。Persisted（kb.v2.ui）。並びは変えず、絞るだけ。 */
   delivVerdict: DelivVerdict;
   /** 中列の表示: 表（1 行 = 1 カード）か、サムネのグリッドか。Persisted（kb-deliv-mode）。 */
@@ -117,7 +119,7 @@ export function createStore(): Store {
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,
     delSort: 'new',
-    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '', delivVerdict: 'all', delivMode: 'table', delivThumbSize: 180,
+    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '', delivVerdict: 'all', delivQuery: '', delivMode: 'table', delivThumbSize: 180,
     q: '', hits: null, searchAll: false, qFocus: false, notifications: [], attachments: [], locks: [], loop: null,
     generation: null, buildHash: null, version: null,
     loaded: false, loading: false, error: null, pending: new Set(), selection: new Set(), vanishing: new Set(),
@@ -277,6 +279,20 @@ export function reviewCards(s: Store): Card[] {
     .filter(c => (c.labels ?? []).some(l => q ? l.toLowerCase().includes(q) : l.toLowerCase().startsWith('review:')))
     .filter(c => verdictShown(verdictOf(c), s.delivVerdict))
     .sort((a, b) => (a.id - b.id) * dir);
+}
+
+/**
+ * 成果物検索の当たり判定。q は trim + lowercase してから比べる。空なら常に true なので、
+ * 呼び出し側は「絞っているか」を分岐しなくてよい。カードのタイトルは紐付け先の代理で、
+ * 成果物自身は番号（数字の部分一致と #id）・タイトル・ref（フルパスと basename）・種別を持つ。
+ */
+export function delivMatches(d: Deliverable, cardTitle: string | null | undefined, q: string): boolean {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  const id = String(d.id);
+  const base = d.ref.split(/[\\/]/).pop() ?? d.ref;
+  const hay = [id, '#' + id, d.title, d.ref, base, d.kind, cardTitle ?? ''];
+  return hay.some(v => v.toLowerCase().includes(needle));
 }
 
 /**

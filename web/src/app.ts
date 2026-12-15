@@ -30,6 +30,7 @@ store.doneOpen = savedUi.doneOpen;
 store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
 store.delivFilter = savedUi.delivFilter;
+store.delivQuery = savedUi.delivQuery;
 store.delivVerdict = savedUi.delivVerdict;
 store.delivMode = readDelivMode();
 store.delivThumbSize = readDelivThumbSize();
@@ -65,8 +66,8 @@ function saveProject(slug: string | null): void {
  * value means the default. A key the UI no longer has (the old side-panel toggles) is ignored
  * rather than migrated: nothing reads it, so it costs one stale field in storage and no code.
  */
-function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined; delivFilter: string; delivVerdict: DelivVerdict } {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '', delivVerdict: 'all' as const };
+function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined; delivFilter: string; delivVerdict: DelivVerdict; delivQuery: string } {
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '', delivVerdict: 'all' as const, delivQuery: '' };
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
     if (!raw || typeof raw !== 'object') return none;
@@ -84,6 +85,8 @@ function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' |
       delivFilter: typeof o.delivFilter === 'string' ? o.delivFilter : '',
       // 未知の値は「すべて」へ: 判定フィルタで全件が消えた画面から始めない。
       delivVerdict: o.delivVerdict === 'judged' || o.delivVerdict === 'unjudged' ? o.delivVerdict : 'all',
+      // 検索語は文字列だけ受ける: 壊れた値で全件が消えた画面から始めない。
+      delivQuery: typeof o.delivQuery === 'string' ? o.delivQuery : '',
     };
   } catch { return none; }
 }
@@ -95,7 +98,7 @@ function saveUi(s: Store): void {
       delivW: clampDelivW(parseFloat(document.documentElement.style.getPropertyValue('--deliv-w') ?? '')),
       // 高さも同じ: 控えを別に持つと必ず片方だけ古くなる。未設定は undefined で JSON から落ちる。
       delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue('--deliv-h') ?? '')),
-      delivFilter: s.delivFilter, delivVerdict: s.delivVerdict,
+      delivFilter: s.delivFilter, delivVerdict: s.delivVerdict, delivQuery: s.delivQuery,
     }));
   } catch { /* private mode: the toggles just won't persist */ }
 }
@@ -875,6 +878,12 @@ const view: View = mount(root, {
   onDelivFilter: text => {
     store.delivFilter = text;
     saveUi(store);
+    render();
+  },
+  onDelivQuery: text => {
+    store.delivQuery = text;
+    saveUi(store);
+    // 描き直すのは一覧だけ。検索入力は組み直さないのでフォーカスとキャレットが残る。
     render();
   },
   onDelivVerdict: v => {

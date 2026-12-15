@@ -97,7 +97,7 @@ test("成果物タブはツールバー 1 行が唯一の操作列で、タブ�
 
 test("ツールバーの追加欄は描き直しで消えない", () => {
   // The toolbar is built once, in mount(): rebuilding it on every poll would throw away a half-typed title.
-  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/,
+  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/,
     "the bar row is built once, in mount()");
   assert.doesNotMatch(render, /rvBar\.textContent = ''/, "a render must never clear the bar");
   assert.doesNotMatch(render, /delivAddForm\.textContent = ''/, "nor the add form");
@@ -276,7 +276,7 @@ test("基底の高さ 46px はセルのサムネに効かせない（セルは�
 // #50: 詳細表の孤立行はカード行の後ろに並び、グループの並びも delSort に従う。
 test("詳細表の孤立行はカード行の後ろに並び、グループの並びも delSort に従う", () => {
   assert.match(render, /for \(const g of groups\) view\.delivBody\.append\(orphanRow\(view, s, g\)\);/, "orphan rows come last");
-  assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)\n\s*\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups keep the newest-verdict filter, then order by newest id in the stored direction");
+  assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)[\s\S]{0,300}\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups keep the newest-verdict filter, then order by newest id in the stored direction");
   const orphanFns = render.slice(render.indexOf("function orphanDeliverables"), render.indexOf("function versBadge"));
   assert.equal(orphanFns.split("const dir = s.delSort === 'old' ? 1 : -1;").length - 1, 2, "the orphan list and the group list both follow the stored direction");
 });

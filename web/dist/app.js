@@ -165,6 +165,7 @@ function createStore() {
     deliv: false,
     delivFilter: "",
     delivVerdict: "all",
+    delivQuery: "",
     delivMode: "table",
     delivThumbSize: 180,
     q: "",
@@ -278,6 +279,14 @@ function reviewCards(s) {
   const q = s.delivFilter.trim().toLowerCase();
   const dir = s.delSort === "old" ? 1 : -1;
   return Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => q ? l.toLowerCase().includes(q) : l.toLowerCase().startsWith("review:"))).filter((c) => verdictShown(verdictOf(c), s.delivVerdict)).sort((a, b) => (a.id - b.id) * dir);
+}
+function delivMatches(d, cardTitle, q) {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  const id = String(d.id);
+  const base = d.ref.split(/[\\/]/).pop() ?? d.ref;
+  const hay = [id, "#" + id, d.title, d.ref, base, d.kind, cardTitle ?? ""];
+  return hay.some((v) => v.toLowerCase().includes(needle));
 }
 function clampDelivW(w) {
   return Number.isFinite(w) ? Math.min(520, Math.max(140, Math.round(w))) : 224;
@@ -407,6 +416,34 @@ function el(tag, cls) {
   n.className = cls;
   return n;
 }
+function mediaBox(item, autoplay = true) {
+  const kind = kindOf(item.name, item.mime);
+  if (kind === "image") {
+    const img = el("img", "v-img");
+    img.src = item.fileSrc;
+    img.alt = item.title;
+    return img;
+  }
+  if (kind === "video") {
+    const vid = el("video", "v-media");
+    vid.controls = true;
+    vid.autoplay = autoplay;
+    vid.src = item.fileSrc;
+    return vid;
+  }
+  if (kind === "other") {
+    const a = el("a", "v-dl");
+    a.href = item.fileSrc;
+    a.download = item.name;
+    a.textContent = `${item.name} \u3092\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9`;
+    return a;
+  }
+  const fr = el("iframe", "v-frame");
+  fr.src = item.viewSrc;
+  if (kind === "html") fr.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
+  if (kind === "markdown") fr.setAttribute("sandbox", "");
+  return fr;
+}
 function mountViewer(root2) {
   const dlg = el("dialog", "viewer");
   dlg.tabIndex = -1;
@@ -438,39 +475,11 @@ function mountViewer(root2) {
   root2.append(dlg);
   let list = [];
   let at = 0;
-  function box(item) {
-    const kind = kindOf(item.name, item.mime);
-    if (kind === "image") {
-      const img = el("img", "v-img");
-      img.src = item.fileSrc;
-      img.alt = item.title;
-      return img;
-    }
-    if (kind === "video") {
-      const vid = el("video", "v-media");
-      vid.controls = true;
-      vid.autoplay = true;
-      vid.src = item.fileSrc;
-      return vid;
-    }
-    if (kind === "other") {
-      const a = el("a", "v-dl");
-      a.href = item.fileSrc;
-      a.download = item.name;
-      a.textContent = `${item.name} \u3092\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9`;
-      return a;
-    }
-    const fr = el("iframe", "v-frame");
-    fr.src = item.viewSrc;
-    if (kind === "html") fr.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
-    if (kind === "markdown") fr.setAttribute("sandbox", "");
-    return fr;
-  }
   function show(i) {
     if (!list.length) return;
     at = (i + list.length) % list.length;
     const item = list[at];
-    body.replaceChildren(box(item));
+    body.replaceChildren(mediaBox(item));
     cap.textContent = item.title;
     cap.title = item.title;
     count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : "";
@@ -1080,6 +1089,11 @@ function mount(root2, h) {
       if (ok) delivAddInput.value = "";
     });
   });
+  const delivQuery = el3("input", "rv-q");
+  delivQuery.type = "search";
+  delivQuery.placeholder = "\u6210\u679C\u7269\u3092\u691C\u7D22\u2026";
+  delivQuery.setAttribute("aria-label", "\u6210\u679C\u7269\u3092\u691C\u7D22");
+  delivQuery.addEventListener("input", () => h.onDelivQuery(delivQuery.value));
   const delivSort = el3("button", "ic del-sort");
   delivSort.type = "button";
   delivSort.addEventListener("click", () => h.onToggleDelSort());
@@ -1117,7 +1131,7 @@ function mount(root2, h) {
     delivThumbs.style.setProperty("--rv-tw", delivThumb.valueAsNumber + "px");
     h.onDelivThumbSize(delivThumb.valueAsNumber);
   });
-  rvBar.append(delivAddForm, el3("div", "grow"), delivSort, rvVerdict, modeGroup, delivThumb);
+  rvBar.append(delivAddForm, delivQuery, el3("div", "grow"), delivSort, rvVerdict, modeGroup, delivThumb);
   const delivTable = el3("table", "rv-table");
   const rvThead = el3("thead");
   const rvHrow = el3("tr");
@@ -1213,6 +1227,7 @@ function mount(root2, h) {
     deliv,
     delivBtn,
     delivFilter,
+    delivQuery,
     delivSort,
     delivVerdictSeg: rvVerdictSeg,
     delivMode: { table: modeTable, thumb: modeThumb },
@@ -1538,7 +1553,16 @@ function focusRow(key, h) {
 }
 var rvPicked = null;
 var rvRows = /* @__PURE__ */ new Map();
+function delivShowsCard(s, card, q) {
+  if (!q) return true;
+  if (card.title.toLowerCase().includes(q)) return true;
+  return previewFor(card, s.deliverables).some((d) => delivMatches(d, card.title, q));
+}
+function cardTitleOf(s, d) {
+  return d.cardId ? s.cards[cardKey(d.projectId, d.cardId)]?.title ?? null : null;
+}
 function noReviewCards(s, filter) {
+  if (s.delivQuery.trim()) return "\u691C\u7D22\u8A9E\u306B\u5408\u3046\u6210\u679C\u7269\u304C\u7121\u3044" + (s.delivVerdict === "all" ? "" : "\uFF08\u5224\u5B9A\u30D5\u30A3\u30EB\u30BF: " + (s.delivVerdict === "judged" ? "\u5224\u5B9A\u6E08" : "\u672A\u5224\u5B9A") + "\uFF09");
   if (s.delivVerdict !== "all") return "\u5224\u5B9A\u30D5\u30A3\u30EB\u30BF\uFF08" + (s.delivVerdict === "judged" ? "\u5224\u5B9A\u6E08" : "\u672A\u5224\u5B9A") + "\uFF09\u306B\u5408\u3046\u30AB\u30FC\u30C9\u304C\u7121\u3044";
   return filter ? "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044" : "review: \u30E9\u30D9\u30EB\u306E\u30AB\u30FC\u30C9\u304C\u7121\u3044\u3002\u30AB\u30FC\u30C9\u306B review:<\u540D\u524D> \u3092\u4ED8\u3051\u308B\u3068\u4E26\u3076";
 }
@@ -1549,13 +1573,15 @@ function labelValue(card, prefix) {
 }
 function renderReview(view2, s) {
   const filter = s.delivFilter.trim().toLowerCase();
-  const cards = reviewCards(s);
+  const q = s.delivQuery.trim().toLowerCase();
+  const cards = reviewCards(s).filter((c) => delivShowsCard(s, c, q));
   const sig = JSON.stringify([
     s.projectId,
     s.delivFilter,
     s.delSort,
     s.delivVerdict,
     s.delivMode,
+    s.delivQuery,
     cards.map((c) => [c.id, c.version]),
     s.deliverables.map((d) => [d.id, d.cardId ?? "", d.kind, d.ref, d.meta?.verdict ?? ""]),
     s.timeline.slice(-40).map((e) => [e.seq ?? 0, e.kind])
@@ -1565,6 +1591,7 @@ function renderReview(view2, s) {
   if (ae instanceof HTMLInputElement && ae.classList.contains("rv-body") && view2.deliv.contains(ae) && ae.value !== (ae.dataset.saved ?? "")) return;
   view2.delivSig = sig;
   if (document.activeElement !== view2.delivFilter) view2.delivFilter.value = s.delivFilter;
+  if (document.activeElement !== view2.delivQuery) view2.delivQuery.value = s.delivQuery;
   view2.delivSort.textContent = s.delSort === "old" ? "\u65E7\u2192\u65B0" : "\u65B0\u2192\u65E7";
   view2.delivSort.title = s.delSort === "old" ? "\u53E4\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u65B0\u3057\u3044\u9806\uFF09" : "\u65B0\u3057\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u53E4\u3044\u9806\uFF09";
   view2.delivSort.setAttribute("aria-pressed", String(s.delSort === "old"));
@@ -1722,7 +1749,8 @@ function orphanGroups(s) {
     all.sort((a, b) => a.id - b.id);
     groups.push({ newest: all[all.length - 1], all });
   }
-  return groups.filter((g) => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict)).sort((a, b) => (a.newest.id - b.newest.id) * dir);
+  const q = s.delivQuery.trim().toLowerCase();
+  return groups.filter((g) => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict)).filter((g) => !q || g.all.some((d) => delivMatches(d, cardTitleOf(s, d), q))).sort((a, b) => (a.newest.id - b.newest.id) * dir);
 }
 function versBadge(g) {
   return g.all.length > 1 ? el3("span", "chip rv-vers", "\u6700\u65B0 \xB7 \u5168" + g.all.length + "\u4EF6") : null;
@@ -1826,7 +1854,7 @@ function cardRefThumb(card) {
   return open;
 }
 var VLOAD_EVENTS = ["pointerenter", "focusin", "click"];
-function videoThumb(src) {
+function videoThumb(src, inline = true) {
   const wrap = el3("span", "rv-vwrap");
   const vid = el3("video");
   vid.playsInline = true;
@@ -1838,11 +1866,15 @@ function videoThumb(src) {
     const url = vid.dataset.src;
     if (!url) return;
     vid.src = url;
-    vid.controls = true;
+    if (inline) {
+      vid.controls = true;
+    } else {
+      vid.preload = "metadata";
+    }
     vid.load();
     play.remove();
     for (const ev of VLOAD_EVENTS) wrap.removeEventListener(ev, load);
-    vid.addEventListener("click", (e) => e.stopPropagation());
+    if (inline) vid.addEventListener("click", (e) => e.stopPropagation());
   };
   for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
   return wrap;
@@ -1878,8 +1910,8 @@ function thumbButton(d, list, index, oneClick = false) {
     img.alt = d.title;
     open.append(img);
   } else if (video) {
-    open.append(videoThumb(src));
-    open.title = d.title + "\uFF08\u30C0\u30D6\u30EB\u30AF\u30EA\u30C3\u30AF\u3067\u62E1\u5927\uFF09";
+    open.append(videoThumb(src, !oneClick));
+    open.title = d.title + (oneClick ? "\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u62E1\u5927\uFF09" : "\uFF08\u30C0\u30D6\u30EB\u30AF\u30EA\u30C3\u30AF\u3067\u62E1\u5927\uFF09");
   } else if (kind === "markdown") {
     embedThumb(open, deliverableViewSrc(d.projectId, d.id), true);
   } else if (kind === "html") {
@@ -1964,6 +1996,9 @@ function updatedCell(card) {
   td.append(el3("span", "cid", "#" + card.id), el3("span", "rv-v", "v" + card.version));
   return td;
 }
+function atText(iso) {
+  return iso.slice(5, 16).replace("T", " ");
+}
 function eventRow(e) {
   const pl = e.payload ?? {};
   const fields = pl.patches ?? pl.changed ?? [];
@@ -1973,7 +2008,7 @@ function eventRow(e) {
   if (typeof pl.version === "number") row.append(el3("span", "rv-v", "v" + pl.version));
   if (fields.length) row.append(el3("span", "rv-ev-f", fields.join(" ")));
   if (e.actor) row.append(el3("span", "rv-ev-a", e.actor));
-  row.append(el3("span", "rv-ev-at", e.at.slice(5, 16).replace("T", " ")));
+  row.append(el3("span", "rv-ev-at", atText(e.at)));
   return row;
 }
 function renderReviewEvents(view2, s) {
@@ -2012,6 +2047,31 @@ function deliverableDialog() {
 }
 var dvdEl = null;
 var deliverableDlg = () => dvdEl ??= deliverableDialog();
+var DVD_CTRL_BAND = 48;
+function dvdPreview(d) {
+  const pv = el3("div", "dvd-prev");
+  pv.title = "\u62BC\u3059\u3068\u30D3\u30E5\u30FC\u30A2\u3067\u62E1\u5927";
+  if (kindOf(d.ref) === "other") {
+    pv.append(el3("div", "rv-dim", "\u30D7\u30EC\u30D3\u30E5\u30FC\u306A\u3057"));
+    return pv;
+  }
+  pv.append(mediaBox(deliverableItems([d])[0], false));
+  const open = () => theViewer().open(deliverableItems([d]), 0);
+  pv.tabIndex = 0;
+  pv.setAttribute("role", "button");
+  pv.setAttribute("aria-label", "\u30D3\u30E5\u30FC\u30A2\u3067\u62E1\u5927");
+  pv.addEventListener("click", (ev) => {
+    if (ev.target instanceof HTMLVideoElement && ev.clientY > ev.target.getBoundingClientRect().bottom - DVD_CTRL_BAND) return;
+    open();
+  });
+  pv.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      open();
+    }
+  });
+  return pv;
+}
 function showDeliverableDialog(s, d) {
   const dl = deliverableDlg();
   const box = dl.querySelector(".dvd-body");
@@ -2025,7 +2085,13 @@ function showDeliverableDialog(s, d) {
   box.append(head);
   const chips = el3("div", "dvd-chips");
   chips.append(el3("span", "chip kind", d.kind), el3("span", "chip cid dcid", "\u6210\u679C\u7269#" + d.id));
-  box.append(dvdSection("\u30D5\u30A1\u30A4\u30EB", refRow(d.ref) ?? el3("div", "dvd-file", d.ref), chips));
+  box.append(dvdSection(
+    "\u30D5\u30A1\u30A4\u30EB",
+    refRow(d.ref) ?? el3("div", "dvd-file", d.ref),
+    chips,
+    el3("div", "dvd-at", "\u8FFD\u52A0 " + atText(d.createdAt))
+  ));
+  box.append(dvdPreview(d));
   const card = d.cardId ? Object.values(s.cards).find((c) => c.id === d.cardId) ?? null : null;
   box.append(dvdSection(
     "\u7D10\u4ED8\u3051\u5148",
@@ -2036,7 +2102,8 @@ function showDeliverableDialog(s, d) {
   vers.forEach((o, i) => {
     const row = el3("button", "dvd-row dvd-ver" + (o.id === d.id ? " on" : ""), "#" + o.id + " " + (refName(o.ref) || o.title));
     row.type = "button";
-    row.title = o.createdAt.slice(5, 16).replace("T", " ");
+    row.title = atText(o.createdAt);
+    row.append(el3("span", "dvd-at", atText(o.createdAt)));
     if (i === 0) row.append(el3("span", "chip rv-vers", "\u6700\u65B0"));
     row.addEventListener("click", () => {
       if (o.id !== d.id) showDeliverableDialog(s, o);
@@ -3172,6 +3239,7 @@ store.doneOpen = savedUi.doneOpen;
 store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
 store.delivFilter = savedUi.delivFilter;
+store.delivQuery = savedUi.delivQuery;
 store.delivVerdict = savedUi.delivVerdict;
 store.delivMode = readDelivMode();
 store.delivThumbSize = readDelivThumbSize();
@@ -3202,7 +3270,7 @@ function saveProject(slug) {
   }
 }
 function readSavedUi() {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all" };
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "" };
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? "{}");
     if (!raw || typeof raw !== "object") return none;
@@ -3219,7 +3287,9 @@ function readSavedUi() {
       // 絞込は空白だけでも意味がある（空 = 全件を並べない）。文字列以外は既定へ。
       delivFilter: typeof o.delivFilter === "string" ? o.delivFilter : "",
       // 未知の値は「すべて」へ: 判定フィルタで全件が消えた画面から始めない。
-      delivVerdict: o.delivVerdict === "judged" || o.delivVerdict === "unjudged" ? o.delivVerdict : "all"
+      delivVerdict: o.delivVerdict === "judged" || o.delivVerdict === "unjudged" ? o.delivVerdict : "all",
+      // 検索語は文字列だけ受ける: 壊れた値で全件が消えた画面から始めない。
+      delivQuery: typeof o.delivQuery === "string" ? o.delivQuery : ""
     };
   } catch {
     return none;
@@ -3236,7 +3306,8 @@ function saveUi(s) {
       // 高さも同じ: 控えを別に持つと必ず片方だけ古くなる。未設定は undefined で JSON から落ちる。
       delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue("--deliv-h") ?? "")),
       delivFilter: s.delivFilter,
-      delivVerdict: s.delivVerdict
+      delivVerdict: s.delivVerdict,
+      delivQuery: s.delivQuery
     }));
   } catch {
   }
@@ -4036,6 +4107,11 @@ var view = mount(root, {
   },
   onDelivFilter: (text) => {
     store.delivFilter = text;
+    saveUi(store);
+    render();
+  },
+  onDelivQuery: (text) => {
+    store.delivQuery = text;
     saveUi(store);
     render();
   },

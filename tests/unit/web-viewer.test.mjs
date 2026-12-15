@@ -68,6 +68,14 @@ test("html and markdown are sandboxed; a pdf is not", () => {
   assert.equal(sandboxAttrs, 2, 'exactly the html and markdown frames carry a sandbox');
 });
 
+// #58: the box a kind gets is not the viewer's private business any more — the deliverable dialog
+// paints the same box in its preview. One flag decides whether a video starts by itself.
+test("the viewer's box is shared with the deliverable dialog's preview", () => {
+  assert.match(viewer, /export function mediaBox\(item: ViewerItem, autoplay = true\): HTMLElement \{/);
+  assert.match(viewer, /body\.replaceChildren\(mediaBox\(item\)\)/, "the viewer keeps no second copy");
+  assert.match(viewer, /vid\.autoplay = autoplay;/, "the preview passes false and stays still");
+});
+
 const item = (name, mime) => ({ title: name, name, mime, fileSrc: "/file/1", viewSrc: "/view/1" });
 
 test("別タブで開く先: html/md/pdf は viewSrc、それ以外は fileSrc", () => {

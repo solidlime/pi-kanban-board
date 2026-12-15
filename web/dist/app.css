@@ -788,6 +788,10 @@ a.chip:hover {
   font-size: 12px;
   margin-bottom: 8px;
 }
+.rv-q {
+  width: 170px;
+  font-size: 12px;
+}
 .rv-cards {
   display: flex;
   flex-direction: column;
@@ -2428,6 +2432,38 @@ button.chip {
   font-size: 11.5px;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+.dvd-at {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dvd-prev {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16/9;
+  max-height: 46vh;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card-2);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.dvd-prev img,
+.dvd-prev video,
+.dvd-prev iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: contain;
+}
+.dvd-prev iframe {
+  pointer-events: none;
 }
 .dvd-vd {
   font-weight: 600;

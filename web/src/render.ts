@@ -6,10 +6,10 @@ import type {
 } from '../../src/shared/dto.js';
 import type { TimelineEvent } from '../../src/shared/events.js';
 import { cardRefFileSrc, deliverableFileSrc, deliverableViewSrc, type LoopInfo } from './api.js';
-import { deliverableItems, kindOf, sharedViewer } from './viewer.js';
+import { deliverableItems, kindOf, mediaBox, sharedViewer } from './viewer.js';
 import {
   acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed,
-  isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf,
+  isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf, delivMatches,
   verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivVerdict, type Store, type Verdict,
 } from './store.js';
 export type { Verdict } from './store.js';
@@ -71,6 +71,8 @@ export interface Handlers {
   onToggleDeliv(): void;
   /** 左列のラベル絞込。保存は呼び出し側（saveUi）。 */
   onDelivFilter(text: string): void;
+  /** 成果物検索（#id / タイトル / ref / 種別 / 紐付け先カード名）。保存は呼び出し側（saveUi）。 */
+  onDelivQuery(text: string): void;
   /** 成果物タブの表示切替（詳細 / サムネ）。app.ts が kb-deliv-mode に書く。 */
   onDelivMode(mode: DelivMode): void;
   /** サムネの大きさ（px）。グリッドへの反映は呼び出し側でやらず render 側で済ませ、保存だけ頼む。 */
@@ -155,6 +157,8 @@ export interface View {
   deliv: HTMLElement;
   delivBtn: HTMLButtonElement;
   delivFilter: HTMLInputElement;
+  /** 成果物検索。組み直しても要素は 1 つのまま: 入力中のフォーカスとキャレットが残る。 */
+  delivQuery: HTMLInputElement;
   delivSort: HTMLButtonElement;
   /** すべて / 判定済 / 未判定 の 3 ボタン。.on が今のフィルタ（並びには効かない）。 */
   delivVerdictSeg: Record<DelivVerdict, HTMLButtonElement>;
@@ -591,6 +595,12 @@ export function mount(root: HTMLElement, h: Handlers): View {
     if (!title) return;
     void h.onAddDeliverable(title).then(ok => { if (ok) delivAddInput.value = ''; });
   });
+  // 検索は絞るだけ: 判定フィルタとも並びとも直交し、同じ語が表・サムネ・左一覧・孤立に効く。
+  const delivQuery = el('input', 'rv-q');
+  delivQuery.type = 'search';
+  delivQuery.placeholder = '成果物を検索…';
+  delivQuery.setAttribute('aria-label', '成果物を検索');
+  delivQuery.addEventListener('input', () => h.onDelivQuery(delivQuery.value));
   const delivSort = el('button', 'ic del-sort');
   delivSort.type = 'button';
   delivSort.addEventListener('click', () => h.onToggleDelSort());
@@ -632,7 +642,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
     delivThumbs.style.setProperty('--rv-tw', delivThumb.valueAsNumber + 'px');
     h.onDelivThumbSize(delivThumb.valueAsNumber);
   });
-  rvBar.append(delivAddForm, el('div', 'grow'), delivSort, rvVerdict, modeGroup, delivThumb);
+  rvBar.append(delivAddForm, delivQuery, el('div', 'grow'), delivSort, rvVerdict, modeGroup, delivThumb);
 
   // 中央: 詳細は 1 行 = 1 カード。見出しは sticky なので、長い列でも何の列か見失わない。
   const delivTable = el('table', 'rv-table');
@@ -704,7 +714,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
-    deliv, delivBtn, delivFilter, delivSort, delivVerdictSeg: rvVerdictSeg, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
+    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
     q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
@@ -1023,8 +1033,23 @@ let rvPicked: CardKey | null = null;
 /** key -> 中央の行。左のクリックで中央を探すのに、セレクタの文字列化は使わない。 */
 let rvRows = new Map<CardKey, HTMLElement>();
 
+/** 検索語がカード 1 枚に当たるか: カードのタイトル、または表に並ぶ成果物のどれか。 */
+function delivShowsCard(s: Store, card: Card, q: string): boolean {
+  if (!q) return true;
+  if (card.title.toLowerCase().includes(q)) return true;
+  return previewFor(card, s.deliverables).some(d => delivMatches(d, card.title, q));
+}
+
+/** 紐付け先カードのタイトル（検索の当たり判定用）。紐付けが無い・カードが消えたら null。 */
+function cardTitleOf(s: Store, d: Deliverable): string | null {
+  return d.cardId ? s.cards[cardKey(d.projectId, d.cardId)]?.title ?? null : null;
+}
+
 /** 0 件の理由を言い分ける: 判定フィルタで落ちたのか、絞込で落ちたのか、そもそも無いのか。 */
 function noReviewCards(s: Store, filter: string): string {
+  // 検索は絞る軸が違う: 「review: ラベルが無い」と言うと、絞込のせいだと嘘になる。
+  if (s.delivQuery.trim()) return '検索語に合う成果物が無い'
+    + (s.delivVerdict === 'all' ? '' : '（判定フィルタ: ' + (s.delivVerdict === 'judged' ? '判定済' : '未判定') + '）');
   if (s.delivVerdict !== 'all') return '判定フィルタ（' + (s.delivVerdict === 'judged' ? '判定済' : '未判定') + '）に合うカードが無い';
   return filter ? '一致するカードが無い' : 'review: ラベルのカードが無い。カードに review:<名前> を付けると並ぶ';
 }
@@ -1038,11 +1063,12 @@ function labelValue(card: Card, prefix: string): string | null {
 
 function renderReview(view: View, s: Store): void {
   const filter = s.delivFilter.trim().toLowerCase();
+  const q = s.delivQuery.trim().toLowerCase();
   // 空欄は review: ラベルのカードだけ。ラベル無しの全件を並べても、レビューする列は見えない。
   // 絞込と並びは store の純関数: 判定は絞るだけで、順序の式には入らない。
-  const cards = reviewCards(s);
+  const cards = reviewCards(s).filter(c => delivShowsCard(s, c, q));
   const sig = JSON.stringify([
-    s.projectId, s.delivFilter, s.delSort, s.delivVerdict, s.delivMode,
+    s.projectId, s.delivFilter, s.delSort, s.delivVerdict, s.delivMode, s.delivQuery,
     cards.map(c => [c.id, c.version]),
     s.deliverables.map(d => [d.id, d.cardId ?? '', d.kind, d.ref, d.meta?.verdict ?? '']),
     s.timeline.slice(-40).map(e => [e.seq ?? 0, e.kind]),
@@ -1055,6 +1081,8 @@ function renderReview(view: View, s: Store): void {
   if (ae instanceof HTMLInputElement && ae.classList.contains('rv-body') && view.deliv.contains(ae) && ae.value !== (ae.dataset.saved ?? '')) return;
   view.delivSig = sig;
   if (document.activeElement !== view.delivFilter) view.delivFilter.value = s.delivFilter;
+  // 打っている最中は触らない: 書き戻すと 1 文字ごとにキャレットが飛ぶ。
+  if (document.activeElement !== view.delivQuery) view.delivQuery.value = s.delivQuery;
   // 並びと表示の見出しも作り直さず、言葉だけ差し替える。
   view.delivSort.textContent = s.delSort === 'old' ? '旧→新' : '新→旧';
   view.delivSort.title = s.delSort === 'old' ? '古い順（クリックで新しい順）' : '新しい順（クリックで古い順）';
@@ -1233,7 +1261,10 @@ function orphanGroups(s: Store): OrphanGroup[] {
     groups.push({ newest: all[all.length - 1], all });
   }
   // 束ねた代表（最新）の判定で絞る: 見えている行と判定が食い違わないように。
+  const q = s.delivQuery.trim().toLowerCase();
   return groups.filter(g => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict))
+    // 検索は版グループ単位: どの版が当たっても、束の代表（最新）を 1 行だけ出す。
+    .filter(g => !q || g.all.some(d => delivMatches(d, cardTitleOf(s, d), q)))
     .sort((a, b) => (a.newest.id - b.newest.id) * dir);
 }
 
@@ -1379,8 +1410,10 @@ const VLOAD_EVENTS = ['pointerenter', 'focusin', 'click'] as const;
  * 実 URL は data-src に置き、ホバー・フォーカス・クリックのどれか 1 回で src を付けて読む。
  * 未読込の間は暗い面に再生の三角を出す（CSS、絵文字は使わない）。拡大はダブルクリック。
  * video へのクリックは止める —— 再生ボタンの操作でビューアが開いては邪魔になる。
+ * `inline` が true なのはサムネ表示（1 クリックでその場で再生する側）だけ。詳細表は開く導線しか
+ * 持たないので、コントロールを付けず preload=metadata で最初のフレーム 1 枚に止める（#58）。
  */
-function videoThumb(src: string): HTMLElement {
+function videoThumb(src: string, inline = true): HTMLElement {
   const wrap = el('span', 'rv-vwrap');
   const vid = el('video');
   vid.playsInline = true;
@@ -1392,11 +1425,16 @@ function videoThumb(src: string): HTMLElement {
     const url = vid.dataset.src;
     if (!url) return; // 2 回目以降は合図ごと外れている
     vid.src = url;
-    vid.controls = true;
+    if (inline) {
+      vid.controls = true;
+    } else {
+      // 最初のフレームを出すだけ。controls は小さい枠ではビューアを開くクリックと競合する。
+      vid.preload = 'metadata';
+    }
     vid.load();
     play.remove();
     for (const ev of VLOAD_EVENTS) wrap.removeEventListener(ev, load);
-    vid.addEventListener('click', e => e.stopPropagation());
+    if (inline) vid.addEventListener('click', e => e.stopPropagation());
   };
   for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
   return wrap;
@@ -1443,8 +1481,9 @@ function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number
     img.alt = d.title;
     open.append(img);
   } else if (video) {
-    open.append(videoThumb(src));
-    open.title = d.title + '（ダブルクリックで拡大）';
+    // 詳細行（oneClick）はインライン再生しない: 最初のフレーム 1 枚をビューアへの入口にする。
+    open.append(videoThumb(src, !oneClick));
+    open.title = d.title + (oneClick ? '（クリックで拡大）' : '（ダブルクリックで拡大）');
   } else if (kind === 'markdown') {
     // サーバーが描いた /view をそのまま縮める: ブラウザ側に 2 つ目の md レンダラを持たない。
     embedThumb(open, deliverableViewSrc(d.projectId, d.id), true);
@@ -1542,6 +1581,11 @@ function updatedCell(card: Card): HTMLElement {
   return td;
 }
 
+/** ISO の日時を、盤面の他の日時と同じ MM-DD HH:mm で（サーバーが返す文字列のまま、UTC 表記）。 */
+function atText(iso: string): string {
+  return iso.slice(5, 16).replace('T', ' ');
+}
+
 /** イベント 1 件の行。右ペインと成果物ダイアログの履歴が同じ見た目を共有する。 */
 function eventRow(e: TimelineEvent): HTMLElement {
   const pl = (e.payload ?? {}) as { version?: number; patches?: string[]; changed?: string[] };
@@ -1553,7 +1597,7 @@ function eventRow(e: TimelineEvent): HTMLElement {
   if (typeof pl.version === 'number') row.append(el('span', 'rv-v', 'v' + pl.version));
   if (fields.length) row.append(el('span', 'rv-ev-f', fields.join(' ')));
   if (e.actor) row.append(el('span', 'rv-ev-a', e.actor));
-  row.append(el('span', 'rv-ev-at', e.at.slice(5, 16).replace('T', ' ')));
+  row.append(el('span', 'rv-ev-at', atText(e.at)));
   return row;
 }
 
@@ -1604,6 +1648,36 @@ let dvdEl: HTMLDialogElement | null = null;
 const deliverableDlg = (): HTMLDialogElement => (dvdEl ??= deliverableDialog());
 
 /**
+ * モーダル内プレビュー（#58）: 表示中の版をその場で描き、押すとビューアで開く。
+ * 種別の見分けと部品は viewer の mediaBox をそのまま借りる（2 つ目の描画器を作らない）。
+ * 自動再生はしない。動画の再生・シークだけは動画自身に残す（controls の操作で開いては使えない）。
+ */
+/** 動画のネイティブ コントロール帯の高さ。この帯のクリックだけは再生・シークに譲る。 */
+const DVD_CTRL_BAND = 48;
+
+function dvdPreview(d: Deliverable): HTMLElement {
+  const pv = el('div', 'dvd-prev');
+  pv.title = '押すとビューアで拡大';
+  if (kindOf(d.ref) === 'other') {
+    pv.append(el('div', 'rv-dim', 'プレビューなし'));
+    return pv;
+  }
+  pv.append(mediaBox(deliverableItems([d])[0], false));
+  // 押すのは div なので、キーボードの導線は自前で持つ（role=button + Enter/Space）。
+  const open = (): void => theViewer().open(deliverableItems([d]), 0);
+  pv.tabIndex = 0;
+  pv.setAttribute('role', 'button');
+  pv.setAttribute('aria-label', 'ビューアで拡大');
+  pv.addEventListener('click', ev => {
+    // 動画のコントロール帯だけは素通し: 映像面のクリックはビューアで拡大する。
+    if (ev.target instanceof HTMLVideoElement && ev.clientY > ev.target.getBoundingClientRect().bottom - DVD_CTRL_BAND) return;
+    open();
+  });
+  pv.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } });
+  return pv;
+}
+
+/**
  * 成果物 1 件の素性・紐付け・版・履歴・判定を 1 枚で見せる。サムネは小さく、表の行からは
  * 何が何だか分からない —— という実機の声への答え。中身は開いた瞬間の store から組む。
  */
@@ -1621,7 +1695,10 @@ function showDeliverableDialog(s: Store, d: Deliverable): void {
 
   const chips = el('div', 'dvd-chips');
   chips.append(el('span', 'chip kind', d.kind), el('span', 'chip cid dcid', '成果物#' + d.id));
-  box.append(dvdSection('ファイル', refRow(d.ref) ?? el('div', 'dvd-file', d.ref), chips));
+  box.append(dvdSection('ファイル', refRow(d.ref) ?? el('div', 'dvd-file', d.ref), chips,
+    el('div', 'dvd-at', '追加 ' + atText(d.createdAt))));
+  // プレビューはファイル欄の直下: 何を見ているかを、紐付けや版より先に出す（#58）。
+  box.append(dvdPreview(d));
 
   const card = d.cardId ? Object.values(s.cards).find(c => c.id === d.cardId) ?? null : null;
   box.append(dvdSection('紐付け先',
@@ -1633,7 +1710,8 @@ function showDeliverableDialog(s: Store, d: Deliverable): void {
   vers.forEach((o, i) => {
     const row = el('button', 'dvd-row dvd-ver' + (o.id === d.id ? ' on' : ''), '#' + o.id + ' ' + (refName(o.ref) || o.title));
     row.type = 'button';
-    row.title = o.createdAt.slice(5, 16).replace('T', ' ');
+    row.title = atText(o.createdAt);
+    row.append(el('span', 'dvd-at', atText(o.createdAt)));
     if (i === 0) row.append(el('span', 'chip rv-vers', '最新'));
     row.addEventListener('click', () => { if (o.id !== d.id) showDeliverableDialog(s, o); });
     vbox.append(row);

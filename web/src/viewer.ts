@@ -74,6 +74,44 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string): HTMLEle
   return n;
 }
 
+/**
+ * The one box this kind gets. Nothing else stays in the DOM, so nothing else keeps loading.
+ * `autoplay` is the viewer's habit (a click here means "show me"); the deliverable dialog's preview
+ * passes false — a box that starts playing inside a form-sized modal is not what was asked for.
+ */
+export function mediaBox(item: ViewerItem, autoplay = true): HTMLElement {
+  const kind = kindOf(item.name, item.mime);
+  if (kind === 'image') {
+    const img = el('img', 'v-img');
+    img.src = item.fileSrc;
+    img.alt = item.title;
+    return img;
+  }
+  if (kind === 'video') {
+    // /file answers Range, so a seek works without downloading the whole clip first.
+    const vid = el('video', 'v-media');
+    vid.controls = true;
+    vid.autoplay = autoplay;
+    vid.src = item.fileSrc;
+    return vid;
+  }
+  if (kind === 'other') {
+    const a = el('a', 'v-dl');
+    a.href = item.fileSrc;
+    a.download = item.name;
+    a.textContent = `${item.name} をダウンロード`;
+    return a;
+  }
+  const fr = el('iframe', 'v-frame');
+  fr.src = item.viewSrc;
+  // No allow-same-origin: an uploaded page must not reach this origin's cookie. The server sends
+  // the same sandbox as a CSP header; this half keeps it true even for a doctored response.
+  if (kind === 'html') fr.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups');
+  // A pdf keeps none: its viewer does not paint inside a sandboxed frame (v1 #91).
+  if (kind === 'markdown') fr.setAttribute('sandbox', '');
+  return fr;
+}
+
 export function mountViewer(root: HTMLElement): ViewerView {
   const dlg = el('dialog', 'viewer');
   // The dialog itself takes focus when it holds no form control (an image has none), which is what
@@ -112,46 +150,12 @@ export function mountViewer(root: HTMLElement): ViewerView {
   let list: readonly ViewerItem[] = [];
   let at = 0;
 
-  /** The one box this kind gets. Nothing else stays in the DOM, so nothing else keeps loading. */
-  function box(item: ViewerItem): HTMLElement {
-    const kind = kindOf(item.name, item.mime);
-    if (kind === 'image') {
-      const img = el('img', 'v-img');
-      img.src = item.fileSrc;
-      img.alt = item.title;
-      return img;
-    }
-    if (kind === 'video') {
-      // /file answers Range, so a seek works without downloading the whole clip first.
-      const vid = el('video', 'v-media');
-      vid.controls = true;
-      vid.autoplay = true;
-      vid.src = item.fileSrc;
-      return vid;
-    }
-    if (kind === 'other') {
-      const a = el('a', 'v-dl');
-      a.href = item.fileSrc;
-      a.download = item.name;
-      a.textContent = `${item.name} をダウンロード`;
-      return a;
-    }
-    const fr = el('iframe', 'v-frame');
-    fr.src = item.viewSrc;
-    // No allow-same-origin: an uploaded page must not reach this origin's cookie. The server sends
-    // the same sandbox as a CSP header; this half keeps it true even for a doctored response.
-    if (kind === 'html') fr.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups');
-    // A pdf keeps none: its viewer does not paint inside a sandboxed frame (v1 #91).
-    if (kind === 'markdown') fr.setAttribute('sandbox', '');
-    return fr;
-  }
-
   function show(i: number) {
     if (!list.length) return;
     at = (i + list.length) % list.length;
     const item = list[at] as ViewerItem;
     // replaceChildren, not a hidden box: a detached <video> stops, a hidden one keeps playing.
-    body.replaceChildren(box(item));
+    body.replaceChildren(mediaBox(item));
     cap.textContent = item.title;
     cap.title = item.title;
     count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : '';

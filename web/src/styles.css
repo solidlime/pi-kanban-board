@@ -177,6 +177,8 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-h h2{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .rv-n{margin-left:auto;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .rv-filter{width:100%;font-size:12px;margin-bottom:8px}
+/* 検索は絞るだけ: 追加欄の隣に置き、バーを縦に伸ばさない。 */
+.rv-q{width:170px;font-size:12px}
 .rv-cards{display:flex;flex-direction:column;gap:2px;max-height:60vh;overflow-y:auto}
 .rv-card{display:flex;align-items:center;gap:8px;width:100%;padding:5px 6px;text-align:left;background:transparent;border:1px solid transparent;border-radius:6px;font-size:12.5px}
 .rv-card:hover{background:var(--card-2)}
@@ -560,6 +562,11 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 .dvd-ver:hover{background:var(--btn-hover)}
 .dvd-ver.on{font-weight:600;border-color:var(--muted)}
 .dvd-file{font-size:11.5px;color:var(--muted);overflow-wrap:anywhere}
+.dvd-at{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* #58: プレビューはファイル欄の直下。押すとビューア（中の iframe はクリックを飲むので透過）。 */
+.dvd-prev{position:relative;display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:16/9;max-height:46vh;margin-top:6px;border:1px solid var(--line);border-radius:8px;background:var(--card-2);overflow:hidden;cursor:zoom-in}
+.dvd-prev img,.dvd-prev video,.dvd-prev iframe{display:block;width:100%;height:100%;border:0;object-fit:contain}
+.dvd-prev iframe{pointer-events:none}
 .dvd-vd{font-weight:600;background:none;padding:0}
 .dvd-vd.pass{color:var(--ok)}
 .dvd-body-text{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted)}

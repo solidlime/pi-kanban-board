@@ -103,7 +103,7 @@ test("帯は廃止: 成果物はレビュー欄のツールバーに集約され
 
 test("ツールバー: 追加欄・並び・表示切替がレビュー表の上に 1 行で並ぶ", () => {
   assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/);
+  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/);
   assert.match(render, /rvMain\.append\(rvBar, delivTable, delivThumbs\);/, "the bar sits inside the scrolling column");
   assert.match(render, /delivAddForm\.addEventListener\('submit'[\s\S]{0,200}onAddDeliverable/, "the band's add handler moved over unchanged");
   assert.match(css, /\.rv-bar\{position:sticky;top:0/, "add and the toggles stay reachable down a long list");
@@ -136,7 +136,7 @@ test("サムネ表示: 1 セル = 1 カードで、判定とコメントは詳�
 test("フィルタ空欄は review: ラベル（大小無視）のカードを並べる", () => {
   assert.match(store, /l\.toLowerCase\(\)\.startsWith\('review:'\)/, "an empty filter lists review: labels only (the rule reads the labels)");
 
-  assert.match(render, /const cards = reviewCards\(s\);/, "the review board draws what reviewCards returns");
+  assert.match(render, /const cards = reviewCards\(s\)\.filter\(c => delivShowsCard\(s, c, q\)\);/, "the review board draws what reviewCards returns, narrowed by the search");
   assert.match(render, /s\.delivVerdict === 'all' \? \(filter \? '' : 'review: ラベル'\)/, "the count names the list it counted");
   assert.match(render, /review:<名前>/, "an empty list says how to get on it");
   assert.doesNotMatch(render, /ラベルを入れるとカードが並ぶ/, "the box is no longer required to see anything");
@@ -191,7 +191,7 @@ test("サムネの大きさ: ツールバーのスライダーが --rv-tw を即
   assert.match(render, /delivThumb\.min = '120';[\s\S]{0,120}delivThumb\.max = '1200';[\s\S]{0,120}delivThumb\.step = '10';/,
     "120–1200 を 10 刻みで");
   assert.match(render, /delivThumb\.setAttribute\('aria-label', 'サムネイルの大きさ'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/,
+  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/,
     "the slider sits in the bar, after the mode switch");
   assert.match(render, /delivThumb\.addEventListener\('input'[\s\S]{0,200}setProperty\('--rv-tw'[\s\S]{0,120}onDelivThumbSize/,
     "input writes the variable first and reports to the app");
@@ -249,7 +249,9 @@ test("動画サムネは初期表示で読み込まず、ホバー/フォーカ�
   assert.match(body, /vid\.addEventListener\('click', e => e\.stopPropagation\(\)\);/, "a control click must not reach the button");
   assert.doesNotMatch(render, /\.muted = true;/, "the thumbnail keeps its audio for the controls");
   // 二重実装にしない: 成果物もカードの ref も同じ helper と kindOf を通る。
-  assert.equal(render.match(/open\.append\(videoThumb\(src\)\);\n/g)?.length, 2, "thumbButton uses the helper");
+  // #58: 詳細表は「開く導線だけ」なのでインライン再生を頼まない。サムネ表示とカードの ref は従来どおり。
+  assert.match(render, /open\.append\(videoThumb\(src, !oneClick\)\);/, "the detail row asks for a still, the grid for a player");
+  assert.match(render, /open\.append\(videoThumb\(src\)\);\n/, "the card's own ref keeps the player");
   assert.equal(render.match(/const kind = kindOf\(/g)?.length, 2, "both paths ask the viewer's kindOf");
   assert.doesNotMatch(render, /const REF_(IMAGE|VIDEO) =/, "a second extension table is how m4v/ogv drifted apart");
   assert.match(render, /oneClick \? 'click' : video \? 'dblclick' : 'click'/,
@@ -281,7 +283,7 @@ test("画像サムネは loading=lazy / decoding=async", () => {
 // #53: previewable deliverables all get a thumbnail. md/html/pdf shrink a page into the cell; the
 // real URL sits in data-src so the first paint reads nothing (#51).
 test("md / html / pdf のサムネは縮小 iframe で、初期表示では読まない", () => {
-  assert.match(render, /import \{ deliverableItems, kindOf, sharedViewer \} from '\.\/viewer\.js';/,
+  assert.match(render, /import \{ deliverableItems, kindOf, mediaBox, sharedViewer \} from '\.\/viewer\.js';/,
     "kind judgement comes from the viewer, not a third table");
   const fn = render.match(/function embedThumb\([\s\S]*?\n\}/);
   assert.ok(fn, "embedThumb が render.ts に無い");
@@ -396,7 +398,7 @@ test("版違いの孤立セルは 1 つ: 最新を出し、全N件バッジ・�
   assert.match(render, /function orphanGroups\(s: Store\): OrphanGroup\[\]/);
   assert.match(render, /all\.sort\(\(a, b\) => a\.id - b\.id\);/, "the viewer walks the versions oldest first");
   assert.match(render, /newest: all\[all\.length - 1\]/, "the representative is the newest (max id), whatever the sort");
-  assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)[\s\S]{0,80}\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups follow delSort by their newest id, filtered by the newest verdict");
+  assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)[\s\S]{0,300}\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups follow delSort by their newest id, filtered by the newest verdict");
   assert.match(render, /for \(const g of orphanGroups\(s\)\)/, "one cell per group in the thumb view");
   assert.equal(render.split("thumbButton(d, g.all, g.all.length - 1").length - 1, 2,
     "the thumb cell and the table row both open the viewer on the whole group, at the newest");
@@ -544,7 +546,7 @@ test("判定フィルタ: 3 ボタンが帯に出て、押すと onDelivVerdict 
   assert.match(render, /for \(const v of \['all', 'judged', 'unjudged'\] as const\) markMode\(view\.delivVerdictSeg\[v\], s\.delivVerdict === v\);/,
     "every render re-marks the pressed segment (.on + aria-pressed)");
   assert.match(render, /onDelivVerdict\(v: DelivVerdict\): void;/, "the handler is on the interface");
-  assert.match(render, /const cards = reviewCards\(s\);/, "the filter runs before anything is drawn");
+  assert.match(render, /const cards = reviewCards\(s\)\.filter\(c => delivShowsCard\(s, c, q\)\);/, "the filter runs before anything is drawn, search included");
 });
 
 test("判定の語彙は store.ts が唯一の真実（render.ts は二重定義しない）", () => {
@@ -557,3 +559,95 @@ test("判定の語彙は store.ts が唯一の真実（render.ts は二重定義
   assert.doesNotMatch(render, /const deliverableVerdictOf = /);
 });
 
+// #58: 詳細表の動画サムネは「小さい枠でコントロール付き再生」をやめ、最初のフレーム 1 枚と
+// 再生の三角だけにする。クリックは従来どおりビューア（.rv-vq の透過 + capture の click）。
+// サムネ表示（グリッド）はその場で再生するので、コントロール付きのまま。
+test("#58 詳細表の動画サムネはインライン再生しない（controls 無し・最初のフレーム・クリックはビューア）", () => {
+  const fn = render.match(/function videoThumb\([\s\S]*?\n\}/);
+  assert.ok(fn, "videoThumb が render.ts に無い");
+  const body = fn[0];
+  assert.match(body, /function videoThumb\(src: string, inline = true\): HTMLElement/,
+    "one helper, one flag: the caller says whether it wants a player");
+  assert.match(body, /if \(inline\) \{\s*vid\.controls = true;\s*\} else \{[\s\S]{0,120}?vid\.preload = 'metadata';/,
+    "controls only for the grid; the detail row stops on the first frame");
+  assert.doesNotMatch(body, /vid\.autoplay/, "nothing starts by itself");
+  assert.match(body, /vid\.preload = 'none';/, "and it still reads nothing until hover/focus/click");
+  assert.match(body, /play\.remove\(\);/, "the triangle goes once the frame is there");
+  assert.match(render, /if \(oneClick && video\) open\.classList\.add\('rv-vq'\);/, "the detail row's video stays pointer-transparent");
+  assert.match(render, /oneClick \? 'click' : video \? 'dblclick' : 'click',/, "and a single click still opens the viewer");
+});
+
+// #58: 追加日は一覧の履歴行と同じ MM-DD HH:mm で、ファイル欄と各版行に。
+test("#58 成果物ダイアログは追加日を出す（ファイル欄・版行）", () => {
+  assert.match(render, /function atText\(iso: string\): string \{\s*return iso\.slice\(5, 16\)\.replace\('T', ' '\);\s*\}/,
+    "one formatter for the same MM-DD HH:mm the history rows use");
+  assert.match(render, /chips,\s*el\('div', 'dvd-at', '追加 ' \+ atText\(d\.createdAt\)\)/,
+    "the shown deliverable's createdAt sits in the file section");
+  assert.match(render, /row\.title = atText\(o\.createdAt\);/, "the row keeps the full text in the title");
+  assert.match(render, /row\.append\(el\('span', 'dvd-at', atText\(o\.createdAt\)\)\);/, "and shows it small");
+  assert.match(render, /row\.append\(el\('span', 'rv-ev-at', atText\(e\.at\)\)\);/,
+    "the history row shares the formatter");
+  assert.match(css, /\.dvd-at\{[^}]*var\(--muted\)/, "no new colour literal");
+});
+
+// #58: 版行を押すと表示対象が変わり、ファイル欄の下のプレビューがその版を描く。プレビューを
+// 押すとビューアが開く（動画の再生・シークだけは動画自身に残す）。
+test("#58 版行クリック → モーダル内プレビュー → クリックでビューア", () => {
+  assert.match(render, /box\.append\(dvdSection\('ファイル'[\s\S]{0,260}?box\.append\(dvdPreview\(d\)\);/,
+    "the preview sits right under ファイル, above 紐付け先");
+  assert.match(render, /function dvdPreview\(d: Deliverable\): HTMLElement/);
+  assert.match(render, /if \(kindOf\(d\.ref\) === 'other'\) \{[\s\S]{0,80}?pv\.append\(el\('div', 'rv-dim', 'プレビューなし'\)\);[\s\S]{0,40}?return pv;/,
+    "a note has nothing to paint");
+  assert.match(render, /pv\.append\(mediaBox\(deliverableItems\(\[d\]\)\[0\], false\)\);/,
+    "the viewer's own box, with autoplay off");
+  assert.match(render, /const open = \(\): void => theViewer\(\)\.open\(deliverableItems\(\[d\]\), 0\);/,
+    "one way in, shared by pointer and keyboard");
+  assert.match(render, /const DVD_CTRL_BAND = 48;/, "the native control band is one named number");
+  assert.match(render, /ev\.target instanceof HTMLVideoElement && ev\.clientY > ev\.target\.getBoundingClientRect\(\)\.bottom - DVD_CTRL_BAND\) return;/,
+    "a click on the control band passes through; a click on the picture opens the viewer");
+  assert.match(render, /pv\.setAttribute\('role', 'button'\);/,
+    "a clickable div is a button for the keyboard too");
+  assert.match(render, /row\.addEventListener\('click', \(\) => \{ if \(o\.id !== d\.id\) showDeliverableDialog\(s, o\); \}\);/,
+    "the version row redraws the dialog, so the preview follows it");
+  assert.match(css, /\.dvd-prev iframe\{pointer-events:none\}/, "a page must not swallow the click that opens the viewer");
+  assert.match(css, /\.dvd-prev\{[^}]*cursor:zoom-in/, "the area says it can be enlarged");
+});
+// #59: 検索は rv-bar の 1 入力で、番号・タイトル・ref・種別・紐付け先カード名の部分一致。
+// 詳細表・サムネ・左のカード一覧・孤立成果物のすべてに効き、判定フィルタと並びとは直交する。
+test("#59 成果物検索は rv-bar にあり、番号・タイトル・ref・種別・カード名で絞る", () => {
+  assert.match(store, /delivQuery: string;/, "the query lives in the store");
+  assert.match(store, /delivVerdict: 'all', delivQuery: '',/, "a fresh store searches for nothing");
+  assert.match(store, /export function delivMatches\(d: Deliverable, cardTitle: string \| null \| undefined, q: string\): boolean \{/,
+    "one predicate for every surface");
+  assert.match(store, /const hay = \[id, '#' \+ id, d\.title, d\.ref, base, d\.kind, cardTitle \?\? ''\];/,
+    "id / #id / title / ref / basename / kind / card title all count");
+  assert.match(render, /const delivQuery = el\('input', 'rv-q'\);[\s\S]{0,120}?delivQuery\.type = 'search';/,
+    "a search box, not a text box");
+  assert.match(render, /delivQuery\.placeholder = '成果物を検索…';/);
+  assert.match(render, /delivQuery\.addEventListener\('input', \(\) => h\.onDelivQuery\(delivQuery\.value\)\);/,
+    "typing asks app.ts to store it");
+  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery,/, "the box sits in the bar");
+  assert.match(render, /s\.delivFilter, s\.delSort, s\.delivVerdict, s\.delivMode, s\.delivQuery,/,
+    "the query is part of the redraw signature");
+  assert.match(render, /const cards = reviewCards\(s\)\.filter\(c => delivShowsCard\(s, c, q\)\);/,
+    "the left list and the table share one filtered set");
+  assert.match(render, /function delivShowsCard\(s: Store, card: Card, q: string\): boolean \{[\s\S]{0,260}?previewFor\(card, s\.deliverables\)\.some\(d => delivMatches\(d, card\.title, q\)\)/,
+    "a card shows when its title or one of its deliverables matches");
+  assert.match(render, /\.filter\(g => !q \|\| g\.all\.some\(d => delivMatches\(d, cardTitleOf\(s, d\), q\)\)\)/,
+    "an orphan bundle shows when any of its versions matches");
+  assert.match(render, /if \(s\.delivQuery\.trim\(\)\) return '検索語に合う成果物が無い'/, "the empty state names the search");
+  assert.match(css, /\.rv-q\{[^}]*font-size/, "no new colour literal");
+});
+
+// #59: 検索語は kb.v2.ui に乗る（判定フィルタ・並びと同じ寿命）。入力中は要素を組み直さない。
+test("#59 検索語は保存・復元され、入力中にフォーカスを失わない", () => {
+  assert.match(app, /delivQuery: typeof o\.delivQuery === 'string' \? o\.delivQuery : '',/,
+    "a broken value means the default, not an empty screen");
+  assert.match(app, /delivFilter: s\.delivFilter, delivVerdict: s\.delivVerdict, delivQuery: s\.delivQuery,/,
+    "saveUi writes it");
+  assert.match(app, /store\.delivQuery = savedUi\.delivQuery;/, "restored at boot");
+  assert.match(app, /onDelivQuery: text => \{\s*store\.delivQuery = text;\s*saveUi\(store\);[\s\S]{0,90}?render\(\);\s*\},/,
+    "the same wiring as the label filter");
+  assert.match(render, /if \(document\.activeElement !== view\.delivQuery\) view\.delivQuery\.value = s\.delivQuery;/,
+    "the box's value is only written back when it is not focused");
+});
