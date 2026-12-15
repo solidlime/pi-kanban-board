@@ -2426,6 +2426,44 @@ button.chip {
   .tools .sep {
     height: 14px;
   }
+  .top input:not([type=checkbox]):not([type=radio]),
+  .top select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .top .tools .newproj input {
+    font-size: 16px;
+  }
+  .top button,
+  .top .toggle {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .top .pick {
+    font-size: 14px;
+  }
+  .f-l {
+    font-size: 13px;
+  }
+  .dvd .dvd-lab {
+    font-size: 13px;
+  }
+  .dvd .dvd-body {
+    font-size: 14px;
+  }
+  .f-hint {
+    font-size: 12px;
+  }
+  .dvd .dvd-x {
+    width: 44px;
+    height: 44px;
+    font-size: 18px;
+  }
+  .d-h .ic,
+  .v-h .ic {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 @media (max-width: 600px) {
   .top {

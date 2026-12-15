@@ -129,3 +129,20 @@ test("#63 build 表示はフッターへ: ツールバーには残さない", ()
   assert.match(css, /\.foot\{[^}]*justify-content:flex-end;[^}]*border-top:1px solid var\(--line\)/, "right-aligned, with a rule above it");
   assert.match(css, /\.foot \.status\{[^}]*text-overflow:ellipsis/, "one line on a phone, even if it clips");
 });
+
+test("#64 モバイルのヘッダーとダイアログは指の寸法（デスクトップは不変）", () => {
+  const mobile = css.slice(css.indexOf("@media (max-width:900px)"));
+  const desktop = css.slice(0, css.indexOf("@media (max-width:900px)"));
+  assert.ok(mobile.includes(".top input:not([type=checkbox]):not([type=radio]),.top select{font-size:16px;min-height:44px}"), "検索欄とプロジェクト選択は 16px/44px");
+  assert.ok(mobile.includes(".top .tools .newproj input{font-size:16px}"), "12px 指定に勝つ");
+  assert.ok(mobile.includes(".top button,.top .toggle{min-height:44px;font-size:14px}"), "30px/12px の詰めに勝つ");
+  assert.ok(mobile.includes(".f-l{font-size:13px}"), "詳細の項目ラベル");
+  assert.ok(mobile.includes(".dvd .dvd-lab{font-size:13px}"), "成果物側は .dvd の土台（ブロックの後ろ）に勝たせるため .dvd を前置");
+  assert.ok(mobile.includes(".dvd .dvd-body{font-size:14px}"));
+  assert.ok(mobile.includes(".f-hint{font-size:12px}"));
+  assert.ok(mobile.includes(".dvd .dvd-x{width:44px;height:44px"), "閉じるも同じく .dvd 前置");
+  assert.ok(mobile.includes(".d-h .ic,.v-h .ic{min-width:44px;min-height:44px}"), "ダイアログの閉じるは 44px");
+  assert.ok(!desktop.includes(".top button,.top .toggle{min-height:44px"), "desktop keeps its dense header");
+  assert.ok(!desktop.includes(".dvd .dvd-lab{font-size:13px}"), "desktop keeps 11px");
+  assert.ok(!desktop.includes(".dvd .dvd-x{width:44px"), "desktop keeps 28px");
+});

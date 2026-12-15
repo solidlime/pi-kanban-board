@@ -552,6 +552,21 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .top .newproj input{width:110px;min-width:0}
   .top .ic{min-width:28px;min-height:30px}
   .tools .sep{height:14px}
+  /* #64 実測(390x844)で上の詰めに負けていた頭。特異度で勝たせるため、このブロックの
+     最後に置く: .top button(0,1,1) / .top select(0,1,1) / .top input:not()(0,2,1) /
+     .tools .newproj input(0,2,1) に、同数以上で後勝ちさせる。 */
+  .top input:not([type=checkbox]):not([type=radio]),.top select{font-size:16px;min-height:44px}
+  .top .tools .newproj input{font-size:16px}
+  .top button,.top .toggle{min-height:44px;font-size:14px}
+  .top .pick{font-size:14px}
+  /* ダイアログの中は指で読む文字。 */
+  .f-l{font-size:13px}
+  /* .dvd の土台はこのブロックより後ろ（同特異度で後勝ち）なので、.dvd を前置して勝つ。 */
+  .dvd .dvd-lab{font-size:13px}
+  .dvd .dvd-body{font-size:14px}
+  .f-hint{font-size:12px}
+  .dvd .dvd-x{width:44px;height:44px;font-size:18px}
+  .d-h .ic,.v-h .ic{min-width:44px;min-height:44px}
 }
 
 @media (max-width:600px){
