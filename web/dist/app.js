@@ -1285,6 +1285,7 @@ function mount(root2, h) {
     delivBody,
     delivEvents,
     delivSig: "",
+    delivEvSig: "",
     q,
     qres,
     searchAllBtn,
@@ -1627,21 +1628,15 @@ function renderReview(view2, s) {
   const filter = s.delivFilter.trim().toLowerCase();
   const q = s.delivQuery.trim().toLowerCase();
   const cards = reviewCards(s).filter((c) => delivShowsCard(s, c, q));
-  const sig = JSON.stringify([
-    s.projectId,
-    s.delivFilter,
-    s.delSort,
-    s.delivVerdict,
-    s.delivMode,
-    s.delivQuery,
-    cards.map((c) => [c.id, c.version]),
-    s.deliverables.map((d) => [d.id, d.cardId ?? "", d.kind, d.ref, d.meta?.verdict ?? ""]),
-    s.timeline.slice(-40).map((e) => [e.seq ?? 0, e.kind])
-  ]);
-  if (view2.delivSig === sig) return;
+  renderReviewEvents(view2, s);
+  const key = cheapKeyOf(s, cards);
+  if (view2.delivSig === key) {
+    syncReview(view2, s, cards);
+    return;
+  }
   const ae = document.activeElement;
   if (ae instanceof HTMLInputElement && ae.classList.contains("rv-body") && view2.deliv.contains(ae) && ae.value !== (ae.dataset.saved ?? "")) return;
-  view2.delivSig = sig;
+  view2.delivSig = key;
   if (document.activeElement !== view2.delivFilter) view2.delivFilter.value = s.delivFilter;
   if (document.activeElement !== view2.delivQuery) view2.delivQuery.value = s.delivQuery;
   view2.delivSort.textContent = s.delSort === "old" ? "\u65E7\u2192\u65B0" : "\u65B0\u2192\u65E7";
@@ -1662,9 +1657,71 @@ function renderReview(view2, s) {
   renderReviewCards(view2, s, cards, filter);
   if (thumbs) renderReviewThumbs(view2, s, cards, filter);
   else renderReviewTable(view2, s, cards, filter);
-  renderReviewEvents(view2, s);
 }
-function renderReviewCards(view2, s, cards, filter) {
+function cheapKeyOf(s, cards) {
+  const withVerdict = s.delivVerdict !== "all";
+  return JSON.stringify([
+    s.projectId,
+    s.delivFilter,
+    s.delSort,
+    s.delivVerdict,
+    s.delivMode,
+    s.delivQuery,
+    cards.map((c) => [
+      c.id,
+      c.title,
+      c.columnId,
+      c.ref ?? "",
+      (c.labels ?? []).filter((l) => !VERDICTS.some((v) => v.label === l)),
+      withVerdict ? verdictOf(c) : ""
+    ]),
+    s.deliverables.map((d) => [
+      d.id,
+      d.cardId ?? "",
+      d.kind,
+      d.ref,
+      d.title,
+      withVerdict ? String(d.meta?.verdict ?? "") : ""
+    ])
+  ]);
+}
+function paintComment(host, value) {
+  const input = host.querySelector(".rv-body");
+  if (!input || input === document.activeElement || input.value === value) return;
+  input.value = value;
+  input.dataset.saved = value;
+}
+function syncReview(view2, s, cards) {
+  paintCount(view2, s, cards, s.delivFilter.trim().toLowerCase());
+  const byKey = new Map(cards.map((c) => [cardKey(c.projectId, c.id), c]));
+  const byId = new Map(s.deliverables.map((d) => [String(d.id), d]));
+  for (const host of view2.deliv.querySelectorAll("[data-key], [data-did]")) {
+    const card = host.dataset.key ? byKey.get(host.dataset.key) : void 0;
+    const d = card ? void 0 : byId.get(host.dataset.did ?? "");
+    if (!card && !d) continue;
+    const v = card ? verdictOf(card) : deliverableVerdictOf(d);
+    const dot = host.querySelector(".rv-dot");
+    if (dot) paintDot(dot, v);
+    syncSegs(host.querySelector(".rv-verdict"), v);
+    paintComment(host, card ? card.body ?? "" : String(d?.meta?.comment ?? ""));
+    const ver = host.querySelector(".rv-v");
+    if (ver && card) ver.textContent = "v" + card.version;
+  }
+  if (dvdEl?.open) {
+    const d = byId.get(dvdEl.dataset.did ?? "");
+    const card = d?.cardId ? Object.values(s.cards).find((c) => c.id === d.cardId) : void 0;
+    if (d) {
+      const v = card ? verdictOf(card) : deliverableVerdictOf(d);
+      const row = dvdEl.querySelector(".dvd-vd");
+      if (row) {
+        row.textContent = VERDICTS.find((x) => x.label === v)?.text ?? "\u672A\u5224\u5B9A";
+        row.className = "dvd-row dvd-vd" + (v ? " " + v : "");
+      }
+      if (!card) paintComment(dvdEl, String(d.meta?.comment ?? ""));
+    }
+  }
+}
+function paintCount(view2, s, cards, filter) {
   const tally = { pass: 0, retake: 0, final: 0, abort: 0 };
   for (const c of cards) {
     const v = verdictOf(c);
@@ -1672,6 +1729,9 @@ function renderReviewCards(view2, s, cards, filter) {
   }
   const scope = s.delivVerdict === "all" ? filter ? "" : "review: \u30E9\u30D9\u30EB" : s.delivVerdict === "judged" ? "\u5224\u5B9A\u6E08" : "\u672A\u5224\u5B9A";
   view2.delivCount.textContent = (scope ? scope + " " : "") + cards.length + " \u4EF6" + (s.delivVerdict === "all" ? " \xB7 \u901A\u904E " + tally.pass + " / \u8981\u4FEE\u6B63 " + tally.retake + " / \u78BA\u5B9A " + tally.final + " / \u4E2D\u6B62 " + tally.abort : "");
+}
+function renderReviewCards(view2, s, cards, filter) {
+  paintCount(view2, s, cards, filter);
   view2.delivCards.textContent = "";
   if (!cards.length) {
     view2.delivCards.append(el3("div", "rv-empty", noReviewCards(s, filter)));
@@ -1683,8 +1743,10 @@ function renderReviewCards(view2, s, cards, filter) {
     const row = el3("button", "rv-card" + (rvPicked === key ? " picked" : ""));
     row.type = "button";
     row.dataset.key = key;
+    const dot = el3("span", "rv-dot");
+    paintDot(dot, verdict);
     row.append(
-      el3("span", "rv-dot " + (verdict ?? "none")),
+      dot,
       el3("span", "rv-card-t", card.title),
       el3("span", "cid", "#" + card.id)
     );
@@ -1757,6 +1819,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
   for (const g of orphanGroups(s)) {
     const d = g.newest;
     const cell = el3("div", "rv-tc orphan");
+    cell.dataset.did = String(d.id);
     const title = titleButton(view2, d.title, s, d);
     const name = refRow(d.ref);
     const segs = el3("div", "rv-verdict");
@@ -1824,6 +1887,7 @@ function titleButton(view2, text, s, d) {
 function orphanRow(view2, s, g) {
   const d = g.newest;
   const tr = el3("tr", "rv-orphan");
+  tr.dataset.did = String(d.id);
   const deliv = el3("td", "rv-deliv");
   deliv.append(thumbButton(d, g.all, g.all.length - 1, true));
   const what = el3("td", "rv-what");
@@ -2056,16 +2120,33 @@ function stageCell(s, card) {
   td.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
   return td;
 }
+function paintSeg(b, v, on) {
+  b.classList.toggle("on", on);
+  for (const l of VERDICTS) b.classList.toggle(l.label, on && l.label === v.label);
+  b.setAttribute("aria-pressed", String(on));
+  b.title = on ? "\u3082\u3046\u4E00\u5EA6\u62BC\u3059\u3068\u5224\u5B9A\u3092\u5916\u3059" : v.text + " \u306B\u3059\u308B";
+}
 function verdictSegs(active, pick2) {
   return VERDICTS.map((v) => {
-    const on = active === v.label;
-    const b = el3("button", "rv-seg" + (on ? " on " + v.label : ""), v.text);
+    const b = el3("button", "rv-seg", v.text);
     b.type = "button";
-    b.setAttribute("aria-pressed", String(on));
-    b.title = on ? "\u3082\u3046\u4E00\u5EA6\u62BC\u3059\u3068\u5224\u5B9A\u3092\u5916\u3059" : v.text + " \u306B\u3059\u308B";
-    b.addEventListener("click", () => pick2(on ? null : v.label));
+    paintSeg(b, v, active === v.label);
+    b.addEventListener("click", () => pick2(b.classList.contains("on") ? null : v.label));
     return b;
   });
+}
+function syncSegs(host, active) {
+  if (!host) return;
+  const segs = host.querySelectorAll(".rv-seg");
+  VERDICTS.forEach((v, i) => {
+    const b = segs[i];
+    if (b) paintSeg(b, v, active === v.label);
+  });
+}
+function paintDot(dot, v) {
+  for (const l of VERDICTS) dot.classList.remove(l.label);
+  dot.classList.toggle("none", !v);
+  if (v) dot.classList.add(v);
 }
 function verdictCell(view2, card, key) {
   const td = el3("td", "rv-verdict");
@@ -2128,8 +2209,11 @@ function eventRow(e) {
   return row;
 }
 function renderReviewEvents(view2, s) {
-  view2.delivEvents.textContent = "";
   const events2 = s.timeline.filter((e) => e.entityType === "card").sort((a, b) => a.at === b.at ? (b.seq ?? 0) - (a.seq ?? 0) : a.at < b.at ? 1 : -1).slice(0, 40);
+  const sig = "#" + events2.map((e) => [e.seq ?? 0, e.kind, e.at].join(":")).join("|");
+  if (view2.delivEvSig === sig) return;
+  view2.delivEvSig = sig;
+  view2.delivEvents.textContent = "";
   if (!events2.length) {
     view2.delivEvents.append(el3("div", "rv-empty", "\u30A4\u30D9\u30F3\u30C8\u306A\u3057"));
     return;
@@ -2191,6 +2275,7 @@ function dvdPreview(d) {
 }
 function showDeliverableDialog(view2, s, d) {
   const dl = deliverableDlg();
+  dl.dataset.did = String(d.id);
   const box = dl.querySelector(".dvd-body");
   box.textContent = "";
   const close = el3("button", "dvd-x", "\xD7");

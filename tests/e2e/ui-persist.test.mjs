@@ -123,7 +123,8 @@ test("サムネのグリッドは列数を固定せず、幅に応じて列を�
 test("表示切替は表示中の片方だけを組み、書きかけのコメントで描き直しを止める", () => {
   assert.match(render, /view\.delivTable\.hidden = thumbs;\s*view\.delivThumbs\.hidden = !thumbs;/,
     "exactly one of the two views is visible");
-  assert.match(render, /if \(view\.delivSig === sig\) return;/, "an unchanged signature is never rebuilt");
+  assert.match(render, /if \(view\.delivSig === key\) \{ syncReview\(view, s, cards\); return; \}/,
+    "an unchanged cheap key is never rebuilt: only the verdicts and comments are synced in place");
   // 打っている最中に組み直すと入力が消える: 書きかけがある間は描き直さない（モード切替でも同じ）。
   assert.match(render, /ae\.classList\.contains\('rv-body'\) && view\.deliv\.contains\(ae\) && ae\.value !== \(ae\.dataset\.saved \?\? ''\)/);
 });
@@ -210,10 +211,11 @@ test("詳細表の行は自分のカード番号と版を持ち、成果物は�
   assert.match(render, /meta\.append\(el\('span', 'chip cid', '#' \+ card\.id\)\);\n[\s\S]{0,140}成果物#' \+ linked\[0\]\.id/,
     "the card number leads the meta row, the deliverable's own id follows");
   assert.match(render, /if \(linked\.length\) cell\.append\(thumbButton\(linked\[0\], linked, 0\)\);/, "one cover per thumb cell");
-  // 差分描画は sig を見て飛ばす。id が sig に無いと番号が古いまま残る。
-  assert.match(render, /cards\.map\(c => \[c\.id, c\.version\]\)/, "the signature carries the card id the row shows");
-  assert.match(render, /s\.deliverables\.map\(d => \[d\.id, d\.cardId \?\? '', d\.kind, d\.ref, d\.meta\?\.verdict \?\? ''\]\)/,
-    "the deliverable id and its own verdict");
+  // 差分描画は安いキーを見て飛ばす。id がキーに無いと番号が古いまま残る。
+  assert.match(render, /cards\.map\(c => \[c\.id, c\.title, c\.columnId, c\.ref \?\? '',/,
+    "the cheap key carries the card id the row shows");
+  assert.match(render, /s\.deliverables\.map\(d => \[d\.id, d\.cardId \?\? '', d\.kind, d\.ref, d\.title,/,
+    "the deliverable id and its own kind / ref");
 });
 
 // 390px 級ではヘッダーが画面の半分近くを食う。畳まずに全ボタンを残すのが確定仕様なので、

@@ -178,6 +178,7 @@ export interface View {
   delivBody: HTMLElement;
   delivEvents: HTMLElement;
   delivSig: string;
+  delivEvSig: string;
   locks: HTMLElement;
   locksText: HTMLElement;
   locksSig: string;
@@ -745,7 +746,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
-    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
+    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '', delivEvSig: '',
     q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
@@ -1106,19 +1107,18 @@ function renderReview(view: View, s: Store): void {
   // 空欄は review: ラベルのカードだけ。ラベル無しの全件を並べても、レビューする列は見えない。
   // 絞込と並びは store の純関数: 判定は絞るだけで、順序の式には入らない。
   const cards = reviewCards(s).filter(c => delivShowsCard(s, c, q));
-  const sig = JSON.stringify([
-    s.projectId, s.delivFilter, s.delSort, s.delivVerdict, s.delivMode, s.delivQuery,
-    cards.map(c => [c.id, c.version]),
-    s.deliverables.map(d => [d.id, d.cardId ?? '', d.kind, d.ref, d.meta?.verdict ?? '']),
-    s.timeline.slice(-40).map(e => [e.seq ?? 0, e.kind]),
-  ]);
-  if (view.delivSig === sig) return;
+  // イベント列はガードの外: 自前のキーで差分する（判定を押しても 1 行増えるだけ）。
+  renderReviewEvents(view, s);
+  const key = cheapKeyOf(s, cards);
+  // 安いキーが同じ = 骨格は変わっていない。作り直さず、判定とコメントだけを合わせる（#76）。
+  // 打っている最中の欄は paintComment が触らないので、ここで止めてよい。
+  if (view.delivSig === key) { syncReview(view, s, cards); return; }
   // 打っている最中に組み直すと入力が消える。下げるのは書きかけのコメント欄があるときだけ
   // —— セグメントのフォーカスは描き直しの理由にならない（判定のハイライトがあとに延びる）。
   // コメント欄は詳細表にもサムネにも出るので、判定は「タブの中」で見る。
   const ae = document.activeElement;
   if (ae instanceof HTMLInputElement && ae.classList.contains('rv-body') && view.deliv.contains(ae) && ae.value !== (ae.dataset.saved ?? '')) return;
-  view.delivSig = sig;
+  view.delivSig = key;
   if (document.activeElement !== view.delivFilter) view.delivFilter.value = s.delivFilter;
   // 打っている最中は触らない: 書き戻すと 1 文字ごとにキャレットが飛ぶ。
   if (document.activeElement !== view.delivQuery) view.delivQuery.value = s.delivQuery;
@@ -1143,16 +1143,80 @@ function renderReview(view: View, s: Store): void {
   // 組むのは表示中の 1 つだけ: sig に delivMode が乗っているので、切り替えると必ずここを通る。
   if (thumbs) renderReviewThumbs(view, s, cards, filter);
   else renderReviewTable(view, s, cards, filter);
-  renderReviewEvents(view, s);
 }
 
-function renderReviewCards(view: View, s: Store, cards: Card[], filter: string): void {
+/**
+ * 安いキー: DOM を組み直す理由になる「骨格」だけを持つ。判定とコメントは差分同期
+ * （syncReview）で足りるので外す —— 判定を押すたびにサムネ・動画・入力中の欄が
+ * 作り直される事故は、ここで止まる（#76）。
+ * ただし判定フィルタが判定を見る時（判定済 / 未判定）は行が入退場するので、判定も含める。
+ */
+function cheapKeyOf(s: Store, cards: Card[]): string {
+  const withVerdict = s.delivVerdict !== 'all';
+  return JSON.stringify([
+    s.projectId, s.delivFilter, s.delSort, s.delivVerdict, s.delivMode, s.delivQuery,
+    cards.map(c => [c.id, c.title, c.columnId, c.ref ?? '',
+      (c.labels ?? []).filter(l => !VERDICTS.some(v => v.label === l)),
+      withVerdict ? verdictOf(c) : '']),
+    s.deliverables.map(d => [d.id, d.cardId ?? '', d.kind, d.ref, d.title,
+      withVerdict ? String(d.meta?.verdict ?? '') : '']),
+  ]);
+}
+
+/** 入力中でない欄だけ今のストア値へ。打っている 1 文字を壊さない。 */
+function paintComment(host: Element, value: string): void {
+  const input = host.querySelector<HTMLInputElement>('.rv-body');
+  if (!input || input === document.activeElement || input.value === value) return;
+  input.value = value;
+  input.dataset.saved = value;
+}
+
+/** 安いキーが同じ時の差分同期: セグメント・点・件数・更新版・コメントだけを今の値へ。 */
+function syncReview(view: View, s: Store, cards: Card[]): void {
+  paintCount(view, s, cards, s.delivFilter.trim().toLowerCase());
+  const byKey = new Map(cards.map(c => [cardKey(c.projectId, c.id), c]));
+  const byId = new Map(s.deliverables.map(d => [String(d.id), d]));
+  // 対象の特定は data 属性: 左リスト（点だけ）・詳細行・サムネセルが同じ 1 本で済む。
+  for (const host of view.deliv.querySelectorAll<HTMLElement>('[data-key], [data-did]')) {
+    const card = host.dataset.key ? byKey.get(host.dataset.key) : undefined;
+    const d = card ? undefined : byId.get(host.dataset.did ?? '');
+    if (!card && !d) continue;
+    const v = card ? verdictOf(card) : deliverableVerdictOf(d as Deliverable);
+    const dot = host.querySelector('.rv-dot');
+    if (dot) paintDot(dot, v);
+    syncSegs(host.querySelector('.rv-verdict'), v);
+    paintComment(host, card ? card.body ?? '' : String(d?.meta?.comment ?? ''));
+    const ver = host.querySelector('.rv-v');
+    if (ver && card) ver.textContent = 'v' + card.version;
+  }
+  // 開いたままの成果物モーダル（稀: 開いている間は holdRender が render を止める）。
+  if (dvdEl?.open) {
+    const d = byId.get(dvdEl.dataset.did ?? '');
+    const card = d?.cardId ? Object.values(s.cards).find(c => c.id === d.cardId) : undefined;
+    if (d) {
+      const v = card ? verdictOf(card) : deliverableVerdictOf(d);
+      const row = dvdEl.querySelector('.dvd-vd');
+      if (row) {
+        row.textContent = VERDICTS.find(x => x.label === v)?.text ?? '未判定';
+        row.className = 'dvd-row dvd-vd' + (v ? ' ' + v : '');
+      }
+      if (!card) paintComment(dvdEl, String(d.meta?.comment ?? ''));
+    }
+  }
+}
+
+/** 件数と判定の内訳。判定が動けばここだけが変わる。 */
+function paintCount(view: View, s: Store, cards: Card[], filter: string): void {
   const tally: Record<Verdict, number> = { pass: 0, retake: 0, final: 0, abort: 0 };
   for (const c of cards) { const v = verdictOf(c); if (v) tally[v] += 1; }
   // 件数は絞ったあとの実数: 判定フィルタ中に「review: ラベル N 件」と言うと嘘になる。
   const scope = s.delivVerdict === 'all' ? (filter ? '' : 'review: ラベル') : s.delivVerdict === 'judged' ? '判定済' : '未判定';
   view.delivCount.textContent = (scope ? scope + ' ' : '') + cards.length + ' 件'
     + (s.delivVerdict === 'all' ? ' · 通過 ' + tally.pass + ' / 要修正 ' + tally.retake + ' / 確定 ' + tally.final + ' / 中止 ' + tally.abort : '');
+}
+
+function renderReviewCards(view: View, s: Store, cards: Card[], filter: string): void {
+  paintCount(view, s, cards, filter);
   view.delivCards.textContent = '';
   if (!cards.length) {
     view.delivCards.append(el('div', 'rv-empty', noReviewCards(s, filter)));
@@ -1164,8 +1228,10 @@ function renderReviewCards(view: View, s: Store, cards: Card[], filter: string):
     const row = el('button', 'rv-card' + (rvPicked === key ? ' picked' : ''));
     row.type = 'button';
     row.dataset.key = key;
+    const dot = el('span', 'rv-dot');
+    paintDot(dot, verdict);
     row.append(
-      el('span', 'rv-dot ' + (verdict ?? 'none')),
+      dot,
       el('span', 'rv-card-t', card.title),
       el('span', 'cid', '#' + card.id),
     );
@@ -1245,6 +1311,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
   for (const g of orphanGroups(s)) {
     const d = g.newest;
     const cell = el('div', 'rv-tc orphan');
+    cell.dataset.did = String(d.id);
     const title = titleButton(view, d.title, s, d);
     const name = refRow(d.ref);
     // 紐付けの有無に関わらず判定は書ける: 対象がカードではなく成果物自身なので、meta に持たせる。
@@ -1339,6 +1406,7 @@ function titleButton(view: View, text: string, s: Store, d?: Deliverable): HTMLE
 function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   const d = g.newest;
   const tr = el('tr', 'rv-orphan');
+  tr.dataset.did = String(d.id);
   const deliv = el('td', 'rv-deliv');
   deliv.append(thumbButton(d, g.all, g.all.length - 1, true));
   const what = el('td', 'rv-what');
@@ -1633,19 +1701,42 @@ function stageCell(s: Store, card: Card): HTMLElement {
 }
 
 /**
- * 3 つのセグメントは排他: 押すと自分だけが残り、もう一度押すと 3 つとも外れる。
+ * セグメントの見た目はここだけが書く（生成時と差分同期で二重管理にしない）。
+ * 押した時の現在値は DOM が持つ: 同期で .on が移っても closure が古くならない。
+ */
+function paintSeg(b: HTMLButtonElement, v: { label: Verdict; text: string }, on: boolean): void {
+  b.classList.toggle('on', on);
+  for (const l of VERDICTS) b.classList.toggle(l.label, on && l.label === v.label);
+  b.setAttribute('aria-pressed', String(on));
+  b.title = on ? 'もう一度押すと判定を外す' : v.text + ' にする';
+}
+
+/**
+ * セグメントは排他: 押すと自分だけが残り、もう一度押すと外れる。
  * 対象（カード / 孤立成果物）で保存先が違うので、押された値を pick に渡すだけにする。
  */
 function verdictSegs(active: Verdict | null, pick: (v: Verdict | null) => void): HTMLButtonElement[] {
   return VERDICTS.map(v => {
-    const on = active === v.label;
-    const b = el('button', 'rv-seg' + (on ? ' on ' + v.label : ''), v.text);
+    const b = el('button', 'rv-seg', v.text);
     b.type = 'button';
-    b.setAttribute('aria-pressed', String(on));
-    b.title = on ? 'もう一度押すと判定を外す' : v.text + ' にする';
-    b.addEventListener('click', () => pick(on ? null : v.label));
+    paintSeg(b, v, active === v.label);
+    b.addEventListener('click', () => pick(b.classList.contains('on') ? null : v.label));
     return b;
   });
+}
+
+/** セグメント群 1 つ分を今の値へ（.on の付け替えだけ。ボタンは作り直さない）。 */
+function syncSegs(host: Element | null, active: Verdict | null): void {
+  if (!host) return;
+  const segs = host.querySelectorAll<HTMLButtonElement>('.rv-seg');
+  VERDICTS.forEach((v, i) => { const b = segs[i]; if (b) paintSeg(b, v, active === v.label); });
+}
+
+/** 左リストの点: 判定の有無を class 1 個（none か 4 値）で表す。 */
+function paintDot(dot: Element, v: Verdict | null): void {
+  for (const l of VERDICTS) dot.classList.remove(l.label);
+  dot.classList.toggle('none', !v);
+  if (v) dot.classList.add(v);
 }
 
 function verdictCell(view: View, card: Card, key: CardKey): HTMLElement {
@@ -1719,11 +1810,15 @@ function eventRow(e: TimelineEvent): HTMLElement {
 
 /** SSE が届く前の「何が起きたか」: timeline のカードイベントを新しい順に、等幅で並べるだけ。 */
 function renderReviewEvents(view: View, s: Store): void {
-  view.delivEvents.textContent = '';
   const events = s.timeline
     .filter(e => e.entityType === 'card')
     .sort((a, b) => (a.at === b.at ? (b.seq ?? 0) - (a.seq ?? 0) : a.at < b.at ? 1 : -1))
     .slice(0, 40);
+  // ガードの外なので、ここにも自分用のキーを置く（毎回 40 行を組まない）。
+  const sig = '#' + events.map(e => [e.seq ?? 0, e.kind, e.at].join(':')).join('|');
+  if (view.delivEvSig === sig) return;
+  view.delivEvSig = sig;
+  view.delivEvents.textContent = '';
   if (!events.length) { view.delivEvents.append(el('div', 'rv-empty', 'イベントなし')); return; }
   for (const e of events) view.delivEvents.append(eventRow(e));
 }
@@ -1801,6 +1896,7 @@ function dvdPreview(d: Deliverable): HTMLElement {
  */
 function showDeliverableDialog(view: View, s: Store, d: Deliverable): void {
   const dl = deliverableDlg();
+  dl.dataset.did = String(d.id);
   const box = dl.querySelector('.dvd-body') as HTMLElement;
   box.textContent = '';
   const close = el('button', 'dvd-x', '×');

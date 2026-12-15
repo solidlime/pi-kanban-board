@@ -46,7 +46,8 @@ test("判定は4つのラベルの排他: 押し直すと4つとも外れる", (
   assert.match(app, /const VERDICT_LABELS: readonly string\[\] = VERDICTS\.map\(v => v\.label\);/, "the list comes from the one truth in store.ts");
   assert.match(app, /filter\(l => !VERDICT_LABELS\.includes\(l\)\)/, "old verdicts are dropped before the new one");
   assert.match(app, /if \(label\) labels\.push\(label\);/, "null = cleared, so nothing is pushed back");
-  assert.match(render, /pick\(on \? null : v\.label\)/, "a pressed segment clears instead of re-setting");
+  assert.match(render, /pick\(b\.classList\.contains\('on'\) \? null : v\.label\)/,
+    "a pressed segment clears instead of re-setting — read from the DOM, so a synced .on is not stale");
   assert.match(render, /aria-pressed/, "the chosen verdict is announced, not just coloured");
 });
 
@@ -380,8 +381,8 @@ test("孤立成果物の判定は成果物自身の meta.verdict に乗り、カ
   assert.match(render, /segs, attachSelect\(view, s, g\.all\)\);/, "the verdict sits above the attach select, which reaches every version");
   assert.match(render, /onDeliverableVerdict\(deliverableId: number, verdict: Verdict \| null\): void;/,
     "the handler is declared on the Handlers type");
-  assert.match(render, /s\.deliverables\.map\(d => \[d\.id, d\.cardId \?\? '', d\.kind, d\.ref, d\.meta\?\.verdict \?\? ''\]\)/,
-    "a verdict change redraws the grid");
+  assert.match(render, /withVerdict \? String\(d\.meta\?\.verdict \?\? ''\) : ''/,
+    "the verdict only joins the cheap key while the verdict filter looks at it");
   assert.match(app, /await updateDeliverable\(project, deliverableId, \{ meta: \{ \.\.\.\(d\.meta \?\? \{\}\), verdict \} \}\);/,
     "only the verdict is replaced; the rest of meta survives");
   assert.match(app, /onDeliverableVerdict: \(deliverableId, verdict\) => \{ void doDeliverableVerdict\(deliverableId, verdict\); \}/);
@@ -752,4 +753,93 @@ test("#75 孤立成果物のコメントは meta.comment に保存する（孤�
   assert.match(app, /await updateDeliverable\(project, deliverableId, \{ meta: \{ \.\.\.\(d\.meta \?\? \{\}\), comment \} \}\);/,
     "the same PATCH as the orphan verdict, only the key differs");
   assert.match(app, /if \(String\(d\.meta\?\.comment \?\? ''\) === comment\) return;/, "an unchanged value does not bump the version");
+});
+
+// #76: 判定を押す（とその SSE エコーが返る）たびに成果物ビュー全体を作り直すと、サムネがちらつき、
+// 動画の再生位置と打ちかけの入力が飛ぶ。作り直す理由を「安いキー」に絞り、判定とコメントは
+// 差分同期だけで追いつかせる。
+test("#76 安いキーは判定とコメントを含めない（判定フィルタ中だけ判定を戻す）", () => {
+  const key = render.slice(render.indexOf("function cheapKeyOf"), render.indexOf("function paintComment"));
+  assert.ok(key.length > 0, "cheapKeyOf が render.ts に無い");
+  assert.match(key, /const withVerdict = s\.delivVerdict !== 'all';/,
+    "the verdict filter decides whether the verdict is part of the shape");
+  for (const field of ["s.projectId", "s.delivFilter", "s.delSort", "s.delivVerdict", "s.delivMode", "s.delivQuery"]) {
+    assert.ok(key.includes(field), field + " は骨格（変われば組み直す）");
+  }
+  assert.match(key, /cards\.map\(c => \[c\.id, c\.title, c\.columnId, c\.ref \?\? '',/,
+    "the card's identity, title, column and ref");
+  assert.match(key, /\(c\.labels \?\? \[\]\)\.filter\(l => !VERDICTS\.some\(v => v\.label === l\)\)/,
+    "the card verdict is one of the labels: it is stripped out");
+  assert.match(key, /withVerdict \? verdictOf\(c\) : ''/, "only a verdict filter puts it back (rows enter and leave)");
+  assert.match(key, /withVerdict \? String\(d\.meta\?\.verdict \?\? ''\) : ''/, "same for the orphan's own meta.verdict");
+  assert.doesNotMatch(key, /\.body|meta\?\.comment/, "comments never rebuild the grid — they are synced in place");
+});
+
+test("#76 同じ安いキーなら組み直さず、セグメント・点・件数・入力だけを同期する", () => {
+  const body = render.slice(render.indexOf("function renderReview(view"), render.indexOf("function cheapKeyOf"));
+  // ガードは全量ビルドより前: 同じキーは同期して返す。
+  assert.match(render, /if \(view\.delivSig === key\) \{ syncReview\(view, s, cards\); return; \}/);
+  assert.ok(body.indexOf("syncReview(view, s, cards)") < body.indexOf("renderReviewCards(view, s, cards, filter)"),
+    "nothing is rebuilt when the shape is the same");
+  assert.match(body, /view\.delivSig = key;/, "a changed key is stored, so the next poll can take the cheap path");
+  // 同期はビルドと同じ部品を通る（見た目の書き手を 2 人にしない）。
+  assert.match(render, /function paintSeg\(b: HTMLButtonElement, v: \{ label: Verdict; text: string \}, on: boolean\): void/);
+  assert.match(render, /paintSeg\(b, v, active === v\.label\);/, "the builder paints through paintSeg");
+  assert.match(render, /const b = segs\[i\]; if \(b\) paintSeg\(b, v, active === v\.label\);/,
+    "the sync repaints the same buttons, in VERDICTS order");
+  assert.equal((render.match(/paintSeg\(/g) ?? []).length, 3, "paintSeg is the only writer of a segment's look");
+  assert.match(render, /function syncSegs\(host: Element \| null, active: Verdict \| null\): void \{/);
+  assert.match(render, /function paintDot\(dot: Element, v: Verdict \| null\): void \{/);
+  assert.match(render, /const dot = el\('span', 'rv-dot'\);\n\s+paintDot\(dot, verdict\);/, "the build and the sync share the dot painter");
+  assert.match(render, /function paintCount\(view: View, s: Store, cards: Card\[\], filter: string\): void \{/,
+    "件数と内訳も 1 箇所");
+  assert.match(render, /function renderReviewCards\(view: View, s: Store, cards: Card\[\], filter: string\): void \{\n  paintCount\(view, s, cards, filter\);/,
+    "the full build calls the same counter");
+  // 入力中は触らない: 打っている 1 文字を壊さない。
+  assert.match(render, /if \(!input \|\| input === document\.activeElement \|\| input\.value === value\) return;/);
+  assert.match(render, /input\.dataset\.saved = value;/, "the synced value counts as saved, so blur does not PATCH it again");
+  // 同期先は data 属性（カード id / 成果物 id）。
+  assert.match(render, /view\.deliv\.querySelectorAll<HTMLElement>\('\[data-key\], \[data-did\]'\)/);
+  assert.match(render, /tr\.dataset\.did = String\(d\.id\);/, "the orphan row can be found again");
+  assert.match(render, /cell\.dataset\.did = String\(d\.id\);/, "and so can the orphan thumb cell");
+  assert.match(render, /dl\.dataset\.did = String\(d\.id\);/, "the open dialog knows its subject");
+  assert.match(render, /if \(ver && card\) ver\.textContent = 'v' \+ card\.version;/, "the 更新 column follows the save");
+  // イベント列はガードの外: 自前のキーで差分する（判定の保存でも 1 行増えるだけ）。
+  assert.ok(body.indexOf("renderReviewEvents(view, s)") < body.indexOf("cheapKeyOf(s, cards)"),
+    "the events column is refreshed before the guard");
+  assert.match(render, /if \(view\.delivEvSig === sig\) return;/);
+  // holdRender / scroll 保持はそのまま: 保留の解除は render() を通るので、このガードも効く。
+  assert.match(app, /if \(holdRender\(\)\) \{ renderPending = true; return; \}/);
+  assert.match(app, /keep\.forEach\(\(n, i\) => \{ if \(n\.scrollTop !== tops\[i\]\) n\.scrollTop = tops\[i\]; \}\);/);
+});
+
+// 値で確かめる側: 判定とコメントだけが違う 2 つのストアは、同じ安いキーを返さなければならない
+// （違えば毎クリックで作り直しに戻る）。判定フィルタ中は逆に、判定がキーに乗る。
+test("#76 安いキーの値: 判定/コメントでは変わらず、判定フィルタ中と構成変化では変わる", () => {
+  const src = grab("cheapKeyOf").replace(/: Store|: Card\[\]|: string/g, "");
+  const labels = ["pass", "retake", "final", "abort"];
+  const keyOf = new Function("verdictOf", "VERDICTS", src + "\nreturn cheapKeyOf;")(
+    c => (c.labels ?? []).find(l => labels.includes(l)) ?? null,
+    labels.map(label => ({ label, text: label })),
+  );
+  const base = {
+    projectId: "p", delivFilter: "", delSort: "new", delivVerdict: "all",
+    delivMode: "thumb", delivQuery: "", cards: {}, deliverables: [],
+  };
+  const card = { id: 1, title: "t", columnId: "c", ref: "a.md", labels: ["review:x", "pass"], version: 3, body: "前" };
+  const judged = { ...card, labels: ["review:x", "retake"], version: 4, body: "後" };
+  assert.equal(keyOf(base, [card]), keyOf(base, [judged]),
+    "verdict, version and comment are not part of the shape");
+
+  const d = { id: 7, cardId: 1, kind: "md", ref: "a.md", title: "t", meta: { verdict: "pass", comment: "x" } };
+  const d2 = { ...d, meta: { verdict: "final", comment: "y" } };
+  assert.equal(keyOf({ ...base, deliverables: [d] }, []), keyOf({ ...base, deliverables: [d2] }, []),
+    "the orphan verdict and comment are synced, not rebuilt");
+
+  // 判定フィルタが判定を見る時は、行が入退場するのでキーに乗る。
+  assert.notEqual(keyOf({ ...base, delivVerdict: "judged" }, [card]), keyOf({ ...base, delivVerdict: "judged" }, [judged]),
+    "with a verdict filter the verdict is part of the shape");
+  assert.notEqual(keyOf(base, [card]), keyOf(base, [judged, card]), "a new row is a new shape");
+  assert.notEqual(keyOf(base, [card]), keyOf({ ...base, delivQuery: "x" }, [card]), "the search box is a new shape");
+  assert.notEqual(keyOf(base, [card]), keyOf({ ...base, delivMode: "table" }, [card]), "so is the display mode");
 });
