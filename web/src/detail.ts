@@ -111,10 +111,34 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
   const prio = el('input', 'f-prio');
   prio.type = 'number';
   prio.step = '1';
+  // #61: 生の数値入力に意味を与える。保存値の意味（大きいほど前、0=通常）は変えない。
+  prio.min = '-99';
+  prio.max = '99';
+  const prioBox = el('div', 'f-box');
+  prioBox.append(prio, el('span', 'f-hint', '大きいほど前、0=通常'));
   const owner = el('input', 'f-owner');
   owner.placeholder = '未割当';
+  // #61: type=date はロケール表記（ヘッドレスでは 12/20/2026）になり、YYYY-MM-DD を保存する
+  // 約束と目が食い違う。テキストで ISO を出し、カレンダーは横のボタンから開く。
   const due = el('input', 'f-due');
-  due.type = 'date';
+  due.type = 'text';
+  due.placeholder = 'YYYY-MM-DD';
+  due.inputMode = 'numeric';
+  due.pattern = '[0-9]{4}-[0-9]{2}-[0-9]{2}';
+  const duePick = el('input', 'f-due-pick');
+  duePick.type = 'date';
+  duePick.tabIndex = -1;
+  duePick.setAttribute('aria-label', 'カレンダーから期限を選ぶ');
+  const dueBtn = el('button', 'ic', '📅');
+  dueBtn.type = 'button';
+  dueBtn.title = 'カレンダーから選ぶ';
+  const dueBox = el('div', 'f-due-box');
+  dueBox.append(due, dueBtn, duePick);
+  dueBtn.addEventListener('click', () => {
+    duePick.value = due.value.trim().length === 10 ? due.value.trim() : '';
+    try { duePick.showPicker(); } catch { /* 古いブラウザ: 入力欄はそのまま使える */ }
+  });
+  duePick.addEventListener('change', () => { if (duePick.value) due.value = duePick.value; });
   const blocked = el('input', 'f-blocked');
   blocked.placeholder = '理由があれば入力（空で解除）';
   const body = el('textarea', 'f-body');
@@ -130,9 +154,9 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
   const grid = el('div', 'd-grid');
   grid.append(
     field('タイトル', title),
-    field('優先度', prio),
+    field('優先度', prioBox),
     field('担当', owner),
-    field('期限', due),
+    field('期限', dueBox),
     field('ブロック理由', blocked),
     field('セッション', sessionPick),
     field('本文', body),
@@ -328,9 +352,8 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
       const otherId = outgoing ? e.toCard : e.fromCard;
       const other = s.cards[cardKey(s.projectId as string, otherId)];
       const row = el('div', 'd-dep');
-      const label = e.type === 'blocks'
-        ? (outgoing ? 'ブロックする' : 'ブロックされている')
-        : '関連';
+      let label = '関連';
+      if (e.type === 'blocks') label = outgoing ? 'ブロックする' : 'ブロックされている';
       row.append(el('span', `chip kind${e.type === 'relates' ? ' rel' : ''}`, label));
       const name = el('span', 'd-dep-name', other ? `#${other.id} ${other.title}` : `#${otherId}（不在）`);
       name.title = name.textContent;

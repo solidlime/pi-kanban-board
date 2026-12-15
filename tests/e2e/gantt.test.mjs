@@ -66,32 +66,32 @@ test("gantt: rows are ordered by start, then id", () => {
   assert.deepEqual(rows.map(r => r.card.id), [1, 3, 2]);
 });
 
-test("gantt axis: week scale starts on a Monday and steps one day", () => {
-  const rows = ganttRows([card({ due: "2026-11-20" })], NOW);
-  const axis = ganttAxis(rows, "week", NOW);
+test("gantt axis: the week scale is exactly the Monday-started week around today", () => {
+  const axis = ganttAxis("week", NOW);
+  assert.equal(axis.from, weekStart(NOW), "from is the Monday of this week");
   assert.equal(new Date(axis.from).getUTCDay(), 1, "from is a Monday");
-  assert.equal(axis.from, weekStart(axis.from));
-  assert.ok(axis.to > Date.parse("2026-11-20T00:00:00Z"), "window contains the last bar");
-  assert.ok(axis.from <= Date.parse("2026-11-01T00:00:00Z"), "window contains the first bar");
+  assert.equal(axis.to - axis.from, 7 * DAY, "a week view is one week, not three");
+  assert.ok(axis.from <= NOW && NOW < axis.to, "today is inside the window");
+  assert.equal(axis.ticks.length, 7);
   for (let i = 1; i < axis.ticks.length; i += 1) prefix(axis, i, DAY);
-  assert.equal(axis.ticks.filter(t => t.major).length, (axis.to - axis.from) / (7 * DAY));
+  assert.equal(axis.ticks.filter(t => t.major).length, 1, "one major tick: the Monday");
 });
 
-test("gantt axis: month scale starts on the 1st and steps one week", () => {
-  const rows = ganttRows([card({ due: "2026-11-20" })], NOW);
-  const axis = ganttAxis(rows, "month", NOW);
-  assert.equal(axis.from, monthStart(axis.from));
-  assert.equal(new Date(axis.from).getUTCDate(), 1);
+test("gantt axis: the month scale is 30 days of weekly ticks from two weeks back", () => {
+  const axis = ganttAxis("month", NOW);
+  assert.equal(axis.from, weekStart(NOW - 14 * DAY), "starts on the Monday two weeks back");
+  assert.equal(axis.to - axis.from, 30 * DAY, "a month view is 30 days");
+  assert.ok(axis.from <= NOW && NOW < axis.to, "today is inside the window");
   for (let i = 1; i < axis.ticks.length; i += 1) prefix(axis, i, 7 * DAY);
   for (const tick of axis.ticks) {
-    if (tick.major) assert.equal(monthStart(tick.at), tick.at, "a major tick is a month start");
+    if (tick.major) assert.ok(monthStart(tick.at) === tick.at || tick.at === axis.from, "a major tick is a month start or the first tick");
   }
 });
 
-test("gantt axis: an empty board still gets a readable frame", () => {
-  const axis = ganttAxis([], "week", NOW);
-  assert.ok(axis.to - axis.from >= 14 * DAY);
-  assert.ok(axis.ticks.length >= 14);
+test("gantt axis: an empty board still gets the same readable week", () => {
+  const axis = ganttAxis("week", NOW);
+  assert.equal(axis.to - axis.from, 7 * DAY);
+  assert.equal(axis.ticks.length, 7);
 });
 
 // ---------------------------------------------------------------- static guards
@@ -108,3 +108,19 @@ test("gantt: the view never writes — no API call, no drag handler, no innerHTM
 function prefix(axis, i, step) {
   assert.equal(axis.ticks[i].at - axis.ticks[i - 1].at, step, `tick ${i} steps by ${step}ms`);
 }
+
+
+test("gantt: a card without a due date reads 期限なし instead of a bar to today", () => {
+  assert.ok(source.includes("bar.hidden = r.due === null;"), "the bar is not drawn");
+  assert.ok(source.includes("track.append(el('span', 'g-none', '期限なし'));"), "and the row says why");
+});
+
+test("gantt: the today line runs on the axis and on every row", () => {
+  assert.ok(source.includes("axisTrack.append(todayMark(axis, o.now));"));
+  assert.ok(source.includes("track.append(todayMark(axis, o.now));"));
+  assert.ok(source.includes("function todayMark(axis: GanttAxis, now: number): HTMLElement {"));
+});
+
+test("gantt: the window is the label, not the data", () => {
+  assert.ok(!source.includes("Math.min(...rows.map(r => r.start))"), "the axis no longer stretches to the cards");
+});

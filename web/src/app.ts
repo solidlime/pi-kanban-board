@@ -821,7 +821,8 @@ const view: View = mount(root, {
   onDeleteMany: keys => { void doDeleteMany(keys); },
   onSetPriority: (key, priority) => { void doSave(key, { priority }); },
   onOpen: key => detail.open(key),
-  onToggleFocus: () => { store.focus = !store.focus; render(); },
+  // #61: 焦点の面は全面。開いているペインが右端を覆ったままにしない。
+  onToggleFocus: () => { store.focus = !store.focus; if (store.focus) store.pane = 'none'; render(); },
   onToggleDone: () => {
     store.doneOpen = !store.doneOpen;
     saveUi(store);
@@ -861,7 +862,7 @@ const view: View = mount(root, {
   },
   onToggleGraph: () => {
     store.graph = !store.graph;
-    if (store.graph) store.gantt = false;
+    if (store.graph) { store.gantt = false; store.pane = 'none'; }
     render();
     if (store.graph) void loadGraph();
   },

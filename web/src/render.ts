@@ -167,6 +167,9 @@ export interface View {
   delivThumbs: HTMLElement;
   /** サムネの大きさのスライダー（効果は --rv-tw 経由でサムネ側だけ）。 */
   delivThumb: HTMLInputElement;
+  /** サムネの大きさ（詳細モードでは隠す）と、その現在値の文字表示。 */
+  delivThumbWrap: HTMLElement;
+  delivThumbVal: HTMLElement;
   delivCount: HTMLElement;
   delivCards: HTMLElement;
   delivTable: HTMLTableElement;
@@ -420,10 +423,27 @@ export function mount(root: HTMLElement, h: Handlers): View {
   q.placeholder = '検索…';
   q.setAttribute('aria-label', 'カード・成果物を検索');
   q.addEventListener('input', () => h.onSearch(q.value));
-  q.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); h.onCloseSearch(); q.blur(); } });
   const qres = el('div', 'qres');
   qres.hidden = true;
   qres.setAttribute('role', 'listbox');
+  // #62: ↑↓ で結果を辿り、Enter で開き、Esc で閉じる。ヒント行はこの 3 つだけを書く。
+  const moveHit = (delta: number): void => {
+    const rows = [...qres.querySelectorAll<HTMLElement>('.q-hit')];
+    if (!rows.length) return;
+    const at = rows.findIndex(r => r.classList.contains('on'));
+    const next = Math.max(0, Math.min(rows.length - 1, at + delta));
+    rows.forEach((r, i) => r.classList.toggle('on', i === next));
+    rows[next].scrollIntoView({ block: 'nearest' });
+  };
+  q.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') { ev.preventDefault(); h.onCloseSearch(); q.blur(); return; }
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); moveHit(ev.key === 'ArrowDown' ? 1 : -1); return; }
+    if (ev.key !== 'Enter') return;
+    const on = qres.querySelector<HTMLElement>('.q-hit.on');
+    if (!on) return;
+    ev.preventDefault();
+    on.click();
+  });
   // 全板: the box sends no project, the server answers for every board and each hit carries its own.
   const searchAllBtn = el('button', 'toggle searchall', '全板');
   searchAllBtn.type = 'button';
@@ -638,11 +658,16 @@ export function mount(root: HTMLElement, h: Handlers): View {
   delivThumb.value = '180';
   delivThumb.setAttribute('aria-label', 'サムネイルの大きさ');
   delivThumb.title = 'サムネイルの大きさ（120〜1200px）';
+  // #61: つまみだけでは何 px か分からないので、現在値を文字でも出す。
+  const delivThumbVal = el('span', 'rv-tw-v', delivThumb.valueAsNumber + 'px');
+  const delivThumbWrap = el('div', 'rv-tw-wrap');
+  delivThumbWrap.append(delivThumb, delivThumbVal);
   delivThumb.addEventListener('input', () => {
     delivThumbs.style.setProperty('--rv-tw', delivThumb.valueAsNumber + 'px');
+    delivThumbVal.textContent = delivThumb.valueAsNumber + 'px';
     h.onDelivThumbSize(delivThumb.valueAsNumber);
   });
-  rvBar.append(delivAddForm, delivQuery, el('div', 'grow'), delivSort, rvVerdict, modeGroup, delivThumb);
+  rvBar.append(delivAddForm, delivQuery, el('div', 'grow'), delivSort, rvVerdict, modeGroup, delivThumbWrap);
 
   // 中央: 詳細は 1 行 = 1 カード。見出しは sticky なので、長い列でも何の列か見失わない。
   const delivTable = el('table', 'rv-table');
@@ -714,7 +739,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
-    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
+    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
     q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
@@ -930,6 +955,7 @@ function updateCard(node: HTMLElement, card: Card, s: Store, h: Handlers): void 
     body.hidden = !card.body;
     const prio = q('.prio');
     prio.textContent = `p${card.priority}`;
+    prio.hidden = card.priority === 0; // p0 は情報量が 0 なので出さない（#62）
     prio.classList.toggle('hot', card.priority > 0);
 
     const cid = q('.cid');
@@ -1008,6 +1034,12 @@ function updateCard(node: HTMLElement, card: Card, s: Store, h: Handlers): void 
   node.classList.toggle('pending', s.pending.has(node.dataset.key as CardKey));
 }
 
+/** 本文の 1 行目だけを焦点カードに出す（ボードの .body と同じ下限の情報）。 */
+function bodyExcerpt(body: string | null | undefined): string {
+  const line = (body ?? '').trim().split('\n', 1)[0] ?? '';
+  return line.length > 120 ? line.slice(0, 120) + '…' : line;
+}
+
 function focusRow(key: CardKey, h: Handlers): HTMLElement {
   const row = el('div', 'focus-row');
   row.dataset.key = key;
@@ -1021,8 +1053,9 @@ function focusRow(key: CardKey, h: Handlers): HTMLElement {
   head.append(prio, cid, el('div', 'grow'), open);
   const title = el('div', 'title');
   const meta = el('div', 'meta');
+  const body = el('div', 'body');
   const moves = el('div', 'moves');
-  row.append(head, title, meta, moves);
+  row.append(head, title, meta, body, moves);
   return row;
 }
 
@@ -1097,6 +1130,9 @@ function renderReview(view: View, s: Store): void {
   for (const v of ['all', 'judged', 'unjudged'] as const) markMode(view.delivVerdictSeg[v], s.delivVerdict === v);
   view.delivTable.hidden = thumbs;
   view.delivThumbs.hidden = !thumbs;
+  // サムネの大きさはサムネ表示でしか意味を持たない（#61）。詳細モードでは帯ごと隠す。
+  view.delivThumbWrap.hidden = !thumbs;
+  view.delivThumbVal.textContent = view.delivThumb.valueAsNumber + 'px';
   renderReviewCards(view, s, cards, filter);
   // 組むのは表示中の 1 つだけ: sig に delivMode が乗っているので、切り替えると必ずここを通る。
   if (thumbs) renderReviewThumbs(view, s, cards, filter);
@@ -1658,11 +1694,13 @@ const DVD_CTRL_BAND = 48;
 function dvdPreview(d: Deliverable): HTMLElement {
   const pv = el('div', 'dvd-prev');
   pv.title = '押すとビューアで拡大';
+  // #60: プレビューできない種別は 16:9 の空箱を出さない。64px の帯にして開く導線だけ残す。
   if (kindOf(d.ref) === 'other') {
-    pv.append(el('div', 'rv-dim', 'プレビューなし'));
-    return pv;
+    pv.classList.add('no');
+    pv.append(el('span', undefined, 'プレビューなし（押すとビューアで開く）'));
+  } else {
+    pv.append(mediaBox(deliverableItems([d])[0], false));
   }
-  pv.append(mediaBox(deliverableItems([d])[0], false));
   // 押すのは div なので、キーボードの導線は自前で持つ（role=button + Enter/Space）。
   const open = (): void => theViewer().open(deliverableItems([d]), 0);
   pv.tabIndex = 0;
@@ -1749,16 +1787,23 @@ function renderFocus(view: View, s: Store): void {
         const key = cardKey(card.projectId, card.id);
         let row = view.focusRows.get(key);
         if (!row) { row = focusRow(key, view.h); view.focusRows.set(key, row); }
-        (row.querySelector('.prio') as HTMLElement).textContent = `p${card.priority}`;
+        const prioEl = row.querySelector('.prio') as HTMLElement;
+        prioEl.textContent = 'p' + card.priority;
+        prioEl.hidden = card.priority === 0;
         (row.querySelector('.cid') as HTMLElement).textContent = `#${card.id}`;
         (row.querySelector('.title') as HTMLElement).textContent = card.title;
         const meta = row.querySelector('.meta') as HTMLElement;
         meta.textContent = '';
         meta.append(el('span', 'chip', s.columns[card.columnId]?.name ?? card.columnId));
+        // ラベル・本文: ボードのカードと同じ情報量でないと、焦点の面で「どれをやるか」を決められない（#62）。
+        for (const label of card.labels ?? []) meta.append(el('span', 'chip', label));
         if (card.owner) meta.append(el('span', 'chip owner', `@${card.owner}`));
         if (card.due) meta.append(el('span', 'chip', `due ${card.due}`));
         const progress = acceptanceProgress(card.body);
         if (progress.total) meta.append(el('span', 'chip acc', `☑ ${progress.done}/${progress.total}`));
+        const bodyEl = row.querySelector('.body') as HTMLElement;
+        bodyEl.textContent = bodyExcerpt(card.body);
+        bodyEl.hidden = bodyEl.textContent === '';
         fillMoves(row.querySelector('.moves') as HTMLElement, card, s, key, view.h);
         row.classList.toggle('pending', s.pending.has(key));
         els.push(row);
@@ -1816,6 +1861,7 @@ function renderSearch(view: View, s: Store): void {
     if (hit.snippet && hit.snippet !== hit.title) row.append(el('div', 'q-snip', hit.snippet));
     view.qres.append(row);
   }
+  view.qres.append(el('div', 'q-hint', '↑↓ 移動 · Enter 開く · Esc 閉じる'));
 }
 
 const LEVEL_LABEL: Record<NotificationLevel, string> = { danger: '危険', warn: '警告', info: '情報' };
@@ -1966,7 +2012,8 @@ function renderOverview(view: View, s: Store): void {
       { label: 'WIP超', value: row.counts.wipOver, hot: row.counts.wipOver > 0 },
     ];
     for (const st of stats) {
-      const cell = el('span', 'ov-c', `${st.label} ${st.value}`);
+      const cell = el('span', 'ov-c');
+      cell.append(el('span', 'ov-c-n', st.label), el('span', 'ov-c-v', String(st.value)));
       if (st.hot) cell.classList.add('hot');
       counts.append(cell);
     }
@@ -1984,6 +2031,13 @@ function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, cls?: string): SVGE
   const node = document.createElementNS(SVG_NS, tag);
   if (cls) node.setAttribute('class', cls);
   return node;
+}
+
+/** ノード名を 2 行に割る: 幅 190px の箱から #id の 48px を引いた残りが 1 行 13 字。 */
+function wrapNodeTitle(title: string): string[] {
+  if (title.length <= 13) return [title];
+  const rest = title.slice(13);
+  return [title.slice(0, 13), rest.length > 12 ? rest.slice(0, 12) + '…' : rest];
 }
 
 function renderGraph(view: View, s: Store): void {
@@ -2080,15 +2134,21 @@ function renderGraph(view: View, s: Store): void {
     idText.setAttribute('y', String(p.y + NH / 2 + 4));
     idText.setAttribute('class', 'gid');
     idText.textContent = `#${n.id}`;
-    const titleText = svgEl('text');
-    titleText.setAttribute('x', String(p.x + 48));
-    titleText.setAttribute('y', String(p.y + NH / 2 + 4));
-    titleText.setAttribute('class', 'gtitle');
-    const short = n.title.length > 13 ? `${n.title.slice(0, 13)}…` : n.title;
-    titleText.textContent = short;
+    // 2 行に折り返す: 1 行 13 字の省略では、どのノードか読めない（#60）。全文は title に残す。
+    // タイトルは rect の後ろに append しないと四角で塗り潰される（SVG は描画順がそのまま重なり順）。
+    const lines = wrapNodeTitle(n.title);
+    const titleEls: SVGTextElement[] = [];
+    for (const [i, line] of lines.entries()) {
+      const t = svgEl('text');
+      t.setAttribute('x', String(p.x + 48));
+      t.setAttribute('y', String(p.y + NH / 2 + (lines.length > 1 ? (i === 0 ? -1 : 11) : 4)));
+      t.setAttribute('class', 'gtitle');
+      t.textContent = line;
+      titleEls.push(t);
+    }
     const tip = svgEl('title');
     tip.textContent = `#${n.id} ${n.title}`;
-    g.append(rect, idText, titleText, tip);
+    g.append(rect, idText, ...titleEls, tip);
     g.addEventListener('click', () => view.h.onOpenCard(n.id));
     g.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); view.h.onOpenCard(n.id); }
@@ -2099,7 +2159,7 @@ function renderGraph(view: View, s: Store): void {
   const scroll = el('div', 'gscroll');
   scroll.append(svg);
   view.graph.append(scroll);
-  view.graph.append(el('div', 'ov-n', '閉じたカードは淡く、ブロック中は枠線付き'));
+  view.graph.append(el('div', 'ov-n', '矢印の先＝ブロックされるカード（手前が終われば着手可）。線はブロック依存だけで、関連は描かない。閉じたカードは淡く、ブロック中は枠線付き'));
 }
 
 function renderLocks(view: View, s: Store): void {

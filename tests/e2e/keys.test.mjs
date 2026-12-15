@@ -33,7 +33,7 @@ test("Esc stops at the first surface that handled it, and a dialog is that surfa
   assert.match(keys, /if \(document\.querySelector\('dialog\[open\]'\)\) return;/);
   // The three v2 surfaces must mark their own Esc, or keys.ts would run the next stage too.
   assert.match(render, /if \(ev\.key === 'Escape'\) \{ ev\.preventDefault\(\); closeCardMenu\(\); \}/);
-  assert.match(render, /if \(ev\.key === 'Escape'\) \{ ev\.preventDefault\(\); h\.onCloseSearch\(\); q\.blur\(\); \}/);
+  assert.match(render, /if \(ev\.key === 'Escape'\) \{ ev\.preventDefault\(\); h\.onCloseSearch\(\); q\.blur\(\); return; \}/);
   assert.match(render, /if \(ev\.key === 'Escape' && !qres\.hidden\) \{ ev\.preventDefault\(\); h\.onCloseSearch\(\); \}/);
 });
 

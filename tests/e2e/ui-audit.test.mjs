@@ -1,0 +1,101 @@
+// UI 監査の 14 点 (#60 P0 / #61 P1 / #62 P2) を、描画コードとスタイルに何が書かれているかで判定する。
+// 構造（DOM）を作る側は静的断言、純関数は単体で見る —— 見た目は実ブラウザでマダムが確認する。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const at = (p) => readFileSync(new URL("../../web/src/" + p, import.meta.url), "utf8");
+const render = at("render.ts");
+const css = at("styles.css");
+const app = at("app.ts");
+const detail = at("detail.ts");
+const viewer = at("viewer.ts");
+
+test("#60-1 左列の見出しが縦に折れない: 列に最小幅 220px、見出しは nowrap", () => {
+  assert.match(css, /\.rv\{[^}]*grid-template-columns:minmax\(220px,230px\)/);
+  assert.match(css, /\.rv-h h2\{[^}]*white-space:nowrap/);
+});
+
+test("#60-2 390px のヘッダー: ツールバーは横スクロール 1 行、入力は潰れない", () => {
+  const mobile = css.slice(css.indexOf("@media (max-width:640px)"));
+  assert.ok(mobile.includes(".tools{flex-wrap:nowrap;overflow-x:auto"), "the tools row scrolls instead of stacking");
+  assert.ok(mobile.includes(".tools .newproj input{width:auto;flex:1 1 90px;min-width:0}"), "the new-project field keeps a floor");
+  assert.ok(mobile.includes(".tools .stale-days{width:3.2em}"), "the stale-days field stops being a monster");
+  assert.ok(mobile.includes(".tools button,.tools .toggle,.tools .status,.tools .pick{white-space:nowrap}"), "labels do not break mid-word");
+  assert.ok(mobile.includes(".top .search{min-width:0;flex:1 1 auto}"), "the search box shrinks instead of overflowing");
+});
+
+test("#60-3 依存マップのノード名は 2 行 + 全文、凡例が矢印の向きを説明する", () => {
+  assert.ok(render.includes("function wrapNodeTitle(title: string): string[] {"));
+  assert.ok(render.includes("for (const [i, line] of lines.entries()) {"), "two text nodes, not one truncated line");
+  assert.ok(render.includes("title.slice(0, 13)"), "13 chars is one line in a 190px node");
+  assert.ok(render.includes("g.append(rect, idText, ...titleEls, tip);"), "titles paint above the rect, full title stays as the tooltip");
+  assert.ok(render.includes("矢印の先＝ブロックされるカード"), "the legend says which end is blocked");
+});
+
+test("#60-5 プレビューできない種別は 64px の帯に畳む", () => {
+  assert.ok(render.includes("pv.classList.add('no');"));
+  assert.match(css, /\.dvd-prev\.no\{[^}]*height:64px/);
+});
+
+test("#61-6 全面ビューに入るときは通知ペインを閉じる", () => {
+  assert.ok(app.includes("onToggleFocus: () => { store.focus = !store.focus; if (store.focus) store.pane = 'none'; render(); },"));
+  assert.ok(app.includes("if (store.graph) { store.gantt = false; store.pane = 'none'; }"));
+  assert.ok(app.includes("if (store.gantt) { store.overview = false; store.graph = false; store.pane = 'none'; }"), "gantt already closed it, keep it closed");
+});
+
+test("#61-7 サムネサイズはサムネ表示のときだけ、現在値は px の文字でも出る", () => {
+  assert.ok(render.includes("view.delivThumbWrap.hidden = !thumbs;"));
+  assert.ok(render.includes("const delivThumbVal = el('span', 'rv-tw-v'"));
+  assert.ok(render.includes("delivThumbVal.textContent = delivThumb.valueAsNumber + 'px';"), "the slider keeps working and shows its value");
+  assert.match(css, /\.rv-tw-wrap\{display:inline-flex/);
+});
+
+test("#61-8 移動ボタンはデスクトップでは hover / focus-within でだけ出る", () => {
+  assert.match(css, /@media \(hover:hover\) and \(pointer:fine\)\{/);
+  assert.match(css, /\.card:hover \.moves,\.card:focus-within \.moves\{opacity:1\}/);
+  assert.ok(!/\.card \.moves\{[^}]*visibility:hidden/.test(css), "opacity, not visibility: a Tab must still reach the buttons");
+});
+
+test("#61-9 優先度は実範囲とヒント、期限は ISO テキスト + カレンダーボタン", () => {
+  assert.ok(detail.includes("prio.min = '-99';"));
+  assert.ok(detail.includes("prio.max = '99';"));
+  assert.ok(detail.includes("大きいほど前、0=通常"));
+  assert.ok(detail.includes("due.type = 'text';"));
+  assert.ok(detail.includes("due.placeholder = 'YYYY-MM-DD';"));
+  assert.ok(detail.includes("duePick.showPicker();"), "the calendar is a button, not the field's own locale order");
+  assert.ok(detail.includes("duePick.addEventListener('change', () => { if (duePick.value) due.value = duePick.value; });"));
+  assert.ok(detail.includes("due: due.value.trim() || null,"), "the value on the wire is still an ISO string");
+});
+
+test("#61-10 総合管理の統計はラベルと値が 1 つのチップに入る", () => {
+  assert.ok(render.includes("cell.append(el('span', 'ov-c-n', st.label), el('span', 'ov-c-v', String(st.value)));"));
+  assert.match(css, /\.ov-c\{[^}]*border-radius:999px/);
+});
+
+test("#62-11 優先度 0 の p0 は描かない（0 以外は従来どおり）", () => {
+  assert.ok(render.includes("prio.hidden = card.priority === 0;"));
+  assert.ok(render.includes("prioEl.hidden = card.priority === 0;"), "the focus row agrees with the board");
+});
+
+test("#62-12 検索のヒントは実際に効くキーだけ", () => {
+  assert.ok(render.includes("↑↓ 移動 · Enter 開く · Esc 閉じる"));
+  assert.ok(render.includes("if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')"));
+  assert.ok(render.includes("const on = qres.querySelector<HTMLElement>('.q-hit.on');"), "Enter opens the cursor row");
+  assert.ok(render.includes("on.click();"));
+});
+
+test("#62-13 プレビューできない種別のビューアは帯に畳む", () => {
+  assert.ok(viewer.includes("dlg.classList.toggle('compact', kindOf(item.name, item.mime) === 'other');"));
+  assert.ok(viewer.includes("el('div', 'v-other-meta')"));
+  assert.ok(viewer.includes("open.textContent = '別タブで開く';"));
+  assert.ok(viewer.includes("dl.textContent = 'ダウンロード';"));
+  assert.match(css, /\.viewer\.compact \.v-body\{[^}]*max-height:none/);
+});
+
+test("#62-14 焦点カードはラベルと本文抜粋も出す", () => {
+  assert.ok(render.includes("for (const label of card.labels ?? []) meta.append(el('span', 'chip', label));"));
+  assert.ok(render.includes("bodyEl.textContent = bodyExcerpt(card.body);"));
+  assert.ok(render.includes("function bodyExcerpt(body: string | null | undefined): string {"));
+  assert.ok(render.includes("row.append(head, title, meta, body, moves);"), "the focus row now has a body line");
+});

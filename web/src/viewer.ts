@@ -96,11 +96,26 @@ export function mediaBox(item: ViewerItem, autoplay = true): HTMLElement {
     return vid;
   }
   if (kind === 'other') {
-    const a = el('a', 'v-dl');
-    a.href = item.fileSrc;
-    a.download = item.name;
-    a.textContent = `${item.name} をダウンロード`;
-    return a;
+    // #62: 見せられない種別で空の大画面を出さない。名前・種別・2 つの導線だけの帯にする。
+    const box = el('div', 'v-other');
+    const name = el('div', 'v-other-name');
+    name.textContent = item.name;
+    const meta = el('div', 'v-other-meta');
+    meta.textContent = 'プレビューできない形式（' + (item.mime ?? kind) + '）';
+    box.append(name, meta);
+    const acts = el('div', 'v-other-acts');
+    const open = el('a', 'v-other-open');
+    open.href = openHref(item);
+    open.target = '_blank';
+    open.rel = 'noopener noreferrer';
+    open.textContent = '別タブで開く';
+    const dl = el('a', 'v-other-dl');
+    dl.href = item.fileSrc;
+    dl.download = item.name;
+    dl.textContent = 'ダウンロード';
+    acts.append(open, dl);
+    box.append(acts);
+    return box;
   }
   const fr = el('iframe', 'v-frame');
   fr.src = item.viewSrc;
@@ -156,6 +171,8 @@ export function mountViewer(root: HTMLElement): ViewerView {
     const item = list[at] as ViewerItem;
     // replaceChildren, not a hidden box: a detached <video> stops, a hidden one keeps playing.
     body.replaceChildren(mediaBox(item));
+    // 畳んだ帯のときだけ高さの予算を外す（画像・動画の見た目は変えない）。
+    dlg.classList.toggle('compact', kindOf(item.name, item.mime) === 'other');
     cap.textContent = item.title;
     cap.title = item.title;
     count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : '';

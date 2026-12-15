@@ -507,6 +507,16 @@ body.mq-on {
   flex-wrap: wrap;
   margin-top: 8px;
 }
+@media (hover: hover) and (pointer: fine) {
+  .card .moves {
+    opacity: 0;
+    transition: opacity .12s ease;
+  }
+  .card:hover .moves,
+  .card:focus-within .moves {
+    opacity: 1;
+  }
+}
 .mv {
   font-size: 11px;
   padding: 2px 8px;
@@ -742,7 +752,7 @@ a.chip:hover {
 }
 .rv {
   display: grid;
-  grid-template-columns: minmax(190px, 230px) minmax(0, 1fr) minmax(190px, 270px);
+  grid-template-columns: minmax(220px, 230px) minmax(0, 1fr) minmax(190px, 270px);
   gap: 12px;
   align-items: start;
 }
@@ -776,6 +786,7 @@ a.chip:hover {
   text-transform: uppercase;
   color: var(--muted);
   font-weight: 600;
+  white-space: nowrap;
 }
 .rv-n {
   margin-left: auto;
@@ -791,6 +802,17 @@ a.chip:hover {
 .rv-q {
   width: 170px;
   font-size: 12px;
+}
+.rv-tw-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rv-tw-v {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 4.2em;
 }
 .rv-cards {
   display: flex;
@@ -1072,6 +1094,7 @@ a.chip:hover {
   font-size: 12.5px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -1306,6 +1329,36 @@ a.chip:hover {
   gap: 4px;
   min-width: 0;
 }
+.f-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.f-hint {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.f-due-box {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.f-due-box .f-due {
+  flex: 1;
+  min-width: 0;
+}
+.f-due-pick {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+}
 .f-l {
   font-size: 11px;
   color: var(--muted);
@@ -1498,6 +1551,17 @@ button.q-hit:hover {
   white-space: nowrap;
   margin-top: 2px;
 }
+.q-hit.on {
+  background: var(--card-2);
+  border-color: var(--accent-line);
+}
+.q-hint {
+  padding: 4px 8px;
+  margin-top: 2px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+}
 .chip.other-board {
   color: var(--warn-fg);
   border-color: var(--warn-line);
@@ -1627,6 +1691,22 @@ div.gantt-row:focus-visible {
 .g-tick.major {
   color: var(--fg);
   font-weight: 600;
+}
+.g-none {
+  position: absolute;
+  left: 6px;
+  top: 0;
+  line-height: 16px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.g-today {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 1px;
+  background: var(--muted);
+  opacity: .6;
 }
 .notif {
   display: inline-flex;
@@ -1818,8 +1898,22 @@ div.gantt-row:focus-visible {
   justify-content: flex-end;
 }
 .ov-c {
+  display: inline-flex;
+  gap: 5px;
+  align-items: baseline;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--sunken);
+}
+.ov-c-n {
+  color: var(--muted);
+}
+.ov-c-v {
+  color: var(--fg);
+  font-weight: 600;
 }
 .ov-c.hot {
   color: var(--warn);
@@ -2053,6 +2147,47 @@ button.chip {
 .v-dl {
   color: var(--accent);
   font-size: 13px;
+}
+.viewer.compact .v-body {
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+}
+.v-other {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 14px;
+  text-align: center;
+}
+.v-other-name {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.v-other-meta {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.v-other-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.v-other-acts a {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--btn);
+  color: var(--fg);
+  text-decoration: none;
+  font-size: 12px;
+}
+.v-other-acts a:hover {
+  background: var(--btn-hover);
+  border-color: var(--accent-line);
 }
 @media (max-width: 860px) {
   .ov-row {
@@ -2465,6 +2600,13 @@ button.chip {
 .dvd-prev iframe {
   pointer-events: none;
 }
+.dvd-prev.no {
+  aspect-ratio: auto;
+  height: 64px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
 .dvd-vd {
   font-weight: 600;
   background: none;
@@ -2494,5 +2636,43 @@ button.chip {
   }
   .rv-main {
     max-height: none;
+  }
+}
+@media (max-width: 640px) {
+  .tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 3px;
+  }
+  .tools > * {
+    flex: 0 0 auto;
+  }
+  .tools .newproj {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .tools .newproj input {
+    width: auto;
+    flex: 1 1 90px;
+    min-width: 0;
+  }
+  .tools .stale-days {
+    width: 3.2em;
+  }
+  .tools button,
+  .tools .toggle,
+  .tools .status,
+  .tools .pick {
+    white-space: nowrap;
+  }
+  .top .search {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .top .newproj input {
+    width: auto;
+    flex: 1 1 80px;
+    min-width: 0;
   }
 }

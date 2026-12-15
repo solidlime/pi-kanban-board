@@ -97,7 +97,7 @@ test("成果物タブはツールバー 1 行が唯一の操作列で、タブ�
 
 test("ツールバーの追加欄は描き直しで消えない", () => {
   // The toolbar is built once, in mount(): rebuilding it on every poll would throw away a half-typed title.
-  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/,
+  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumbWrap\);/,
     "the bar row is built once, in mount()");
   assert.doesNotMatch(render, /rvBar\.textContent = ''/, "a render must never clear the bar");
   assert.doesNotMatch(render, /delivAddForm\.textContent = ''/, "nor the add form");

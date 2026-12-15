@@ -432,11 +432,25 @@ function mediaBox(item, autoplay = true) {
     return vid;
   }
   if (kind === "other") {
-    const a = el("a", "v-dl");
-    a.href = item.fileSrc;
-    a.download = item.name;
-    a.textContent = `${item.name} \u3092\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9`;
-    return a;
+    const box = el("div", "v-other");
+    const name = el("div", "v-other-name");
+    name.textContent = item.name;
+    const meta = el("div", "v-other-meta");
+    meta.textContent = "\u30D7\u30EC\u30D3\u30E5\u30FC\u3067\u304D\u306A\u3044\u5F62\u5F0F\uFF08" + (item.mime ?? kind) + "\uFF09";
+    box.append(name, meta);
+    const acts = el("div", "v-other-acts");
+    const open = el("a", "v-other-open");
+    open.href = openHref(item);
+    open.target = "_blank";
+    open.rel = "noopener noreferrer";
+    open.textContent = "\u5225\u30BF\u30D6\u3067\u958B\u304F";
+    const dl = el("a", "v-other-dl");
+    dl.href = item.fileSrc;
+    dl.download = item.name;
+    dl.textContent = "\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9";
+    acts.append(open, dl);
+    box.append(acts);
+    return box;
   }
   const fr = el("iframe", "v-frame");
   fr.src = item.viewSrc;
@@ -480,6 +494,7 @@ function mountViewer(root2) {
     at = (i + list.length) % list.length;
     const item = list[at];
     body.replaceChildren(mediaBox(item));
+    dlg.classList.toggle("compact", kindOf(item.name, item.mime) === "other");
     cap.textContent = item.title;
     cap.title = item.title;
     count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : "";
@@ -557,18 +572,6 @@ function monthStart(t) {
   const d = new Date(dayStart(t));
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
 }
-function addMonths(t, n) {
-  const d = new Date(monthStart(t));
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1);
-}
-var M = (t) => {
-  const d = new Date(t);
-  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
-};
-var YM = (t) => {
-  const d = new Date(t);
-  return `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}`;
-};
 function ganttRows(cards, now) {
   const out = [];
   for (const card of cards) {
@@ -590,18 +593,25 @@ function ganttRows(cards, now) {
   }
   return out.sort((a, b) => a.start - b.start || a.card.id - b.card.id);
 }
-function ganttAxis(rows, scale, now) {
-  const lo = rows.length ? Math.min(...rows.map((r) => r.start)) : now;
-  const hi = rows.length ? Math.max(...rows.map((r) => r.end)) : now;
-  const from = scale === "week" ? weekStart(Math.min(lo, now) - WEEK) : monthStart(Math.min(lo, now) - 2 * WEEK);
-  const to = scale === "week" ? weekStart(Math.max(hi, now) + WEEK) + WEEK : addMonths(hi, 2);
+var M = (t) => {
+  const d = new Date(t);
+  return d.getUTCMonth() + 1 + "/" + d.getUTCDate();
+};
+var YM = (t) => {
+  const d = new Date(t);
+  return d.getUTCFullYear() + "/" + (d.getUTCMonth() + 1);
+};
+function ganttAxis(scale, now) {
+  const today = dayStart(now);
+  const from = scale === "week" ? weekStart(today) : weekStart(today - 14 * DAY);
+  const to = from + (scale === "week" ? WEEK : 30 * DAY);
   const ticks = [];
   if (scale === "week") {
     for (let t = from; t < to; t += DAY) ticks.push({ at: t, label: M(t), major: new Date(t).getUTCDay() === 1 });
   } else {
     for (let t = from; t < to; t += WEEK) {
-      const major = new Date(monthStart(t)).getTime() === t;
-      ticks.push({ at: t, label: major ? YM(t) : M(t), major });
+      const start = monthStart(t) === t;
+      ticks.push({ at: t, label: start ? YM(t) : M(t), major: start || t === from });
     }
   }
   return { from, to, ticks };
@@ -613,9 +623,15 @@ function el2(tag, cls, text) {
   return n;
 }
 var pct = (t, axis) => axis.to === axis.from ? 0 : Math.min(100, Math.max(0, (t - axis.from) / (axis.to - axis.from) * 100));
+function todayMark(axis, now) {
+  const line = el2("span", "g-today");
+  line.style.left = `${pct(now, axis)}%`;
+  line.title = "\u4ECA\u65E5";
+  return line;
+}
 function renderGantt(host, cards, o) {
   const rows = ganttRows(cards, o.now);
-  const axis = ganttAxis(rows, o.scale, o.now);
+  const axis = ganttAxis(o.scale, o.now);
   const today = Math.floor(o.now / DAY);
   const sig = [
     o.projectId,
@@ -654,6 +670,7 @@ function renderGantt(host, cards, o) {
     tick.style.left = `${pct(t.at, axis)}%`;
     axisTrack.append(tick);
   }
+  axisTrack.append(todayMark(axis, o.now));
   axisRow.append(axisTrack);
   host.append(axisRow);
   const body = el2("div", "gantt-rows");
@@ -661,12 +678,14 @@ function renderGantt(host, cards, o) {
     const row = el2("div", "gantt-row");
     row.setAttribute("role", "button");
     row.setAttribute("tabindex", "0");
-    const range = `${M(r.start)} \u2192 ${r.openEnded ? "\u672A\u5B9A" : M(r.end)}`;
+    const range = `${M(r.start)} \u2192 ${r.due === null ? "\u671F\u9650\u306A\u3057" : M(r.end)}`;
     row.setAttribute("aria-label", `#${r.card.id} ${r.card.title} ${range}`);
     const label = el2("div", "g-label");
     label.append(el2("span", "cid", `#${r.card.id}`), el2("span", void 0, r.card.title));
     const track = el2("div", "g-track");
     const bar = el2("div", "g-bar");
+    bar.hidden = r.due === null;
+    if (r.due === null) track.append(el2("span", "g-none", "\u671F\u9650\u306A\u3057"));
     const left = pct(r.start, axis);
     bar.style.left = `${left}%`;
     bar.style.width = `${Math.max(0, pct(r.end, axis) - left)}%`;
@@ -683,6 +702,7 @@ ${col} \xB7 ${range}${r.card.due ? ` \xB7 due ${r.card.due}` : ""}`;
       mark.title = `due ${r.card.due}`;
       track.append(mark);
     }
+    track.append(todayMark(axis, o.now));
     row.append(label, track);
     row.addEventListener("click", () => o.onOpen(r.card));
     row.addEventListener("keydown", (ev) => {
@@ -694,7 +714,7 @@ ${col} \xB7 ${range}${r.card.due ? ` \xB7 due ${r.card.due}` : ""}`;
     body.append(row);
   }
   host.append(body);
-  host.append(el2("div", "ov-n", "\u9752=\u9032\u884C\u4E2D / \u7DD1=\u5B8C\u4E86 / \u8D64=\u671F\u9650\u8D85\u904E\u3002\u9EC4\u8272\u306E\u7E26\u7DDA\u304C due"));
+  host.append(el2("div", "ov-n", "\u9752=\u9032\u884C\u4E2D / \u7DD1=\u5B8C\u4E86 / \u8D64=\u671F\u9650\u8D85\u904E\u3002\u9EC4\u306E\u7E26\u7DDA\u304C due\u3001\u7070\u306E\u7E26\u7DDA\u304C\u4ECA\u65E5\u3002\u671F\u9650\u306E\u7121\u3044\u30AB\u30FC\u30C9\u306F\u68D2\u3092\u63CF\u304B\u306A\u3044"));
 }
 
 // web/src/render.ts
@@ -916,16 +936,35 @@ function mount(root2, h) {
   q.placeholder = "\u691C\u7D22\u2026";
   q.setAttribute("aria-label", "\u30AB\u30FC\u30C9\u30FB\u6210\u679C\u7269\u3092\u691C\u7D22");
   q.addEventListener("input", () => h.onSearch(q.value));
+  const qres = el3("div", "qres");
+  qres.hidden = true;
+  qres.setAttribute("role", "listbox");
+  const moveHit = (delta) => {
+    const rows = [...qres.querySelectorAll(".q-hit")];
+    if (!rows.length) return;
+    const at = rows.findIndex((r) => r.classList.contains("on"));
+    const next = Math.max(0, Math.min(rows.length - 1, at + delta));
+    rows.forEach((r, i) => r.classList.toggle("on", i === next));
+    rows[next].scrollIntoView({ block: "nearest" });
+  };
   q.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
       ev.preventDefault();
       h.onCloseSearch();
       q.blur();
+      return;
     }
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      moveHit(ev.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (ev.key !== "Enter") return;
+    const on = qres.querySelector(".q-hit.on");
+    if (!on) return;
+    ev.preventDefault();
+    on.click();
   });
-  const qres = el3("div", "qres");
-  qres.hidden = true;
-  qres.setAttribute("role", "listbox");
   const searchAllBtn = el3("button", "toggle searchall", "\u5168\u677F");
   searchAllBtn.type = "button";
   searchAllBtn.title = "\u5168\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u307E\u3068\u3081\u3066\u691C\u7D22";
@@ -1127,11 +1166,15 @@ function mount(root2, h) {
   delivThumb.value = "180";
   delivThumb.setAttribute("aria-label", "\u30B5\u30E0\u30CD\u30A4\u30EB\u306E\u5927\u304D\u3055");
   delivThumb.title = "\u30B5\u30E0\u30CD\u30A4\u30EB\u306E\u5927\u304D\u3055\uFF08120\u301C1200px\uFF09";
+  const delivThumbVal = el3("span", "rv-tw-v", delivThumb.valueAsNumber + "px");
+  const delivThumbWrap = el3("div", "rv-tw-wrap");
+  delivThumbWrap.append(delivThumb, delivThumbVal);
   delivThumb.addEventListener("input", () => {
     delivThumbs.style.setProperty("--rv-tw", delivThumb.valueAsNumber + "px");
+    delivThumbVal.textContent = delivThumb.valueAsNumber + "px";
     h.onDelivThumbSize(delivThumb.valueAsNumber);
   });
-  rvBar.append(delivAddForm, delivQuery, el3("div", "grow"), delivSort, rvVerdict, modeGroup, delivThumb);
+  rvBar.append(delivAddForm, delivQuery, el3("div", "grow"), delivSort, rvVerdict, modeGroup, delivThumbWrap);
   const delivTable = el3("table", "rv-table");
   const rvThead = el3("thead");
   const rvHrow = el3("tr");
@@ -1233,6 +1276,8 @@ function mount(root2, h) {
     delivMode: { table: modeTable, thumb: modeThumb },
     delivThumbs,
     delivThumb,
+    delivThumbWrap,
+    delivThumbVal,
     delivCount,
     delivCards,
     delivTable,
@@ -1469,6 +1514,7 @@ function updateCard(node, card, s, h) {
     body.hidden = !card.body;
     const prio = q(".prio");
     prio.textContent = `p${card.priority}`;
+    prio.hidden = card.priority === 0;
     prio.classList.toggle("hot", card.priority > 0);
     const cid = q(".cid");
     cid.textContent = `#${card.id}`;
@@ -1534,6 +1580,10 @@ function updateCard(node, card, s, h) {
   if (metaEl) metaEl.hidden = metaEl.childElementCount === 0;
   node.classList.toggle("pending", s.pending.has(node.dataset.key));
 }
+function bodyExcerpt(body) {
+  const line = (body ?? "").trim().split("\n", 1)[0] ?? "";
+  return line.length > 120 ? line.slice(0, 120) + "\u2026" : line;
+}
 function focusRow(key, h) {
   const row = el3("div", "focus-row");
   row.dataset.key = key;
@@ -1547,8 +1597,9 @@ function focusRow(key, h) {
   head.append(prio, cid, el3("div", "grow"), open);
   const title = el3("div", "title");
   const meta = el3("div", "meta");
+  const body = el3("div", "body");
   const moves = el3("div", "moves");
-  row.append(head, title, meta, moves);
+  row.append(head, title, meta, body, moves);
   return row;
 }
 var rvPicked = null;
@@ -1605,6 +1656,8 @@ function renderReview(view2, s) {
   for (const v of ["all", "judged", "unjudged"]) markMode(view2.delivVerdictSeg[v], s.delivVerdict === v);
   view2.delivTable.hidden = thumbs;
   view2.delivThumbs.hidden = !thumbs;
+  view2.delivThumbWrap.hidden = !thumbs;
+  view2.delivThumbVal.textContent = view2.delivThumb.valueAsNumber + "px";
   renderReviewCards(view2, s, cards, filter);
   if (thumbs) renderReviewThumbs(view2, s, cards, filter);
   else renderReviewTable(view2, s, cards, filter);
@@ -2052,10 +2105,11 @@ function dvdPreview(d) {
   const pv = el3("div", "dvd-prev");
   pv.title = "\u62BC\u3059\u3068\u30D3\u30E5\u30FC\u30A2\u3067\u62E1\u5927";
   if (kindOf(d.ref) === "other") {
-    pv.append(el3("div", "rv-dim", "\u30D7\u30EC\u30D3\u30E5\u30FC\u306A\u3057"));
-    return pv;
+    pv.classList.add("no");
+    pv.append(el3("span", void 0, "\u30D7\u30EC\u30D3\u30E5\u30FC\u306A\u3057\uFF08\u62BC\u3059\u3068\u30D3\u30E5\u30FC\u30A2\u3067\u958B\u304F\uFF09"));
+  } else {
+    pv.append(mediaBox(deliverableItems([d])[0], false));
   }
-  pv.append(mediaBox(deliverableItems([d])[0], false));
   const open = () => theViewer().open(deliverableItems([d]), 0);
   pv.tabIndex = 0;
   pv.setAttribute("role", "button");
@@ -2142,16 +2196,22 @@ function renderFocus(view2, s) {
           row = focusRow(key, view2.h);
           view2.focusRows.set(key, row);
         }
-        row.querySelector(".prio").textContent = `p${card.priority}`;
+        const prioEl = row.querySelector(".prio");
+        prioEl.textContent = "p" + card.priority;
+        prioEl.hidden = card.priority === 0;
         row.querySelector(".cid").textContent = `#${card.id}`;
         row.querySelector(".title").textContent = card.title;
         const meta = row.querySelector(".meta");
         meta.textContent = "";
         meta.append(el3("span", "chip", s.columns[card.columnId]?.name ?? card.columnId));
+        for (const label of card.labels ?? []) meta.append(el3("span", "chip", label));
         if (card.owner) meta.append(el3("span", "chip owner", `@${card.owner}`));
         if (card.due) meta.append(el3("span", "chip", `due ${card.due}`));
         const progress = acceptanceProgress(card.body);
         if (progress.total) meta.append(el3("span", "chip acc", `\u2611 ${progress.done}/${progress.total}`));
+        const bodyEl = row.querySelector(".body");
+        bodyEl.textContent = bodyExcerpt(card.body);
+        bodyEl.hidden = bodyEl.textContent === "";
         fillMoves(row.querySelector(".moves"), card, s, key, view2.h);
         row.classList.toggle("pending", s.pending.has(key));
         els.push(row);
@@ -2203,6 +2263,7 @@ function renderSearch(view2, s) {
     if (hit.snippet && hit.snippet !== hit.title) row.append(el3("div", "q-snip", hit.snippet));
     view2.qres.append(row);
   }
+  view2.qres.append(el3("div", "q-hint", "\u2191\u2193 \u79FB\u52D5 \xB7 Enter \u958B\u304F \xB7 Esc \u9589\u3058\u308B"));
 }
 var LEVEL_LABEL = { danger: "\u5371\u967A", warn: "\u8B66\u544A", info: "\u60C5\u5831" };
 var LEVELS = ["danger", "warn", "info"];
@@ -2344,7 +2405,8 @@ function renderOverview(view2, s) {
       { label: "WIP\u8D85", value: row.counts.wipOver, hot: row.counts.wipOver > 0 }
     ];
     for (const st of stats) {
-      const cell = el3("span", "ov-c", `${st.label} ${st.value}`);
+      const cell = el3("span", "ov-c");
+      cell.append(el3("span", "ov-c-n", st.label), el3("span", "ov-c-v", String(st.value)));
       if (st.hot) cell.classList.add("hot");
       counts.append(cell);
     }
@@ -2359,6 +2421,11 @@ function svgEl(tag, cls) {
   const node = document.createElementNS(SVG_NS, tag);
   if (cls) node.setAttribute("class", cls);
   return node;
+}
+function wrapNodeTitle(title) {
+  if (title.length <= 13) return [title];
+  const rest = title.slice(13);
+  return [title.slice(0, 13), rest.length > 12 ? rest.slice(0, 12) + "\u2026" : rest];
 }
 function renderGraph(view2, s) {
   const on = s.graph && !s.overview && Boolean(s.projectId);
@@ -2454,15 +2521,19 @@ function renderGraph(view2, s) {
     idText.setAttribute("y", String(p2.y + NH / 2 + 4));
     idText.setAttribute("class", "gid");
     idText.textContent = `#${n.id}`;
-    const titleText = svgEl("text");
-    titleText.setAttribute("x", String(p2.x + 48));
-    titleText.setAttribute("y", String(p2.y + NH / 2 + 4));
-    titleText.setAttribute("class", "gtitle");
-    const short = n.title.length > 13 ? `${n.title.slice(0, 13)}\u2026` : n.title;
-    titleText.textContent = short;
+    const lines = wrapNodeTitle(n.title);
+    const titleEls = [];
+    for (const [i, line] of lines.entries()) {
+      const t = svgEl("text");
+      t.setAttribute("x", String(p2.x + 48));
+      t.setAttribute("y", String(p2.y + NH / 2 + (lines.length > 1 ? i === 0 ? -1 : 11 : 4)));
+      t.setAttribute("class", "gtitle");
+      t.textContent = line;
+      titleEls.push(t);
+    }
     const tip2 = svgEl("title");
     tip2.textContent = `#${n.id} ${n.title}`;
-    g.append(rect, idText, titleText, tip2);
+    g.append(rect, idText, ...titleEls, tip2);
     g.addEventListener("click", () => view2.h.onOpenCard(n.id));
     g.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
@@ -2475,7 +2546,7 @@ function renderGraph(view2, s) {
   const scroll = el3("div", "gscroll");
   scroll.append(svg);
   view2.graph.append(scroll);
-  view2.graph.append(el3("div", "ov-n", "\u9589\u3058\u305F\u30AB\u30FC\u30C9\u306F\u6DE1\u304F\u3001\u30D6\u30ED\u30C3\u30AF\u4E2D\u306F\u67A0\u7DDA\u4ED8\u304D"));
+  view2.graph.append(el3("div", "ov-n", "\u77E2\u5370\u306E\u5148\uFF1D\u30D6\u30ED\u30C3\u30AF\u3055\u308C\u308B\u30AB\u30FC\u30C9\uFF08\u624B\u524D\u304C\u7D42\u308F\u308C\u3070\u7740\u624B\u53EF\uFF09\u3002\u7DDA\u306F\u30D6\u30ED\u30C3\u30AF\u4F9D\u5B58\u3060\u3051\u3067\u3001\u95A2\u9023\u306F\u63CF\u304B\u306A\u3044\u3002\u9589\u3058\u305F\u30AB\u30FC\u30C9\u306F\u6DE1\u304F\u3001\u30D6\u30ED\u30C3\u30AF\u4E2D\u306F\u67A0\u7DDA\u4ED8\u304D"));
 }
 function renderLocks(view2, s) {
   const locks = s.projectId ? s.locks : [];
@@ -2799,10 +2870,36 @@ function mountDetail(root2, h) {
   const prio = el4("input", "f-prio");
   prio.type = "number";
   prio.step = "1";
+  prio.min = "-99";
+  prio.max = "99";
+  const prioBox = el4("div", "f-box");
+  prioBox.append(prio, el4("span", "f-hint", "\u5927\u304D\u3044\u307B\u3069\u524D\u30010=\u901A\u5E38"));
   const owner = el4("input", "f-owner");
   owner.placeholder = "\u672A\u5272\u5F53";
   const due = el4("input", "f-due");
-  due.type = "date";
+  due.type = "text";
+  due.placeholder = "YYYY-MM-DD";
+  due.inputMode = "numeric";
+  due.pattern = "[0-9]{4}-[0-9]{2}-[0-9]{2}";
+  const duePick = el4("input", "f-due-pick");
+  duePick.type = "date";
+  duePick.tabIndex = -1;
+  duePick.setAttribute("aria-label", "\u30AB\u30EC\u30F3\u30C0\u30FC\u304B\u3089\u671F\u9650\u3092\u9078\u3076");
+  const dueBtn = el4("button", "ic", "\u{1F4C5}");
+  dueBtn.type = "button";
+  dueBtn.title = "\u30AB\u30EC\u30F3\u30C0\u30FC\u304B\u3089\u9078\u3076";
+  const dueBox = el4("div", "f-due-box");
+  dueBox.append(due, dueBtn, duePick);
+  dueBtn.addEventListener("click", () => {
+    duePick.value = due.value.trim().length === 10 ? due.value.trim() : "";
+    try {
+      duePick.showPicker();
+    } catch {
+    }
+  });
+  duePick.addEventListener("change", () => {
+    if (duePick.value) due.value = duePick.value;
+  });
   const blocked = el4("input", "f-blocked");
   blocked.placeholder = "\u7406\u7531\u304C\u3042\u308C\u3070\u5165\u529B\uFF08\u7A7A\u3067\u89E3\u9664\uFF09";
   const body = el4("textarea", "f-body");
@@ -2817,9 +2914,9 @@ function mountDetail(root2, h) {
   const grid = el4("div", "d-grid");
   grid.append(
     field("\u30BF\u30A4\u30C8\u30EB", title),
-    field("\u512A\u5148\u5EA6", prio),
+    field("\u512A\u5148\u5EA6", prioBox),
     field("\u62C5\u5F53", owner),
-    field("\u671F\u9650", due),
+    field("\u671F\u9650", dueBox),
     field("\u30D6\u30ED\u30C3\u30AF\u7406\u7531", blocked),
     field("\u30BB\u30C3\u30B7\u30E7\u30F3", sessionPick),
     field("\u672C\u6587", body)
@@ -3014,7 +3111,8 @@ function mountDetail(root2, h) {
       const otherId = outgoing ? e.toCard : e.fromCard;
       const other = s.cards[cardKey(s.projectId, otherId)];
       const row = el4("div", "d-dep");
-      const label = e.type === "blocks" ? outgoing ? "\u30D6\u30ED\u30C3\u30AF\u3059\u308B" : "\u30D6\u30ED\u30C3\u30AF\u3055\u308C\u3066\u3044\u308B" : "\u95A2\u9023";
+      let label = "\u95A2\u9023";
+      if (e.type === "blocks") label = outgoing ? "\u30D6\u30ED\u30C3\u30AF\u3059\u308B" : "\u30D6\u30ED\u30C3\u30AF\u3055\u308C\u3066\u3044\u308B";
       row.append(el4("span", `chip kind${e.type === "relates" ? " rel" : ""}`, label));
       const name = el4("span", "d-dep-name", other ? `#${other.id} ${other.title}` : `#${otherId}\uFF08\u4E0D\u5728\uFF09`);
       name.title = name.textContent;
@@ -4028,8 +4126,10 @@ var view = mount(root, {
     void doSave(key, { priority });
   },
   onOpen: (key) => detail.open(key),
+  // #61: 焦点の面は全面。開いているペインが右端を覆ったままにしない。
   onToggleFocus: () => {
     store.focus = !store.focus;
+    if (store.focus) store.pane = "none";
     render();
   },
   onToggleDone: () => {
@@ -4085,7 +4185,10 @@ var view = mount(root, {
   },
   onToggleGraph: () => {
     store.graph = !store.graph;
-    if (store.graph) store.gantt = false;
+    if (store.graph) {
+      store.gantt = false;
+      store.pane = "none";
+    }
     render();
     if (store.graph) void loadGraph();
   },

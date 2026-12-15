@@ -47,20 +47,6 @@ export function monthStart(t: number): number {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
 }
 
-function addMonths(t: number, n: number): number {
-  const d = new Date(monthStart(t));
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1);
-}
-
-const M = (t: number): string => {
-  const d = new Date(t);
-  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
-};
-const YM = (t: number): string => {
-  const d = new Date(t);
-  return `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}`;
-};
-
 /**
  * The bar of one card. `start` is the earliest thing we know about (created, or the last move
  * when a card was seeded without a creation time); `end` is the closure, else the due date,
@@ -83,22 +69,32 @@ export function ganttRows(cards: readonly Card[], now: number): GanttRow[] {
   return out.sort((a, b) => a.start - b.start || a.card.id - b.card.id);
 }
 
+const M = (t: number): string => {
+  const d = new Date(t);
+  return (d.getUTCMonth() + 1) + '/' + d.getUTCDate();
+};
+const YM = (t: number): string => {
+  const d = new Date(t);
+  return d.getUTCFullYear() + '/' + (d.getUTCMonth() + 1);
+};
+
 /**
- * Window + gridlines from the data itself: a week axis opens two weeks around the work,
- * a month axis one month around it, so an empty board still shows a readable frame.
+ * The window the two buttons promise. 週 = the Monday-started week around today (7 days),
+ * 月 = 30 days from two weeks back, so "週" cannot read as three weeks again. Bars outside the
+ * window are pinned to its edge and carry their real dates in the title: widening the window to
+ * the data is exactly what made the label a lie.
  */
-export function ganttAxis(rows: readonly GanttRow[], scale: GanttScale, now: number): GanttAxis {
-  const lo = rows.length ? Math.min(...rows.map(r => r.start)) : now;
-  const hi = rows.length ? Math.max(...rows.map(r => r.end)) : now;
-  const from = scale === 'week' ? weekStart(Math.min(lo, now) - WEEK) : monthStart(Math.min(lo, now) - 2 * WEEK);
-  const to = scale === 'week' ? weekStart(Math.max(hi, now) + WEEK) + WEEK : addMonths(hi, 2);
+export function ganttAxis(scale: GanttScale, now: number): GanttAxis {
+  const today = dayStart(now);
+  const from = scale === 'week' ? weekStart(today) : weekStart(today - 14 * DAY);
+  const to = from + (scale === 'week' ? WEEK : 30 * DAY);
   const ticks: GanttTick[] = [];
   if (scale === 'week') {
     for (let t = from; t < to; t += DAY) ticks.push({ at: t, label: M(t), major: new Date(t).getUTCDay() === 1 });
   } else {
     for (let t = from; t < to; t += WEEK) {
-      const major = new Date(monthStart(t)).getTime() === t; // a week can start on the 1st
-      ticks.push({ at: t, label: major ? YM(t) : M(t), major });
+      const start = monthStart(t) === t; // a week can start on the 1st
+      ticks.push({ at: t, label: start ? YM(t) : M(t), major: start || t === from });
     }
   }
   return { from, to, ticks };
@@ -125,13 +121,21 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 const pct = (t: number, axis: GanttAxis): number =>
   axis.to === axis.from ? 0 : Math.min(100, Math.max(0, ((t - axis.from) / (axis.to - axis.from)) * 100));
 
+/** 今日の縦線。軸の行と各棒の列に同じ 1 本を通す（同じ pct なのでズレない）。 */
+function todayMark(axis: GanttAxis, now: number): HTMLElement {
+  const line = el('span', 'g-today');
+  line.style.left = `${pct(now, axis)}%`;
+  line.title = '今日';
+  return line;
+}
+
 /**
  * Draws into `host` and keeps its own diff signature: the board polls every 5s, so rebuilding
  * 200 rows on every tick would drop focus and swallow clicks (same rule as renderView).
  */
 export function renderGantt(host: HTMLElement, cards: readonly Card[], o: GanttOpts): void {
   const rows = ganttRows(cards, o.now);
-  const axis = ganttAxis(rows, o.scale, o.now);
+  const axis = ganttAxis(o.scale, o.now);
   const today = Math.floor(o.now / DAY);
   const sig = [
     o.projectId, o.scale, axis.from, axis.to, today,
@@ -166,6 +170,7 @@ export function renderGantt(host: HTMLElement, cards: readonly Card[], o: GanttO
     tick.style.left = `${pct(t.at, axis)}%`;
     axisTrack.append(tick);
   }
+  axisTrack.append(todayMark(axis, o.now));
   axisRow.append(axisTrack);
   host.append(axisRow);
 
@@ -174,12 +179,15 @@ export function renderGantt(host: HTMLElement, cards: readonly Card[], o: GanttO
     const row = el('div', 'gantt-row');
     row.setAttribute('role', 'button');
     row.setAttribute('tabindex', '0');
-    const range = `${M(r.start)} → ${r.openEnded ? '未定' : M(r.end)}`;
+    const range = `${M(r.start)} → ${r.due === null ? '期限なし' : M(r.end)}`;
     row.setAttribute('aria-label', `#${r.card.id} ${r.card.title} ${range}`);
     const label = el('div', 'g-label');
     label.append(el('span', 'cid', `#${r.card.id}`), el('span', undefined, r.card.title));
     const track = el('div', 'g-track');
+    // 期限の無いカードは棒にしない（#60）: 今日まで伸びた棒は「期限がある」と読める。行は残す。
     const bar = el('div', 'g-bar');
+    bar.hidden = r.due === null;
+    if (r.due === null) track.append(el('span', 'g-none', '期限なし'));
     const left = pct(r.start, axis);
     bar.style.left = `${left}%`;
     bar.style.width = `${Math.max(0, pct(r.end, axis) - left)}%`;
@@ -197,6 +205,7 @@ export function renderGantt(host: HTMLElement, cards: readonly Card[], o: GanttO
       mark.title = `due ${r.card.due}`;
       track.append(mark);
     }
+    track.append(todayMark(axis, o.now));
     row.append(label, track);
     row.addEventListener('click', () => o.onOpen(r.card));
     row.addEventListener('keydown', (ev) => {
@@ -205,5 +214,5 @@ export function renderGantt(host: HTMLElement, cards: readonly Card[], o: GanttO
     body.append(row);
   }
   host.append(body);
-  host.append(el('div', 'ov-n', '青=進行中 / 緑=完了 / 赤=期限超過。黄色の縦線が due'));
+  host.append(el('div', 'ov-n', '青=進行中 / 緑=完了 / 赤=期限超過。黄の縦線が due、灰の縦線が今日。期限の無いカードは棒を描かない'));
 }

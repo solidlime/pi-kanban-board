@@ -103,7 +103,7 @@ test("帯は廃止: 成果物はレビュー欄のツールバーに集約され
 
 test("ツールバー: 追加欄・並び・表示切替がレビュー表の上に 1 行で並ぶ", () => {
   assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/);
+  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumbWrap\);/);
   assert.match(render, /rvMain\.append\(rvBar, delivTable, delivThumbs\);/, "the bar sits inside the scrolling column");
   assert.match(render, /delivAddForm\.addEventListener\('submit'[\s\S]{0,200}onAddDeliverable/, "the band's add handler moved over unchanged");
   assert.match(css, /\.rv-bar\{position:sticky;top:0/, "add and the toggles stay reachable down a long list");
@@ -191,7 +191,7 @@ test("サムネの大きさ: ツールバーのスライダーが --rv-tw を即
   assert.match(render, /delivThumb\.min = '120';[\s\S]{0,120}delivThumb\.max = '1200';[\s\S]{0,120}delivThumb\.step = '10';/,
     "120–1200 を 10 刻みで");
   assert.match(render, /delivThumb\.setAttribute\('aria-label', 'サムネイルの大きさ'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/,
+  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumbWrap\);/,
     "the slider sits in the bar, after the mode switch");
   assert.match(render, /delivThumb\.addEventListener\('input'[\s\S]{0,200}setProperty\('--rv-tw'[\s\S]{0,120}onDelivThumbSize/,
     "input writes the variable first and reports to the app");
@@ -596,8 +596,8 @@ test("#58 版行クリック → モーダル内プレビュー → クリック
   assert.match(render, /box\.append\(dvdSection\('ファイル'[\s\S]{0,260}?box\.append\(dvdPreview\(d\)\);/,
     "the preview sits right under ファイル, above 紐付け先");
   assert.match(render, /function dvdPreview\(d: Deliverable\): HTMLElement/);
-  assert.match(render, /if \(kindOf\(d\.ref\) === 'other'\) \{[\s\S]{0,80}?pv\.append\(el\('div', 'rv-dim', 'プレビューなし'\)\);[\s\S]{0,40}?return pv;/,
-    "a note has nothing to paint");
+  assert.ok(render.includes("pv.classList.add('no');"), "the un-showable kind gets the band, not the 16:9 box");
+  assert.ok(render.includes("プレビューなし（押すとビューアで開く）"), "and the band still says what pressing it does");
   assert.match(render, /pv\.append\(mediaBox\(deliverableItems\(\[d\]\)\[0\], false\)\);/,
     "the viewer's own box, with autoplay off");
   assert.match(render, /const open = \(\): void => theViewer\(\)\.open\(deliverableItems\(\[d\]\), 0\);/,
@@ -609,6 +609,7 @@ test("#58 版行クリック → モーダル内プレビュー → クリック
     "a clickable div is a button for the keyboard too");
   assert.match(render, /row\.addEventListener\('click', \(\) => \{ if \(o\.id !== d\.id\) showDeliverableDialog\(s, o\); \}\);/,
     "the version row redraws the dialog, so the preview follows it");
+  assert.ok(css.includes(".dvd-prev.no"), "the band is its own rule (height 64px), so the verdict stays above the fold");
   assert.match(css, /\.dvd-prev iframe\{pointer-events:none\}/, "a page must not swallow the click that opens the viewer");
   assert.match(css, /\.dvd-prev\{[^}]*cursor:zoom-in/, "the area says it can be enlarged");
 });

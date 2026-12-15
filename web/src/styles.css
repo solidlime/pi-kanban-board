@@ -108,6 +108,13 @@ body.mq-on{user-select:none;cursor:crosshair}
 .title{font-size:13px;word-break:break-word}
 .body{margin-top:4px;font-size:12px;color:var(--muted);white-space:pre-wrap;word-break:break-word}
 .moves{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+/* #61: the row of → buttons is constant noise until the card is under the cursor. focus-within is
+   what keeps it honest for the keyboard — tabbing into a button has to paint the row it sits in.
+   A coarse pointer has no hover to reveal anything, so it keeps the row on. */
+@media (hover:hover) and (pointer:fine){
+  .card .moves{opacity:0;transition:opacity .12s ease}
+  .card:hover .moves,.card:focus-within .moves{opacity:1}
+}
 .mv{font-size:11px;padding:2px 8px;background:var(--card);border-color:var(--line);color:var(--accent)}
 
 /* add row */
@@ -168,17 +175,20 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 
 /* Review Board: 左=ラベルで絞ったカード、中=成果物と判定の表、右=イベント。
    3 列は 1100px で畳む（下の @media）。 */
-.rv{display:grid;grid-template-columns:minmax(190px,230px) minmax(0,1fr) minmax(190px,270px);gap:12px;align-items:start}
+.rv{display:grid;grid-template-columns:minmax(220px,230px) minmax(0,1fr) minmax(190px,270px);gap:12px;align-items:start}
 /* 先に読むのは成果物一覧: DOM は rvMain が先で、狭いカード一覧だけ order で左へ送る。 */
 .rv-side{order:-1}
 .rv > section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
 .rv-main{padding:0;overflow:auto;max-height:70vh}
 .rv-h{display:flex;align-items:baseline;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:8px}
-.rv-h h2{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.rv-h h2{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;white-space:nowrap}
 .rv-n{margin-left:auto;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .rv-filter{width:100%;font-size:12px;margin-bottom:8px}
 /* 検索は絞るだけ: 追加欄の隣に置き、バーを縦に伸ばさない。 */
 .rv-q{width:170px;font-size:12px}
+/* #61: サムネの大きさはサムネ表示のときだけ。現在値を px で添える。 */
+.rv-tw-wrap{display:inline-flex;align-items:center;gap:6px}
+.rv-tw-v{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:4.2em}
 .rv-cards{display:flex;flex-direction:column;gap:2px;max-height:60vh;overflow-y:auto}
 .rv-card{display:flex;align-items:center;gap:8px;width:100%;padding:5px 6px;text-align:left;background:transparent;border:1px solid transparent;border-radius:6px;font-size:12.5px}
 .rv-card:hover{background:var(--card-2)}
@@ -239,7 +249,7 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-tc .rv-thumb{width:100%;height:auto;aspect-ratio:50/27;margin:0}
 .rv-tc .rv-dim{display:flex;align-items:center;justify-content:center;aspect-ratio:50/27;border:1px dashed var(--line);border-radius:6px}
 /* 2 行まで折り返す: 1 行省略では長いファイル名・タイトルが読めない。表側の .rv-title は触らない。 */
-.rv-tc .rv-title{font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.rv-tc .rv-title{font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 /* ファイル名の 1 行（口頭ではカード番号とファイル名で伝わるので、セルに出しておく）。 */
 .rv-fname{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rv-attach{width:100%;font-size:11.5px;min-width:0}
@@ -288,6 +298,12 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .d-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;padding:14px 16px}
 .d-grid .f:nth-of-type(1),.d-grid .f:nth-of-type(6){grid-column:1/-1}
 .f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.f-box{display:flex;flex-direction:column;gap:2px}
+.f-hint{font-size:10.5px;color:var(--muted)}
+/* #61: ISO を表示する入力と、カレンダーを開く小ボタン（入力自身は 1px の不可視）。 */
+.f-due-box{position:relative;display:flex;gap:6px;align-items:center}
+.f-due-box .f-due{flex:1;min-width:0}
+.f-due-pick{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
 .f-l{font-size:11px;color:var(--muted);letter-spacing:.03em}
 .f textarea{resize:vertical;min-height:80px}
 .acc-hint{grid-column:1/-1;font-size:12px;color:var(--muted)}
@@ -324,6 +340,9 @@ button.q-hit:hover{background:var(--card-2);border-color:var(--line)}
 .q-type{letter-spacing:.04em}
 .q-title{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .q-snip{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+/* #62: ↑↓ のカーソル行と、実際に効くキーだけを書いたヒント。 */
+.q-hit.on{background:var(--card-2);border-color:var(--accent-line)}
+.q-hint{padding:4px 8px;margin-top:2px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
 .chip.other-board{color:var(--warn-fg);border-color:var(--warn-line)}
 /* A2: last actor — small on the card face, larger in the dialog */
 .chip.actor{color:var(--actor);border-color:var(--actor-line);max-width:20ch;font-variant-numeric:tabular-nums}
@@ -351,6 +370,9 @@ div.gantt-row:hover,div.gantt-row:focus-visible{background:var(--card);border-co
 .g-due{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--warn);border-radius:1px}
 .g-tick{position:absolute;top:0;transform:translateX(-50%);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .g-tick.major{color:var(--fg);font-weight:600}
+/* #60: 期限なしの行は棒を描かず、薄い文字だけ。今日の線は軸と各列に通す。 */
+.g-none{position:absolute;left:6px;top:0;line-height:16px;font-size:10px;color:var(--muted)}
+.g-today{position:absolute;top:-4px;bottom:-4px;width:1px;background:var(--muted);opacity:.6}
 
 /* notification counts on the toolbar button */
 .notif{display:inline-flex;align-items:center;gap:4px}
@@ -392,7 +414,10 @@ div.gantt-row:hover,div.gantt-row:focus-visible{background:var(--card);border-co
 .ov-col.over .ov-col-c{color:var(--danger);font-weight:700}
 .ov-col.done{opacity:.75}
 .ov-counts{display:flex;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted);justify-content:flex-end}
-.ov-c{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* #61: 統計は「ラベル 値」で 1 つのチップに閉じる。宙に残る値を作らない。 */
+.ov-c{display:inline-flex;gap:5px;align-items:baseline;font-variant-numeric:tabular-nums;white-space:nowrap;border:1px solid var(--line);border-radius:999px;padding:1px 8px;background:var(--sunken)}
+.ov-c-n{color:var(--muted)}
+.ov-c-v{color:var(--fg);font-weight:600}
 .ov-c.hot{color:var(--warn);font-weight:600}
 
 /* graph (依存マップ) */
@@ -448,6 +473,14 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 .v-media{max-width:100%;max-height:calc(92vh - 84px);width:auto;height:auto;object-fit:contain;border-radius:8px;background:var(--bg)}
 .v-frame{width:min(1000px,90vw);height:calc(92vh - 90px);border:0;border-radius:8px;background:var(--card)}
 .v-dl{color:var(--accent);font-size:13px}
+/* #62: 見せられない種別は空の大画面にしない。名前・種別・2 つの導線だけの帯に畳む。 */
+.viewer.compact .v-body{min-height:0;max-height:none;padding:0}
+.v-other{display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 14px;text-align:center}
+.v-other-name{font-size:13px;overflow-wrap:anywhere}
+.v-other-meta{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.v-other-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.v-other-acts a{padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--btn);color:var(--fg);text-decoration:none;font-size:12px}
+.v-other-acts a:hover{background:var(--btn-hover);border-color:var(--accent-line)}
 
 @media (max-width:860px){
   .ov-row{grid-template-columns:1fr;gap:6px}
@@ -567,6 +600,8 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 .dvd-prev{position:relative;display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:16/9;max-height:46vh;margin-top:6px;border:1px solid var(--line);border-radius:8px;background:var(--card-2);overflow:hidden;cursor:zoom-in}
 .dvd-prev img,.dvd-prev video,.dvd-prev iframe{display:block;width:100%;height:100%;border:0;object-fit:contain}
 .dvd-prev iframe{pointer-events:none}
+/* #60: プレビューできない種別で 16:9 の空箱を出さない。帯にして判定欄を押し上げない。 */
+.dvd-prev.no{aspect-ratio:auto;height:64px;cursor:pointer;color:var(--muted);font-size:12px}
 .dvd-vd{font-weight:600;background:none;padding:0}
 .dvd-vd.pass{color:var(--ok)}
 .dvd-body-text{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted)}
@@ -578,4 +613,17 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .rv-side{order:0}
   .rv-cards,.rv-ev{max-height:34vh}
   .rv-main{max-height:none}
+}
+
+/* #60: 390px のヘッダーは折り返すと 1 行 1 要素になり、入力欄が切れて読めない。
+   ツールバーは横スクロールの 1 行に保ち、機能は 1 つも隠さない（スクロールで全部届く）。 */
+@media (max-width:640px){
+  .tools{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding-bottom:3px}
+  .tools>*{flex:0 0 auto}
+  .tools .newproj{flex:0 1 auto;min-width:0}
+  .tools .newproj input{width:auto;flex:1 1 90px;min-width:0}
+  .tools .stale-days{width:3.2em}
+  .tools button,.tools .toggle,.tools .status,.tools .pick{white-space:nowrap}
+  .top .search{min-width:0;flex:1 1 auto}
+  .top .newproj input{width:auto;flex:1 1 80px;min-width:0}
 }
