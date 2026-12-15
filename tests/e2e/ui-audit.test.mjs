@@ -102,6 +102,19 @@ test("#62-14 焦点カードはラベルと本文抜粋も出す", () => {
   assert.ok(render.includes("row.append(head, title, meta, body, moves);"), "the focus row now has a body line");
 });
 
+test("閉じたダイアログは描かない: 土台の display:flex が dialog:not([open]) を潰さない", () => {
+  assert.match(css, /\.viewer:not\(\[open\]\),\.dvd:not\(\[open\]\),\.detail:not\(\[open\]\)\{display:none\}/,
+    "UA の display:none は author の display:flex に負けるので、閉じた殻を自分で消す");
+  const at = css.indexOf(".viewer:not([open])");
+  assert.ok(at > 0, "the rule exists");
+  for (const base of [".detail{", ".viewer{", ".dvd{"]) {
+    assert.ok(at > css.indexOf(base), "base rule " + base + " comes first, so [open] itself is untouched");
+  }
+  // メディアクエリの中に入れると、幅によって閉じた殻が戻る。ブレースの深さ 0 = 外。
+  const depth = [...css.slice(0, at)].reduce((d, ch) => d + (ch === "{" ? 1 : ch === "}" ? -1 : 0), 0);
+  assert.equal(depth, 0, "the rule sits at the top level, not inside a @media block");
+});
+
 test("#63 全モーダルは実効ビューポート(dvh): vh のフォールバック + dvh の本命", () => {
   assert.match(css, /\.detail\{[^}]*max-height:calc\(100vh - 16px\);max-height:calc\(100dvh - 16px\);overflow-y:auto/, "detail scrolls itself inside a real viewport");
   assert.ok(!css.includes("max-height:90vh"), "no dialog budgets against the address-bar viewport");

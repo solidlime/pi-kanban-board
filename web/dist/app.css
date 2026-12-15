@@ -2576,6 +2576,11 @@ button.chip {
 .dvd::backdrop {
   background: rgba(0, 0, 0, .55);
 }
+.viewer:not([open]),
+.dvd:not([open]),
+.detail:not([open]) {
+  display: none;
+}
 .dvd-body {
   display: flex;
   flex-direction: column;

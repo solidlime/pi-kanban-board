@@ -608,6 +608,10 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 /* 成果物ダイアログ: 詳細（.detail）と同じ作法で、携帯では 94vw まで。 */
 .dvd{width:min(760px,94vw);max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);display:flex;flex-direction:column;overflow:hidden;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--sunken);color:var(--fg);position:fixed;inset:0;margin:auto}
 .dvd::backdrop{background:rgba(0,0,0,.55)}
+/* display:flex の土台は UA の dialog:not([open]){display:none} を author origin で上書きする。
+   #66 の position:fixed 以降、閉じた殻が画面中央に残るので、閉じたものは自分で消す。
+   規則は 3 クラスの土台より後ろ、@media の外（幅で殻が戻らないように）。 */
+.viewer:not([open]),.dvd:not([open]),.detail:not([open]){display:none}
 .dvd-body{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow-y:auto;padding:12px 14px;font-size:12.5px}
 .dvd-h{display:flex;align-items:flex-start;gap:8px}
 .dvd-t{flex:1;min-width:0;margin:0;font-size:14px;overflow-wrap:anywhere}
