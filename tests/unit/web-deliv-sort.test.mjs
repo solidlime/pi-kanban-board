@@ -44,3 +44,57 @@ test("一致0件は空、空白だけの検索語は絞り込まない", () => {
   assert.deepEqual(panelDeliverables(withItems([1, 2], { q: "nope" })), []);
   assert.deepEqual(panelDeliverables(withItems([1, 2], { q: "   " })).map(d => d.id), [2, 1]);
 });
+
+// —— レビュー盤（成果物タブ）: 並びは id だけで、判定は「絞る」だけ。判定を入れたカードが
+// 先頭に寄る、という実機報告（#57）の再発をここで止める。
+const { reviewCards, verdictShown } = await import("../../web/src/store.ts");
+
+const card = (id, labels = []) => ({ projectId: "demo", id, columnId: "todo", title: "c" + id, labels });
+const board = (cards, extra = {}) => Object.assign(createStore(), {
+  projectId: "demo",
+  cards: Object.fromEntries(cards.map(c => ["demo#" + c.id, c])),
+}, extra);
+const ids = s => reviewCards(s).map(c => c.id);
+
+test("レビュー盤: 既定は review: ラベルのカードを新→旧", () => {
+  assert.equal(createStore().delivVerdict, "all");
+  const s = board([card(1, ["review:qa"]), card(2, ["ui"]), card(3, ["review:qa", "docs"])]);
+  assert.deepEqual(ids(s), [3, 1]);
+  assert.deepEqual(ids({ ...s, delSort: "old" }), [1, 3]);
+});
+
+test("レビュー盤: 判定の有無は並びに影響しない（回帰）", () => {
+  const plain = [card(1, ["review:qa"]), card(2, ["review:qa"]), card(3, ["review:qa"])];
+  const before = ids(board(plain));
+  // 真ん中に判定を入れる: 同じカード集合のまま1枚だけ書き換える
+  const one = [plain[0], { ...plain[1], labels: ["review:qa", "pass"] }, plain[2]];
+  assert.deepEqual(ids(board(one)), before);
+  // 全員判定済みでも混在でも、並びは id の順のまま
+  assert.deepEqual(ids(board(plain.map(c => ({ ...c, labels: ["review:qa", "final"] })))), before);
+  assert.deepEqual(ids(board(one, { delSort: "old" })), [1, 2, 3]);
+});
+
+test("レビュー盤: 判定フィルタは絞るだけで、残りの並びは変えない", () => {
+  const cards = [
+    card(1, ["review:qa", "pass"]), card(2, ["review:qa"]),
+    card(3, ["review:qa", "retake"]), card(4, ["review:qa"]),
+  ];
+  assert.deepEqual(ids(board(cards, { delivVerdict: "all" })), [4, 3, 2, 1]);
+  assert.deepEqual(ids(board(cards, { delivVerdict: "judged" })), [3, 1]);
+  assert.deepEqual(ids(board(cards, { delivVerdict: "unjudged" })), [4, 2]);
+});
+
+test("レビュー盤: 判定フィルタは絞込語と重ねて効く", () => {
+  const cards = [card(1, ["review:qa", "pass"]), card(2, ["review:ui"]), card(3, ["review:qa"])];
+  assert.deepEqual(ids(board(cards, { delivFilter: "qa", delivVerdict: "unjudged" })), [3]);
+  assert.deepEqual(ids(board(cards, { delivFilter: "QA", delivVerdict: "judged" })), [1]);
+});
+
+test("verdictShown: all は素通し、judged/unjudged は判定の有無で分かれる", () => {
+  assert.equal(verdictShown("pass", "all"), true);
+  assert.equal(verdictShown(null, "all"), true);
+  assert.equal(verdictShown("pass", "judged"), true);
+  assert.equal(verdictShown(null, "judged"), false);
+  assert.equal(verdictShown("final", "unjudged"), false);
+  assert.equal(verdictShown(null, "unjudged"), true);
+});

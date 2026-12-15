@@ -65,6 +65,8 @@ export interface Store {
   deliv: boolean;
   /** 成果物タブの左列のラベル絞込。Persisted with the other UI prefs. */
   delivFilter: string;
+  /** 判定フィルタ: すべて / 判定済 / 未判定。Persisted（kb.v2.ui）。並びは変えず、絞るだけ。 */
+  delivVerdict: DelivVerdict;
   /** 中列の表示: 表（1 行 = 1 カード）か、サムネのグリッドか。Persisted（kb-deliv-mode）。 */
   delivMode: DelivMode;
   /** サムネの大きさ（縮小表示の 1 辺）。Persisted（kb-deliv-thumb-size）。 */
@@ -103,6 +105,8 @@ export interface Store {
 export type Pane = 'none' | 'notifications';
 /** 成果物タブ中列の表示モード。Persisted（kb-deliv-mode）。 */
 export type DelivMode = 'table' | 'thumb';
+/** レビュー盤の判定フィルタ。並び順には入らず、出すカード / 成果物を絞るだけ。 */
+export type DelivVerdict = 'all' | 'judged' | 'unjudged';
 
 export function createStore(): Store {
   return {
@@ -113,7 +117,7 @@ export function createStore(): Store {
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,
     delSort: 'new',
-    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '', delivMode: 'table', delivThumbSize: 180,
+    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '', delivVerdict: 'all', delivMode: 'table', delivThumbSize: 180,
     q: '', hits: null, searchAll: false, qFocus: false, notifications: [], attachments: [], locks: [], loop: null,
     generation: null, buildHash: null, version: null,
     loaded: false, loading: false, error: null, pending: new Set(), selection: new Set(), vanishing: new Set(),
@@ -238,6 +242,41 @@ export function panelDeliverables(s: Store): Deliverable[] {
   const list = q ? s.deliverables.filter(d => d.title.toLowerCase().includes(q)) : s.deliverables;
   const dir = s.delSort === 'old' ? 1 : -1;
   return [...list].sort((a, b) => (a.id - b.id) * dir);
+}
+
+/** レビューの判定ラベル。3つは排他のはずだが、2つ付いていたら先に並ぶ方（通過 > 要修正 > 確定）を採る。 */
+export type Verdict = 'pass' | 'retake' | 'final';
+
+/** 表示順は 通過 → 要修正 → 確定。保存値はサーバー側 src/core/verdict.ts と同じ 3 つ。 */
+export const VERDICTS: { label: Verdict; text: string }[] = [
+  { label: 'pass', text: '通過' },
+  { label: 'retake', text: '要修正' },
+  { label: 'final', text: '確定' },
+];
+
+/** 判定の表示状態は 3 値のどれか 1 つ。カードは labels、孤立成果物は meta.verdict から読む。 */
+const verdictIn = (values: readonly string[]): Verdict | null =>
+  VERDICTS.find(v => values.includes(v.label))?.label ?? null;
+export const verdictOf = (card: Card): Verdict | null => verdictIn(card.labels ?? []);
+/** 紐付けの無い成果物の判定: 自分の meta.verdict（null もキー無しも「判定なし」）。 */
+export const deliverableVerdictOf = (d: Deliverable): Verdict | null => verdictIn([String(d.meta?.verdict ?? '')]);
+
+/** 判定フィルタの当否: 'all' は素通し、あとは判定の有無で分かれる。 */
+export function verdictShown(v: Verdict | null, pick: DelivVerdict): boolean {
+  return pick === 'all' || Boolean(v) === (pick === 'judged');
+}
+
+/**
+ * レビュー盤に並べるカード: 検索語が空なら review: ラベルのカードだけ。並びは id と向きだけで
+ * 決まり、判定の有無は位置に影響しない（delivVerdict は絞るだけで、順序の式には入らない）。
+ */
+export function reviewCards(s: Store): Card[] {
+  const q = s.delivFilter.trim().toLowerCase();
+  const dir = s.delSort === 'old' ? 1 : -1;
+  return Object.values(s.cards)
+    .filter(c => (c.labels ?? []).some(l => q ? l.toLowerCase().includes(q) : l.toLowerCase().startsWith('review:')))
+    .filter(c => verdictShown(verdictOf(c), s.delivVerdict))
+    .sort((a, b) => (a.id - b.id) * dir);
 }
 
 /**

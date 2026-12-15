@@ -97,7 +97,7 @@ test("成果物タブはツールバー 1 行が唯一の操作列で、タブ�
 
 test("ツールバーの追加欄は描き直しで消えない", () => {
   // The toolbar is built once, in mount(): rebuilding it on every poll would throw away a half-typed title.
-  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup, delivThumb\);/,
+  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/,
     "the bar row is built once, in mount()");
   assert.doesNotMatch(render, /rvBar\.textContent = ''/, "a render must never clear the bar");
   assert.doesNotMatch(render, /delivAddForm\.textContent = ''/, "nor the add form");
@@ -276,7 +276,7 @@ test("基底の高さ 46px はセルのサムネに効かせない（セルは�
 // #50: 詳細表の孤立行はカード行の後ろに並び、グループの並びも delSort に従う。
 test("詳細表の孤立行はカード行の後ろに並び、グループの並びも delSort に従う", () => {
   assert.match(render, /for \(const g of groups\) view\.delivBody\.append\(orphanRow\(view, s, g\)\);/, "orphan rows come last");
-  assert.match(render, /return groups\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups are ordered by their newest id, in the stored direction");
+  assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)\n\s*\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups keep the newest-verdict filter, then order by newest id in the stored direction");
   const orphanFns = render.slice(render.indexOf("function orphanDeliverables"), render.indexOf("function versBadge"));
   assert.equal(orphanFns.split("const dir = s.delSort === 'old' ? 1 : -1;").length - 1, 2, "the orphan list and the group list both follow the stored direction");
 });
@@ -297,3 +297,16 @@ test("ビューアは ‹ › で前後の成果物へ移り、1 件のときは
   assert.match(viewer, /if \(ev\.key === 'ArrowLeft'\) \{ ev\.preventDefault\(\); show\(at - 1\); return; \}/,
     "the arrow keys keep their own path");
 });
+
+
+// #57: 判定フィルタも kb.v2.ui に残す。未知の値は「すべて」に落とす（保存が壊れても空にならない）。
+test("判定フィルタは保存され、復元され、未知の値はすべてに落ちる", () => {
+  assert.match(app, /delivFilter: s\.delivFilter, delivVerdict: s\.delivVerdict,/);
+  assert.match(app, /delivVerdict: o\.delivVerdict === 'judged' \|\| o\.delivVerdict === 'unjudged' \? o\.delivVerdict : 'all',/,
+    "a foreign value falls back to all");
+  assert.match(app, /store\.delivVerdict = savedUi\.delivVerdict;/, "restored at boot");
+  assert.match(app, /onDelivVerdict: v => \{\s*store\.delivVerdict = v;\s*saveUi\(store\);\s*render\(\);\s*\},/,
+    "set, save, redraw — the same order as the sort toggle");
+  assert.match(store, /deliv: false, delivFilter: '', delivVerdict: 'all',/, "a fresh store shows everything");
+});
+

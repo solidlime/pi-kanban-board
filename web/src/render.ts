@@ -9,12 +9,12 @@ import { cardRefFileSrc, deliverableFileSrc, deliverableViewSrc, type LoopInfo }
 import { deliverableItems, kindOf, sharedViewer } from './viewer.js';
 import {
   acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed,
-  isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, DONE_PREVIEW, type CardKey, type DelivMode, type Store,
+  isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf,
+  verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivVerdict, type Store, type Verdict,
 } from './store.js';
-import { renderGantt, type GanttScale } from './gantt.js';
+export type { Verdict } from './store.js';
 
-/** レビューの判定ラベル。3つは排他で、同じカードに2つ付いたら判定にならない。 */
-export type Verdict = 'pass' | 'retake' | 'final';
+import { renderGantt, type GanttScale } from './gantt.js';
 
 
 export interface Handlers {
@@ -41,6 +41,8 @@ export interface Handlers {
   onAddDeliverable(title: string): Promise<boolean>;
   /** 成果物パネルの並びを新↔旧で反転する（保存も呼び出し側で行う）。 */
   onToggleDelSort(): void;
+  /** 判定フィルタ（すべて / 判定済 / 未判定）。並びは変えず、出すものだけを絞る。 */
+  onDelivVerdict(v: DelivVerdict): void;
   /** 帯の列幅を離した時/キーで動かした時に保存する（幅の真実は CSS 変数）。 */
   onDelivWidth(): void;
   /** 帯の高さを離した時/キーで動かした時に保存する（高さの真実は CSS 変数）。 */
@@ -154,6 +156,8 @@ export interface View {
   delivBtn: HTMLButtonElement;
   delivFilter: HTMLInputElement;
   delivSort: HTMLButtonElement;
+  /** すべて / 判定済 / 未判定 の 3 ボタン。.on が今のフィルタ（並びには効かない）。 */
+  delivVerdictSeg: Record<DelivVerdict, HTMLButtonElement>;
   /** 詳細 / サムネの 2 ボタン。.on が今の表示。 */
   delivMode: { table: HTMLButtonElement; thumb: HTMLButtonElement };
   delivThumbs: HTMLElement;
@@ -600,6 +604,20 @@ export function mount(root: HTMLElement, h: Handlers): View {
   modeThumb.addEventListener('click', () => h.onDelivMode('thumb'));
   const modeGroup = el('div', 'rv-mode');
   modeGroup.append(modeTable, modeThumb);
+  // 判定フィルタ: 並びは変えず、出すカードを絞るだけ（絞込語と重ねられる）。
+  const rvVerdictSeg: Record<DelivVerdict, HTMLButtonElement> = {
+    all: el('button', 'rv-seg', 'すべて'),
+    judged: el('button', 'rv-seg', '判定済'),
+    unjudged: el('button', 'rv-seg', '未判定'),
+  };
+  for (const [v, b] of Object.entries(rvVerdictSeg) as [DelivVerdict, HTMLButtonElement][]) {
+    b.type = 'button';
+    b.title = v === 'all' ? '判定の有無で絞らない' : (b.textContent ?? '') + 'のカードだけ';
+    b.addEventListener('click', () => h.onDelivVerdict(v));
+  }
+  const rvVerdict = el('div', 'rv-mode');
+  rvVerdict.append(...Object.values(rvVerdictSeg));
+
   // サムネの大きさ: 真実はコンテナの CSS 変数 --rv-tw。input は変数を書いて保存を頼むだけで、
   // 描き直しはしない（組み直すと書きかけのコメントとスライダーのドラッグが飛ぶ）。
   const delivThumb = el('input', 'rv-tw');
@@ -614,7 +632,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
     delivThumbs.style.setProperty('--rv-tw', delivThumb.valueAsNumber + 'px');
     h.onDelivThumbSize(delivThumb.valueAsNumber);
   });
-  rvBar.append(delivAddForm, el('div', 'grow'), delivSort, modeGroup, delivThumb);
+  rvBar.append(delivAddForm, el('div', 'grow'), delivSort, rvVerdict, modeGroup, delivThumb);
 
   // 中央: 詳細は 1 行 = 1 カード。見出しは sticky なので、長い列でも何の列か見失わない。
   const delivTable = el('table', 'rv-table');
@@ -686,7 +704,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
-    deliv, delivBtn, delivFilter, delivSort, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
+    deliv, delivBtn, delivFilter, delivSort, delivVerdictSeg: rvVerdictSeg, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '',
     q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
@@ -1000,24 +1018,16 @@ function focusRow(key: CardKey, h: Handlers): HTMLElement {
 
 // ---------------------------------------------------------------- 成果物タブ (Review Board)
 
-/** 表示順は 通過 → 要修正 → 確定。保存値はサーバー側 src/core/verdict.ts と同じ 3 つ。 */
-const VERDICTS: { label: Verdict; text: string }[] = [
-  { label: 'pass', text: '通過' },
-  { label: 'retake', text: '要修正' },
-  { label: 'final', text: '確定' },
-];
-
 /** 左の一覧で選んだ行。view ではなくモジュール変数: どの描画でも同じ 1 行だけが光る。 */
 let rvPicked: CardKey | null = null;
 /** key -> 中央の行。左のクリックで中央を探すのに、セレクタの文字列化は使わない。 */
 let rvRows = new Map<CardKey, HTMLElement>();
 
-/** 判定の表示状態は 3 値のどれか 1 つ。カードは labels、孤立成果物は meta.verdict から読む。 */
-const verdictIn = (values: readonly string[]): Verdict | null =>
-  VERDICTS.find(v => values.includes(v.label))?.label ?? null;
-const verdictOf = (card: Card): Verdict | null => verdictIn(card.labels ?? []);
-/** 紐付けの無い成果物の判定: 自分の meta.verdict（null もキー無しも「判定なし」）。 */
-const deliverableVerdictOf = (d: Deliverable): Verdict | null => verdictIn([String(d.meta?.verdict ?? '')]);
+/** 0 件の理由を言い分ける: 判定フィルタで落ちたのか、絞込で落ちたのか、そもそも無いのか。 */
+function noReviewCards(s: Store, filter: string): string {
+  if (s.delivVerdict !== 'all') return '判定フィルタ（' + (s.delivVerdict === 'judged' ? '判定済' : '未判定') + '）に合うカードが無い';
+  return filter ? '一致するカードが無い' : 'review: ラベルのカードが無い。カードに review:<名前> を付けると並ぶ';
+}
 
 /** 'stage:qa' -> 'qa'。レビューが持たないラベルは板の仕事なので触らない。 */
 function labelValue(card: Card, prefix: string): string | null {
@@ -1029,13 +1039,10 @@ function labelValue(card: Card, prefix: string): string | null {
 function renderReview(view: View, s: Store): void {
   const filter = s.delivFilter.trim().toLowerCase();
   // 空欄は review: ラベルのカードだけ。ラベル無しの全件を並べても、レビューする列は見えない。
-  const dir = s.delSort === 'old' ? 1 : -1;
-  const cards = Object.values(s.cards)
-    .filter(c => (c.labels ?? []).some(l =>
-      filter ? l.toLowerCase().includes(filter) : l.toLowerCase().startsWith('review:')))
-    .sort((a, b) => (a.id - b.id) * dir);
+  // 絞込と並びは store の純関数: 判定は絞るだけで、順序の式には入らない。
+  const cards = reviewCards(s);
   const sig = JSON.stringify([
-    s.projectId, s.delivFilter, s.delSort, s.delivMode,
+    s.projectId, s.delivFilter, s.delSort, s.delivVerdict, s.delivMode,
     cards.map(c => [c.id, c.version]),
     s.deliverables.map(d => [d.id, d.cardId ?? '', d.kind, d.ref, d.meta?.verdict ?? '']),
     s.timeline.slice(-40).map(e => [e.seq ?? 0, e.kind]),
@@ -1059,24 +1066,26 @@ function renderReview(view: View, s: Store): void {
   };
   markMode(view.delivMode.table, !thumbs);
   markMode(view.delivMode.thumb, thumbs);
+  for (const v of ['all', 'judged', 'unjudged'] as const) markMode(view.delivVerdictSeg[v], s.delivVerdict === v);
   view.delivTable.hidden = thumbs;
   view.delivThumbs.hidden = !thumbs;
-  renderReviewCards(view, cards, filter);
+  renderReviewCards(view, s, cards, filter);
   // 組むのは表示中の 1 つだけ: sig に delivMode が乗っているので、切り替えると必ずここを通る。
   if (thumbs) renderReviewThumbs(view, s, cards, filter);
   else renderReviewTable(view, s, cards, filter);
   renderReviewEvents(view, s);
 }
 
-function renderReviewCards(view: View, cards: Card[], filter: string): void {
+function renderReviewCards(view: View, s: Store, cards: Card[], filter: string): void {
   const tally: Record<Verdict, number> = { pass: 0, retake: 0, final: 0 };
   for (const c of cards) { const v = verdictOf(c); if (v) tally[v] += 1; }
-  view.delivCount.textContent = (filter ? cards.length + ' 件' : 'review: ラベル ' + cards.length + ' 件')
-    + ' · 通過 ' + tally.pass + ' / 要修正 ' + tally.retake + ' / 確定 ' + tally.final;
+  // 件数は絞ったあとの実数: 判定フィルタ中に「review: ラベル N 件」と言うと嘘になる。
+  const scope = s.delivVerdict === 'all' ? (filter ? '' : 'review: ラベル') : s.delivVerdict === 'judged' ? '判定済' : '未判定';
+  view.delivCount.textContent = (scope ? scope + ' ' : '') + cards.length + ' 件'
+    + (s.delivVerdict === 'all' ? ' · 通過 ' + tally.pass + ' / 要修正 ' + tally.retake + ' / 確定 ' + tally.final : '');
   view.delivCards.textContent = '';
   if (!cards.length) {
-    view.delivCards.append(el('div', 'rv-empty',
-      filter ? '一致するカードが無い' : 'review: ラベルのカードが無い。カードに review:<名前> を付けると並ぶ'));
+    view.delivCards.append(el('div', 'rv-empty', noReviewCards(s, filter)));
     return;
   }
   for (const card of cards) {
@@ -1107,7 +1116,7 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
   const groups = orphanGroups(s);
   if (!cards.length && !groups.length) {
     const tr = el('tr');
-    const td = el('td', 'rv-empty-cell', filter ? '一致するカードが無い' : 'review: ラベルのカードが無い');
+    const td = el('td', 'rv-empty-cell', noReviewCards(s, filter));
     td.colSpan = 6;
     tr.append(td);
     view.delivBody.append(tr);
@@ -1136,7 +1145,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
   view.delivThumbs.textContent = '';
   rvRows = new Map();
   if (!cards.length) {
-    view.delivThumbs.append(el('div', 'rv-empty', filter ? '一致するカードが無い' : 'review: ラベルのカードが無い'));
+    view.delivThumbs.append(el('div', 'rv-empty', noReviewCards(s, filter)));
   }
   for (const card of cards) {
     const key = cardKey(card.projectId, card.id);
@@ -1223,7 +1232,9 @@ function orphanGroups(s: Store): OrphanGroup[] {
     all.sort((a, b) => a.id - b.id);
     groups.push({ newest: all[all.length - 1], all });
   }
-  return groups.sort((a, b) => (a.newest.id - b.newest.id) * dir);
+  // 束ねた代表（最新）の判定で絞る: 見えている行と判定が食い違わないように。
+  return groups.filter(g => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict))
+    .sort((a, b) => (a.newest.id - b.newest.id) * dir);
 }
 
 /** 「最新 · 全N件」: 版違いを束ねたセルにだけ、代表が最新であることを言うバッジ。 */

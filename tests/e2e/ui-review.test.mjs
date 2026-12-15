@@ -51,9 +51,10 @@ test("判定は3つのラベルの排他: 押し直すと3つとも外れる", (
 });
 
 test("判定ワードは 通過 / 要修正 / 確定 の順（旧 合格 / リテイク / 保留 は残さない）", () => {
-  assert.match(render, /export type Verdict = 'pass' \| 'retake' \| 'final';/);
-  assert.match(render, /\{ label: 'pass', text: '通過' \},\s*\{ label: 'retake', text: '要修正' \},\s*\{ label: 'final', text: '確定' \},/,
+  assert.match(store, /export type Verdict = 'pass' \| 'retake' \| 'final';/, "保存値は 3 つで固定");
+  assert.match(store, /\{ label: 'pass', text: '通過' \},[\s\S]{0,80}\{ label: 'retake', text: '要修正' \},[\s\S]{0,80}\{ label: 'final', text: '確定' \},/,
     "表示順は 通過 → 要修正 → 確定");
+
   assert.match(render, /' · 通過 ' \+ tally\.pass \+ ' \/ 要修正 ' \+ tally\.retake \+ ' \/ 確定 ' \+ tally\.final/,
     "左ペインの件数も同じ 3 語");
   for (const old of ['合格', 'リテイク', '保留']) assert.ok(!render.includes(old), '旧ワード ' + old + ' は残さない');
@@ -102,7 +103,7 @@ test("帯は廃止: 成果物はレビュー欄のツールバーに集約され
 
 test("ツールバー: 追加欄・並び・表示切替がレビュー表の上に 1 行で並ぶ", () => {
   assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup, delivThumb\);/);
+  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/);
   assert.match(render, /rvMain\.append\(rvBar, delivTable, delivThumbs\);/, "the bar sits inside the scrolling column");
   assert.match(render, /delivAddForm\.addEventListener\('submit'[\s\S]{0,200}onAddDeliverable/, "the band's add handler moved over unchanged");
   assert.match(css, /\.rv-bar\{position:sticky;top:0/, "add and the toggles stay reachable down a long list");
@@ -117,7 +118,7 @@ test("表示切替は kb-deliv-mode に乗り、欠けた値は詳細へ戻る",
   assert.match(app, /onDelivMode: mode => \{[\s\S]{0,120}saveDelivMode\(mode\);/, "the handler persists before drawing");
   assert.match(render, /modeTable\.addEventListener\('click', \(\) => h\.onDelivMode\('table'\)\);/);
   assert.match(render, /markMode\(view\.delivMode\.thumb, thumbs\);/, "the pressed button is the current view");
-  assert.match(render, /s\.projectId, s\.delivFilter, s\.delSort, s\.delivMode,/, "the mode is part of the redraw signature");
+  assert.match(render, /s\.projectId, s\.delivFilter, s\.delSort, s\.delivVerdict, s\.delivMode,/, "the mode and the verdict filter are part of the redraw signature");
 });
 
 test("サムネ表示: 1 セル = 1 カードで、判定とコメントは詳細表と同じ部品", () => {
@@ -133,8 +134,10 @@ test("サムネ表示: 1 セル = 1 カードで、判定とコメントは詳�
 });
 
 test("フィルタ空欄は review: ラベル（大小無視）のカードを並べる", () => {
-  assert.match(render, /l\.toLowerCase\(\)\.startsWith\('review:'\)/, "an empty filter lists review: labels only");
-  assert.match(render, /'review: ラベル ' \+ cards\.length/, "the count says which list this is");
+  assert.match(store, /l\.toLowerCase\(\)\.startsWith\('review:'\)/, "an empty filter lists review: labels only (the rule reads the labels)");
+
+  assert.match(render, /const cards = reviewCards\(s\);/, "the review board draws what reviewCards returns");
+  assert.match(render, /s\.delivVerdict === 'all' \? \(filter \? '' : 'review: ラベル'\)/, "the count names the list it counted");
   assert.match(render, /review:<名前>/, "an empty list says how to get on it");
   assert.doesNotMatch(render, /ラベルを入れるとカードが並ぶ/, "the box is no longer required to see anything");
 });
@@ -188,7 +191,7 @@ test("サムネの大きさ: ツールバーのスライダーが --rv-tw を即
   assert.match(render, /delivThumb\.min = '120';[\s\S]{0,120}delivThumb\.max = '1200';[\s\S]{0,120}delivThumb\.step = '10';/,
     "120–1200 を 10 刻みで");
   assert.match(render, /delivThumb\.setAttribute\('aria-label', 'サムネイルの大きさ'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, modeGroup, delivThumb\);/,
+  assert.match(render, /rvBar\.append\(delivAddForm, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumb\);/,
     "the slider sits in the bar, after the mode switch");
   assert.match(render, /delivThumb\.addEventListener\('input'[\s\S]{0,200}setProperty\('--rv-tw'[\s\S]{0,120}onDelivThumbSize/,
     "input writes the variable first and reports to the app");
@@ -345,7 +348,7 @@ test("孤立成果物はカードに紐付けられ、判定はカードセル�
 });
 
 test("孤立成果物の判定は成果物自身の meta.verdict に乗り、カード側に漏れない", () => {
-  assert.match(render, /const deliverableVerdictOf = \(d: Deliverable\): Verdict \| null =>[\s\S]{0,120}d\.meta\?\.verdict/,
+  assert.match(store, /export const deliverableVerdictOf = \(d: Deliverable\): Verdict \| null =>[\s\S]{0,120}d\.meta\?\.verdict/,
     "the orphan verdict is read from the deliverable's own meta");
   assert.match(render, /function verdictSegs\(active: Verdict \| null, pick: \(v: Verdict \| null\) => void\)/,
     "one segment builder serves card and orphan");
@@ -393,7 +396,7 @@ test("版違いの孤立セルは 1 つ: 最新を出し、全N件バッジ・�
   assert.match(render, /function orphanGroups\(s: Store\): OrphanGroup\[\]/);
   assert.match(render, /all\.sort\(\(a, b\) => a\.id - b\.id\);/, "the viewer walks the versions oldest first");
   assert.match(render, /newest: all\[all\.length - 1\]/, "the representative is the newest (max id), whatever the sort");
-  assert.match(render, /return groups\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups follow delSort by their newest id");
+  assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)[\s\S]{0,80}\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups follow delSort by their newest id, filtered by the newest verdict");
   assert.match(render, /for \(const g of orphanGroups\(s\)\)/, "one cell per group in the thumb view");
   assert.equal(render.split("thumbButton(d, g.all, g.all.length - 1").length - 1, 2,
     "the thumb cell and the table row both open the viewer on the whole group, at the newest");
@@ -525,5 +528,32 @@ test("詳細表の動画サムネは video を透過させ、実クリックを�
   assert.match(css, /\.rv-thumb\.rv-vq video\{pointer-events:none\}/, "the loaded video stops eating the click");
   assert.doesNotMatch(css, /\.rv-thumb video\{[^}]*pointer-events:none/, "the thumb view still plays on one click");
   assert.match(css, /\.rv-thumb video\{display:block;width:100%;height:100%;object-fit:contain\}/, "the layout rule is untouched");
+});
+
+
+
+// #57: 判定フィルタ（すべて / 判定済 / 未判定）は delSort の隣に出て、並びを変えずに出すものだけを絞る。
+test("判定フィルタ: 3 ボタンが帯に出て、押すと onDelivVerdict に自分の値が渡る", () => {
+  assert.match(render, /const rvVerdictSeg: Record<DelivVerdict, HTMLButtonElement> = \{/);
+  assert.match(render, /all: el\('button', 'rv-seg', 'すべて'\),/);
+  assert.match(render, /judged: el\('button', 'rv-seg', '判定済'\),/);
+  assert.match(render, /unjudged: el\('button', 'rv-seg', '未判定'\),/);
+  assert.match(render, /b\.addEventListener\('click', \(\) => h\.onDelivVerdict\(v\)\);/, "each segment carries its own value");
+  assert.match(render, /rvVerdict\.append\(\.\.\.Object\.values\(rvVerdictSeg\)\);/, "the three share one segmented group");
+  assert.match(render, /delivVerdictSeg: rvVerdictSeg,/, "the view holds the buttons for the per-render sync");
+  assert.match(render, /for \(const v of \['all', 'judged', 'unjudged'\] as const\) markMode\(view\.delivVerdictSeg\[v\], s\.delivVerdict === v\);/,
+    "every render re-marks the pressed segment (.on + aria-pressed)");
+  assert.match(render, /onDelivVerdict\(v: DelivVerdict\): void;/, "the handler is on the interface");
+  assert.match(render, /const cards = reviewCards\(s\);/, "the filter runs before anything is drawn");
+});
+
+test("判定の語彙は store.ts が唯一の真実（render.ts は二重定義しない）", () => {
+  assert.match(store, /export const VERDICTS: \{ label: Verdict; text: string \}\[\] = \[/);
+  assert.match(store, /export function verdictShown\(v: Verdict \| null, pick: DelivVerdict\): boolean \{/);
+  assert.match(store, /export function reviewCards\(s: Store\): Card\[\] \{/);
+  assert.doesNotMatch(render, /const VERDICTS: Record<Verdict, string>/);
+  assert.doesNotMatch(render, /function verdictIn\(/);
+  assert.doesNotMatch(render, /const verdictOf = /);
+  assert.doesNotMatch(render, /const deliverableVerdictOf = /);
 });
 
