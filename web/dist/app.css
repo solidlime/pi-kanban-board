@@ -1841,6 +1841,7 @@ div.gantt-row:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-height: calc(100vh - var(--top-h,45px) - 62px - var(--band-h,0px));
 }
 .ov-h {
   display: flex;
@@ -2263,6 +2264,9 @@ button.chip {
     gap: 10px;
   }
   .deliv {
+    min-height: 0;
+  }
+  .ov {
     min-height: 0;
   }
   .col {

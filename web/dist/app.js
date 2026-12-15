@@ -1040,14 +1040,13 @@ function mount(root2, h) {
     focusBtn,
     staleWrap,
     sep(),
-    overviewBtn,
     graphBtn,
     ganttBtn,
     delivBtn
   );
   const foot = el3("div", "foot");
   foot.append(status);
-  top.append(brand, pick2, searchWrap, el3("div", "grow"), spin, notifBtn, themeBtn, densityBtn, tools);
+  top.append(brand, pick2, searchWrap, overviewBtn, el3("div", "grow"), spin, notifBtn, themeBtn, densityBtn, tools);
   const parkPanels = () => {
     root2.style.setProperty("--top-h", `${top.offsetHeight}px`);
   };

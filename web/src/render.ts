@@ -518,13 +518,14 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const sep = (): HTMLElement => el('span', 'sep');
   const tools = el('div', 'tools');
   tools.append(newForm, focusBtn, staleWrap, sep(),
-    overviewBtn, graphBtn, ganttBtn, delivBtn);
+    graphBtn, ganttBtn, delivBtn);
   // build/version は板の下に流す（ツールバーの右端だと狭い画面でラベルを食う）。
   const foot = el('div', 'foot');
   foot.append(status);
 
   // Theme and density are presentation, not project scope: they sit in the first row.
-  top.append(brand, pick, searchWrap, el('div', 'grow'), spin, notifBtn, themeBtn, densityBtn, tools);
+  // 全体 は全プロジェクト横断の表示なので、同じ横断の 全板 の隣（1 行目）に置く。
+  top.append(brand, pick, searchWrap, overviewBtn, el('div', 'grow'), spin, notifBtn, themeBtn, densityBtn, tools);
 
   // The drawers are parked below the header by --top-h. The header wraps, so its height is
   // observed instead of measured once per render pass.

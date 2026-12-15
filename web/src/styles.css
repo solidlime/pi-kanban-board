@@ -405,7 +405,7 @@ div.gantt-row:hover,div.gantt-row:focus-visible{background:var(--card);border-co
 .loop button{padding:3px 10px}
 
 /* overview (総合管理) */
-.ov{padding:16px;display:flex;flex-direction:column;gap:10px}
+.ov{padding:16px;display:flex;flex-direction:column;gap:10px;min-height:calc(100vh - var(--top-h,45px) - 62px - var(--band-h,0px))}
 .ov-h{display:flex;gap:10px;align-items:baseline;margin:0}
 .ov-h h2{margin:0;font-size:15px;letter-spacing:.03em}
 .ov-n{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
@@ -506,6 +506,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .board{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);overflow-x:visible;height:auto;min-height:0;padding:12px;gap:10px}
   /* 縦積みでは成果物も内容なりに流す（画面高の予算は要らない）。 */
   .deliv{min-height:0}
+  .ov{min-height:0}
   .col{max-height:none}
   /* 縦積みでは板の後ろに流す: --band-h を見る計算を素の値に戻す。 */
   #app{padding-bottom:0}

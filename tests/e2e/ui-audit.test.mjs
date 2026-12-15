@@ -108,11 +108,28 @@ test("閉じたダイアログは描かない: 土台の display:flex が dialog
   const at = css.indexOf(".viewer:not([open])");
   assert.ok(at > 0, "the rule exists");
   for (const base of [".detail{", ".viewer{", ".dvd{"]) {
-    assert.ok(at > css.indexOf(base), "base rule " + base + " comes first, so [open] itself is untouched");
+    assert.ok(at > css.indexOf(base), `base rule ${base} comes first, so [open] itself is untouched`);
   }
   // メディアクエリの中に入れると、幅によって閉じた殻が戻る。ブレースの深さ 0 = 外。
-  const depth = [...css.slice(0, at)].reduce((d, ch) => d + (ch === "{" ? 1 : ch === "}" ? -1 : 0), 0);
+  let depth = 0;
+  for (const ch of css.slice(0, at)) {
+    if (ch === "{") depth += 1;
+    else if (ch === "}") depth -= 1;
+  }
   assert.equal(depth, 0, "the rule sits at the top level, not inside a @media block");
+});
+
+test("#70 全体タブ: 全体ボタンは1行目（全板の隣）、本体は画面下まで伸びる", () => {
+  assert.match(render, /top\.append\(brand, pick, searchWrap, overviewBtn, el\('div', 'grow'\)/,
+    "the cross-project switch joins 全板 in row one");
+  assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*graphBtn, ganttBtn, delivBtn\)/,
+    "the tools row keeps the rest, in the same order, without 全体");
+  assert.ok(!/tools\.append\([^)]*overviewBtn/.test(render), "no second copy of 全体 in the tools row");
+  assert.match(render, /toggle\(view\.overviewBtn, s\.overview\);/, "the .on toggle does not depend on the DOM position");
+  assert.match(css, /\.ov\{[^}]*min-height:calc\(100vh - var\(--top-h,45px\) - 62px - var\(--band-h,0px\)\)/,
+    "the overview fills down to the footer, like .board and .deliv");
+  assert.match(css, /@media \(max-width:900px\)\{[\s\S]{0,700}?\.ov\{min-height:0\}/,
+    "phones scroll the page instead");
 });
 
 test("#63 全モーダルは実効ビューポート(dvh): vh のフォールバック + dvh の本命", () => {

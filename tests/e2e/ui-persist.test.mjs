@@ -78,7 +78,7 @@ test("テンプレート/ビューの画面入口は無い: テーマと密度�
   assert.doesNotMatch(render, /paneTemplates|paneViews|renderTemplates|renderViews/, "the panes are gone");
   assert.doesNotMatch(app, /onTemplateFromCard|onSaveView|doApplyView/, "the handlers are gone too");
   // Theme and density are not project-scoped, so they belong in the first row.
-  assert.match(render, /top\.append\(brand, pick, searchWrap, el\('div', 'grow'\), spin, notifBtn, themeBtn, densityBtn, tools\);/);
+  assert.match(render, /top\.append\(brand, pick, searchWrap, overviewBtn, el\('div', 'grow'\), spin, notifBtn, themeBtn, densityBtn, tools\);/);
 });
 
 test("成果物タブはツールバー 1 行が唯一の操作列で、タブが閉じている間だけ隠れる", () => {
