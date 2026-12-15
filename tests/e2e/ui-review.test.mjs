@@ -266,7 +266,7 @@ test("動画サムネは初期表示で読み込まず、ホバー/フォーカ�
   assert.ok(body.indexOf("vid.controls = true;") > body.indexOf("vid.src = url;"),
     "コントロールは読めてから出す");
   assert.match(body, /vid\.load\(\);/, "src を付けたら load() を呼ぶ");
-  assert.match(body, /play\.remove\(\);/, "読込んだらプレースホルダを消す");
+  assert.match(body, /wrap\.querySelector\('\.rv-vplay'\)\?\.remove\(\);/, "読込んだらプレースホルダを消す");
   assert.match(body, /vid\.addEventListener\('click', e => e\.stopPropagation\(\)\);/, "a control click must not reach the button");
   assert.doesNotMatch(render, /\.muted = true;/, "the thumbnail keeps its audio for the controls");
   // 二重実装にしない: 成果物もカードの ref も同じ helper と kindOf を通る。
@@ -441,10 +441,11 @@ test("詳細表の末尾にも孤立成果物が 1 行（グループ最新）�
   const row = grab("orphanRow");
   assert.match(row, /'未紐付け'/, "the stage cell says the file has no card");
   assert.match(row, /attachSelect\(view, s, g\.all\)/, "the select rides in the stage cell");
-  assert.doesNotMatch(row, /bodyInput/, "no card means no comment box");
+  assert.doesNotMatch(row, /bodyInput/, "no card means no card comment box");
+  assert.match(row, /cm\.append\(delivCommentInput\(view, d\)\);/, "an orphan writes its own meta.comment instead (#75)");
   assert.doesNotMatch(row, /cardRefThumb/, "an orphan shows its own file, never the card's ref");
   assert.match(row, /upd\.append\(el\('span', 'cid', '#' \+ d\.id\)\)/, "the 更新 cell stands the deliverable id in for the card's");
-  assert.match(row, /tr\.append\(deliv, what, stage, verdict, el\('td'\), upd\);/, "six cells, the comment one empty");
+  assert.match(row, /tr\.append\(deliv, what, stage, verdict, cm, upd\);/, "six cells, the comment one is the deliverable's own");
 });
 
 // #52: 口頭ではカード番号より成果物番号で呼ぶことが多い。表示中の成果物の id をセルにも出す
@@ -477,21 +478,21 @@ test("詳細表のサムネは1クリックでビューアを開く（動画も�
 // #56(2): タイトルは素の div をやめてボタンにし、成果物ダイアログを開く。押す先はその成果物
 // （カードの成果物なら代表、孤立成果物なら自分自身）。行の選択は止めない。
 test("成果物タイトルを押すと成果物ダイアログが開く（表・サムネ両方）", () => {
-  assert.match(render, /function titleButton\(text: string, s: Store, d\?: Deliverable\): HTMLElement/);
+  assert.match(render, /function titleButton\(view: View, text: string, s: Store, d\?: Deliverable\): HTMLElement/);
   assert.match(render, /const open = el\('button', 'rv-title rv-topen', text\);/, "a real button: keyboard reachable");
-  assert.match(render, /open\.addEventListener\('click', \(\) => showDeliverableDialog\(s, d\)\);/, "closed over the deliverable, not the card");
-  assert.match(render, /delivCell\(s, card\), whatCell\(s, card\)/, "the table row passes the store down");
-  assert.match(render, /td\.append\(titleButton\(card\.title, s, previewFor\(card, s\.deliverables\)\[0\]\)\);/, "a card row opens its representative deliverable");
-  assert.match(render, /what\.append\(titleButton\(d\.title, s, d\)\);/, "an orphan row opens its own deliverable");
-  assert.match(render, /const title = titleButton\(card\.title, s, linked\[0\]\);/, "the thumb card cell shares the part");
-  assert.match(render, /const title = titleButton\(d\.title, s, d\);/, "so does the thumb orphan cell");
+  assert.match(render, /open\.addEventListener\('click', \(\) => showDeliverableDialog\(view, s, d\)\);/, "closed over the deliverable, not the card");
+  assert.match(render, /delivCell\(s, card\), whatCell\(view, s, card\)/, "the table row passes the store down");
+  assert.match(render, /td\.append\(titleButton\(view, card\.title, s, previewFor\(card, s\.deliverables\)\[0\]\)\);/, "a card row opens its representative deliverable");
+  assert.match(render, /what\.append\(titleButton\(view, d\.title, s, d\)\);/, "an orphan row opens its own deliverable");
+  assert.match(render, /const title = titleButton\(view, card\.title, s, linked\[0\]\);/, "the thumb card cell shares the part");
+  assert.match(render, /const title = titleButton\(view, d\.title, s, d\);/, "so does the thumb orphan cell");
   // 成果物の無いカードは押す先が無い: div のまま（行の選択もタイトルも今までどおり）。
   assert.match(render, /const div = el\('div', 'rv-title', text\);/, "no deliverable, no button");
   assert.doesNotMatch(grab("titleButton"), /stopPropagation/, "the click still reaches the row, so picking keeps working");
 });
 
 test("成果物ダイアログの中身: 素性・紐付け・版・履歴・判定とコメント", () => {
-  assert.match(render, /function showDeliverableDialog\(s: Store, d: Deliverable\): void/, "one entry point for every title");
+  assert.match(render, /function showDeliverableDialog\(view: View, s: Store, d: Deliverable\): void/, "one entry point for every title");
   assert.match(render, /function deliverableDialog\(\): HTMLDialogElement/, "one <dialog> reused, like viewer / detail");
   assert.match(render, /dl\.addEventListener\('cancel', ev => \{ ev\.preventDefault\(\); dl\.close\(\); \}\)/, "Esc closes");
   assert.match(render, /if \(ev\.target === dl\) dl\.close\(\);/, "the backdrop closes");
@@ -518,6 +519,7 @@ test("成果物ダイアログの中身: 素性・紐付け・版・履歴・判
   assert.match(render, /vd = card \? verdictOf\(card\) : deliverableVerdictOf\(d\)/, "the verdict follows the target");
   assert.match(render, /VERDICTS\.find\(v => v\.label === vd\)\?\.text \?\? '未判定'/, "通過 / 要修正 / 確定 / 中止, or nothing yet");
   assert.match(render, /const comment = card\?\.body \?\? '';[\s\S]{0,60}if \(comment\) box\.append\(el\('div', 'dvd-body-text', comment\)\);/, "the comment comes from the card");
+  assert.match(render, /if \(!card\) box\.append\(dvdSection\('コメント', delivCommentInput\(view, d\)\)\);/, "an orphan gets its own comment box in the dialog (#75)");
   assert.match(css, /\.dvd\{[^}]*width:min\(760px,94vw\)/, "never wider than the phone");
 });
 
@@ -589,11 +591,12 @@ test("#58 詳細表の動画サムネはインライン再生しない（control
   const body = fn[0];
   assert.match(body, /function videoThumb\(src: string, inline = true\): HTMLElement/,
     "one helper, one flag: the caller says whether it wants a player");
-  assert.match(body, /if \(inline\) \{\s*vid\.controls = true;\s*\} else \{[\s\S]{0,120}?vid\.preload = 'metadata';/,
-    "controls only for the grid; the detail row stops on the first frame");
+  assert.match(body, /if \(inline\) vid\.controls = true;/,
+    "controls only for the grid; the detail row just wants the still");
+  assert.match(body, /vid\.preload = 'auto';/, "the first frame has to arrive for the poster (#74)");
   assert.doesNotMatch(body, /vid\.autoplay/, "nothing starts by itself");
   assert.match(body, /vid\.preload = 'none';/, "and it still reads nothing until hover/focus/click");
-  assert.match(body, /play\.remove\(\);/, "the triangle goes once the frame is there");
+  assert.match(body, /wrap\.querySelector\('\.rv-vplay'\)\?\.remove\(\);/, "the triangle goes once the frame is there");
   assert.match(render, /if \(oneClick && video\) open\.classList\.add\('rv-vq'\);/, "the detail row's video stays pointer-transparent");
   assert.match(render, /oneClick \? 'click' : video \? 'dblclick' : 'click',/, "and a single click still opens the viewer");
 });
@@ -628,7 +631,7 @@ test("#58 版行クリック → モーダル内プレビュー → クリック
     "a click on the control band passes through; a click on the picture opens the viewer");
   assert.match(render, /pv\.setAttribute\('role', 'button'\);/,
     "a clickable div is a button for the keyboard too");
-  assert.match(render, /row\.addEventListener\('click', \(\) => \{ if \(o\.id !== d\.id\) showDeliverableDialog\(s, o\); \}\);/,
+  assert.match(render, /row\.addEventListener\('click', \(\) => \{ if \(o\.id !== d\.id\) showDeliverableDialog\(view, s, o\); \}\);/,
     "the version row redraws the dialog, so the preview follows it");
   assert.ok(css.includes(".dvd-prev.no"), "the band is its own rule (height 64px), so the verdict stays above the fold");
   assert.match(css, /\.dvd-prev iframe\{pointer-events:none\}/, "a page must not swallow the click that opens the viewer");
@@ -672,4 +675,81 @@ test("#59 検索語は保存・復元され、入力中にフォーカスを失�
     "the same wiring as the label filter");
   assert.match(render, /if \(document\.activeElement !== view\.delivQuery\) view\.delivQuery\.value = s\.delivQuery;/,
     "the box's value is only written back when it is not focused");
+});
+
+// #73: 並び順のボタンだけ裸のテキストだった。隣の すべて/判定済/未判定 と同じ .rv-seg ピルに寄せる。
+// 押下・表示語・保存は不変で、判定セグメントの色分けや .rv-mode の端丸処理には巻き込まない。
+test("#73 並び順ボタンは rv-seg ピル（押下・表示語・保存は不変）", () => {
+  assert.match(render, /const delivSort = el\('button', 'rv-seg del-sort'\);/, "the pill class, not the bare icon button");
+  assert.doesNotMatch(render, /el\('button', 'ic del-sort'\)/, "the bare text button is gone");
+  assert.match(render, /delivSort\.addEventListener\('click', \(\) => h\.onToggleDelSort\(\)\);/, "the click still flips the direction");
+  assert.match(render, /view\.delivSort\.textContent = s\.delSort === 'old' \? '旧→新' : '新→旧';/, "the label still follows the store");
+  assert.match(render, /view\.delivSort\.setAttribute\('aria-pressed', String\(s\.delSort === 'old'\)\);/, "and still reports its state");
+  // .rv-mode に入れると端丸処理、判定クラスを足すと色分けに巻き込まれる。並び順はそのどちらでもない。
+  assert.match(render, /modeGroup\.append\(modeTable, modeThumb\);/, "the sort button stays outside .rv-mode");
+  assert.doesNotMatch(render, /delivSort\.classList\.add\('on'\)/, "no verdict selection colour");
+  assert.match(css, /\.rv-seg\{[^}]*border-radius:999px/, "the shape it borrows");
+  assert.match(css, /\.rv-seg\{[^}]*var\(--line\)/, "and the border, so the heights match the neighbours");
+  assert.match(css, /\.rv-seg\{min-height:44px;padding:0 12px;font-size:14px;white-space:nowrap\}/, "the 44px touch rule now applies to it too");
+});
+
+// #74: 一度描いた頭フレームをポスターとして持ち、動画要素は描画から外す（生きている <video> の
+// 本数がそのまま描画コストだった）。描けない動画は従来どおり video のまま = 壊さない。
+test("#74 動画サムネはポスター常時表示 + 動画アンロード", () => {
+  const thumb = render.match(/function videoThumb\([\s\S]*?\n\}/)?.[0];
+  const shoot = render.match(/function shootPoster\([\s\S]*?\n\}/)?.[0];
+  const play = render.match(/function playPoster\([\s\S]*?\n\}/)?.[0];
+  assert.ok(thumb && shoot && play, "videoThumb / shootPoster / playPoster が render.ts に無い");
+  assert.match(render, /const POSTERS = new Map<string, string>\(\);/, "one cache on the module, so a repaint keeps the poster");
+  // 生成時: キャッシュがあれば video を作らず img だけ。生 URL はラッパーが持つ。
+  assert.match(thumb, /wrap\.dataset\.src = src;/, "the raw URL rides on the wrapper, not on the video");
+  assert.match(thumb, /const cached = POSTERS\.get\(src\);\s*if \(cached\) \{\s*wrap\.append\(posterImg\(cached\)\);/, "cache hit = no video element at all");
+  assert.match(thumb, /if \(inline\) wrap\.addEventListener\('click', \(\) => playPoster\(wrap, src\)\);/, "the click handler sits on the wrapper, so swapping the child cannot kill it");
+  assert.match(thumb, /for \(const ev of VLOAD_EVENTS\) wrap\.addEventListener\(ev, load\);/, "lazy load still waits for hover/focus/click");
+  // 初回: 頭へシーク → seeked で 1 枚描く → dataURL を保存 → video を img に差し替え。
+  assert.match(thumb, /vid\.addEventListener\('loadeddata',[\s\S]{0,320}Math\.min\(0\.3, vid\.duration \/ 10\)/, "seek to the head, a tenth of the clip at most");
+  assert.match(thumb, /vid\.addEventListener\('seeked', \(\) => shootPoster\(vid, url\), \{ once: true \}\);/, "one frame, once");
+  assert.match(shoot, /Math\.min\(320, vid\.videoWidth\)/, "the poster is capped in width");
+  assert.match(shoot, /ctx\.drawImage\(vid, 0, 0, c\.width, c\.height\);/);
+  assert.match(shoot, /c\.toDataURL\('image\/jpeg', 0\.7\)/);
+  assert.match(shoot, /POSTERS\.set\(src, url\);/, "the poster is cached for the next paint");
+  assert.match(shoot, /vid\.replaceWith\(posterImg\(url\)\);/, "and the video element leaves the DOM (unloaded)");
+  assert.match(shoot, /catch \{\s*\/\* 描けない/, "a capture failure keeps the video (no broken thumb)");
+  // ポスターを押したら即再生、終わったらポスターへ。
+  assert.match(play, /vid\.autoplay = true;/, "one click starts it");
+  assert.match(play, /vid\.addEventListener\('ended', \(\) => vid\.replaceWith\(posterImg\(url\)\), \{ once: true \}\);/, "and it goes back to the still when it ends");
+  assert.match(play, /still\.replaceWith\(vid\);/, "the poster is swapped out, not stacked");
+  // 詳細側はポスターでも 1 クリックでビューア（capture の click はラッパーの外側）。
+  assert.match(render, /oneClick \? 'click' : video \? 'dblclick' : 'click'/, "dblclick = viewer stays as it was");
+  assert.match(render, /open\.append\(videoThumb\(src, !oneClick\)\);/, "the detail row still asks for the still");
+});
+
+// #75: 孤立成果物のコメントはカードの body ではなく成果物自身の meta.comment。保存経路は
+// 孤立判定と同じ PATCH /api/deliverables/:project/:id の meta マージ。
+test("#75 孤立成果物のコメントは meta.comment に保存する（孤立行と詳細モーダル）", () => {
+  assert.match(render, /function commentInput\(value: string, label: string, save: \(text: string\) => void\): HTMLInputElement \{/,
+    "one input for both targets");
+  assert.match(render, /input\.addEventListener\('keydown', \(ev\) => \{ if \(ev\.key === 'Enter'\) \{ ev\.preventDefault\(\); commit\(\); \} \}\);/,
+    "Enter saves");
+  assert.match(render, /input\.addEventListener\('blur', commit\);/, "and so does clicking outside");
+  assert.match(render, /input\.dataset\.saved = value;/, "the committed value lives on the element");
+  // カード側は従来どおり body。
+  assert.match(render, /function bodyInput\(view: View, card: Card, key: CardKey\): HTMLInputElement \{\s*return commentInput\(card\.body \?\? ''/,
+    "the card comment still writes body");
+  // 孤立側は meta.comment。
+  assert.match(render, /function delivCommentInput\(view: View, d: Deliverable\): HTMLInputElement \{[\s\S]{0,160}String\(d\.meta\?\.comment \?\? ''\)/,
+    "the shown value is meta.comment");
+  assert.match(render, /text => view\.h\.onDeliverableComment\(d\.id, text\)/, "and the save goes to the deliverable handler");
+  // 詳細の孤立行 + モーダル。サムネの孤立セルは対象外（意図的に足さない）。
+  assert.match(render, /const cm = el\('td'\);\s*cm\.append\(delivCommentInput\(view, d\)\);/, "the orphan row gets the box");
+  assert.match(render, /if \(!card\) box\.append\(dvdSection\('コメント', delivCommentInput\(view, d\)\)\);/, "so does the dialog when nothing is attached");
+  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\);[\s\S]{0,600}?attachSelect\(view, s, g\.all\)\);/,
+    "the thumb cell keeps its verdict only");
+  assert.doesNotMatch(render, /rv-tc orphan[\s\S]{0,900}delivCommentInput/, "no comment box on the orphan thumb");
+  // 保存は同じ deliverable PATCH に meta を丸ごと差し替えて載せる。
+  assert.match(app, /onDeliverableComment: \(deliverableId, comment\) => \{ void doDeliverableComment\(deliverableId, comment\); \},/);
+  assert.match(app, /async function doDeliverableComment\(deliverableId: number, comment: string\): Promise<void> \{/);
+  assert.match(app, /await updateDeliverable\(project, deliverableId, \{ meta: \{ \.\.\.\(d\.meta \?\? \{\}\), comment \} \}\);/,
+    "the same PATCH as the orphan verdict, only the key differs");
+  assert.match(app, /if \(String\(d\.meta\?\.comment \?\? ''\) === comment\) return;/, "an unchanged value does not bump the version");
 });

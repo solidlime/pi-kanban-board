@@ -534,7 +534,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .p-add button{min-height:36px}
   .rv-bar .p-add input{width:auto;min-width:0;min-height:36px}
   .v-open{min-height:36px}
-  /* 判定の 3 セグメントは指で押す面なので 44px。要修正 が 2 行に割れないよう nowrap。 */
+  /* 判定セグメントと並び順ボタンは指で押す面なので 44px。要修正 が 2 行に割れないよう nowrap。 */
   .rv-seg{min-height:44px;padding:0 12px;font-size:14px;white-space:nowrap}
   /* 左ペインの見出しは折り返す: 件数（通過 / 要修正 / 確定）は次の行に落として読み切る。 */
   .rv-h{flex-wrap:wrap}

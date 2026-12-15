@@ -1133,7 +1133,7 @@ function mount(root2, h) {
   delivQuery.placeholder = "\u6210\u679C\u7269\u3092\u691C\u7D22\u2026";
   delivQuery.setAttribute("aria-label", "\u6210\u679C\u7269\u3092\u691C\u7D22");
   delivQuery.addEventListener("input", () => h.onDelivQuery(delivQuery.value));
-  const delivSort = el3("button", "ic del-sort");
+  const delivSort = el3("button", "rv-seg del-sort");
   delivSort.type = "button";
   delivSort.addEventListener("click", () => h.onToggleDelSort());
   const modeTable = el3("button", "rv-seg", "\u8A73\u7D30");
@@ -1716,7 +1716,7 @@ function renderReviewTable(view2, s, cards, filter) {
     tr.dataset.key = key;
     tr.append(
       delivCell(s, card),
-      whatCell(s, card),
+      whatCell(view2, s, card),
       stageCell(s, card),
       verdictCell(view2, card, key),
       bodyCell(view2, card, key),
@@ -1740,7 +1740,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
     const linked = previewFor(card, s.deliverables);
     if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
     else cell.append(cardRefThumb(card) ?? el3("div", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
-    const title = titleButton(card.title, s, linked[0]);
+    const title = titleButton(view2, card.title, s, linked[0]);
     const name = refRow(linked[0]?.ref || card.ref || "");
     const meta = el3("div", "rv-tmeta");
     meta.append(el3("span", "chip cid", "#" + card.id));
@@ -1757,7 +1757,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
   for (const g of orphanGroups(s)) {
     const d = g.newest;
     const cell = el3("div", "rv-tc orphan");
-    const title = titleButton(d.title, s, d);
+    const title = titleButton(view2, d.title, s, d);
     const name = refRow(d.ref);
     const segs = el3("div", "rv-verdict");
     segs.append(...verdictSegs(deliverableVerdictOf(d), (v) => view2.h.onDeliverableVerdict(d.id, v)));
@@ -1809,7 +1809,7 @@ function orphanGroups(s) {
 function versBadge(g) {
   return g.all.length > 1 ? el3("span", "chip rv-vers", "\u6700\u65B0 \xB7 \u5168" + g.all.length + "\u4EF6") : null;
 }
-function titleButton(text, s, d) {
+function titleButton(view2, text, s, d) {
   if (!d) {
     const div = el3("div", "rv-title", text);
     div.title = text;
@@ -1818,7 +1818,7 @@ function titleButton(text, s, d) {
   const open = el3("button", "rv-title rv-topen", text);
   open.type = "button";
   open.title = text;
-  open.addEventListener("click", () => showDeliverableDialog(s, d));
+  open.addEventListener("click", () => showDeliverableDialog(view2, s, d));
   return open;
 }
 function orphanRow(view2, s, g) {
@@ -1827,7 +1827,7 @@ function orphanRow(view2, s, g) {
   const deliv = el3("td", "rv-deliv");
   deliv.append(thumbButton(d, g.all, g.all.length - 1, true));
   const what = el3("td", "rv-what");
-  what.append(titleButton(d.title, s, d));
+  what.append(titleButton(view2, d.title, s, d));
   const name = refRow(d.ref);
   if (name) what.append(name);
   what.append(el3("span", "chip cid", "#" + d.id));
@@ -1837,9 +1837,11 @@ function orphanRow(view2, s, g) {
   stage.append(el3("span", "chip", "\u672A\u7D10\u4ED8\u3051"), attachSelect(view2, s, g.all));
   const verdict = el3("td", "rv-verdict");
   verdict.append(...verdictSegs(deliverableVerdictOf(d), (v) => view2.h.onDeliverableVerdict(d.id, v)));
+  const cm = el3("td");
+  cm.append(delivCommentInput(view2, d));
   const upd = el3("td", "rv-upd");
   upd.append(el3("span", "cid", "#" + d.id));
-  tr.append(deliv, what, stage, verdict, el3("td"), upd);
+  tr.append(deliv, what, stage, verdict, cm, upd);
   return tr;
 }
 function refName(ref) {
@@ -1908,29 +1910,79 @@ function cardRefThumb(card) {
   return open;
 }
 var VLOAD_EVENTS = ["pointerenter", "focusin", "click"];
+var POSTERS = /* @__PURE__ */ new Map();
+var posterImg = (url) => {
+  const img = el3("img", "rv-poster");
+  img.src = url;
+  img.alt = "";
+  return img;
+};
+function shootPoster(vid, src) {
+  try {
+    const w = Math.min(320, vid.videoWidth);
+    if (!w) return;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = Math.round(vid.videoHeight * (w / vid.videoWidth));
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(vid, 0, 0, c.width, c.height);
+    const url = c.toDataURL("image/jpeg", 0.7);
+    POSTERS.set(src, url);
+    vid.replaceWith(posterImg(url));
+  } catch {
+  }
+}
+function playPoster(wrap, src) {
+  const still = wrap.querySelector(".rv-poster");
+  const url = POSTERS.get(src);
+  if (!still || !url) return;
+  const vid = el3("video");
+  vid.src = src;
+  vid.controls = true;
+  vid.autoplay = true;
+  vid.playsInline = true;
+  vid.addEventListener("click", (e) => e.stopPropagation());
+  vid.addEventListener("ended", () => vid.replaceWith(posterImg(url)), { once: true });
+  still.replaceWith(vid);
+  void vid.play().catch(() => {
+  });
+}
 function videoThumb(src, inline = true) {
   const wrap = el3("span", "rv-vwrap");
-  const vid = el3("video");
-  vid.playsInline = true;
-  vid.preload = "none";
-  vid.dataset.src = src;
-  const play = el3("span", "rv-vplay");
-  wrap.append(vid, play);
-  const load = () => {
-    const url = vid.dataset.src;
-    if (!url) return;
-    vid.src = url;
-    if (inline) {
-      vid.controls = true;
-    } else {
-      vid.preload = "metadata";
-    }
-    vid.load();
-    play.remove();
-    for (const ev of VLOAD_EVENTS) wrap.removeEventListener(ev, load);
-    if (inline) vid.addEventListener("click", (e) => e.stopPropagation());
-  };
-  for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
+  wrap.dataset.src = src;
+  const cached = POSTERS.get(src);
+  if (cached) {
+    wrap.append(posterImg(cached));
+  } else {
+    const vid = el3("video");
+    vid.playsInline = true;
+    vid.preload = "none";
+    vid.dataset.src = src;
+    wrap.append(vid, el3("span", "rv-vplay"));
+    const load = () => {
+      const url = vid.dataset.src;
+      if (!url) return;
+      vid.src = url;
+      if (inline) vid.controls = true;
+      vid.preload = "auto";
+      vid.load();
+      wrap.querySelector(".rv-vplay")?.remove();
+      for (const ev of VLOAD_EVENTS) wrap.removeEventListener(ev, load);
+      if (inline) vid.addEventListener("click", (e) => e.stopPropagation());
+      vid.addEventListener("loadeddata", () => {
+        const t = Number.isFinite(vid.duration) ? Math.min(0.3, vid.duration / 10) : 0;
+        if (t <= 0) {
+          shootPoster(vid, url);
+          return;
+        }
+        vid.addEventListener("seeked", () => shootPoster(vid, url), { once: true });
+        vid.currentTime = t;
+      }, { once: true });
+    };
+    for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
+  }
+  if (inline) wrap.addEventListener("click", () => playPoster(wrap, src));
   return wrap;
 }
 function embedThumb(host, src, sandbox) {
@@ -1992,9 +2044,9 @@ function delivCell(s, card) {
   for (const [i, d] of linked.entries()) td.append(thumbButton(d, linked, i, true));
   return td;
 }
-function whatCell(s, card) {
+function whatCell(view2, s, card) {
   const td = el3("td", "rv-what");
-  td.append(titleButton(card.title, s, previewFor(card, s.deliverables)[0]));
+  td.append(titleButton(view2, card.title, s, previewFor(card, s.deliverables)[0]));
   const run = labelValue(card, "run:");
   if (run) td.append(el3("span", "chip run", run));
   return td;
@@ -2020,16 +2072,16 @@ function verdictCell(view2, card, key) {
   td.append(...verdictSegs(verdictOf(card), (v) => view2.h.onVerdict(key, v)));
   return td;
 }
-function bodyInput(view2, card, key) {
+function commentInput(value, label, save) {
   const input = el3("input", "rv-body");
-  input.value = card.body ?? "";
+  input.value = value;
   input.placeholder = "\u30B3\u30E1\u30F3\u30C8\uFF08Enter \u304B\u6B04\u5916\u30AF\u30EA\u30C3\u30AF\u3067\u4FDD\u5B58\uFF09";
-  input.setAttribute("aria-label", "#" + card.id + " \u306E\u30B3\u30E1\u30F3\u30C8");
-  input.dataset.saved = card.body ?? "";
+  input.setAttribute("aria-label", label);
+  input.dataset.saved = value;
   const commit = () => {
     if (input.value === input.dataset.saved) return;
     input.dataset.saved = input.value;
-    view2.h.onComment(key, input.value);
+    save(input.value);
   };
   input.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
@@ -2039,6 +2091,16 @@ function bodyInput(view2, card, key) {
   });
   input.addEventListener("blur", commit);
   return input;
+}
+function bodyInput(view2, card, key) {
+  return commentInput(card.body ?? "", "#" + card.id + " \u306E\u30B3\u30E1\u30F3\u30C8", (text) => view2.h.onComment(key, text));
+}
+function delivCommentInput(view2, d) {
+  return commentInput(
+    String(d.meta?.comment ?? ""),
+    "\u6210\u679C\u7269#" + d.id + " \u306E\u30B3\u30E1\u30F3\u30C8",
+    (text) => view2.h.onDeliverableComment(d.id, text)
+  );
 }
 function bodyCell(view2, card, key) {
   const td = el3("td");
@@ -2127,7 +2189,7 @@ function dvdPreview(d) {
   });
   return pv;
 }
-function showDeliverableDialog(s, d) {
+function showDeliverableDialog(view2, s, d) {
   const dl = deliverableDlg();
   const box = dl.querySelector(".dvd-body");
   box.textContent = "";
@@ -2161,7 +2223,7 @@ function showDeliverableDialog(s, d) {
     row.append(el3("span", "dvd-at", atText(o.createdAt)));
     if (i === 0) row.append(el3("span", "chip rv-vers", "\u6700\u65B0"));
     row.addEventListener("click", () => {
-      if (o.id !== d.id) showDeliverableDialog(s, o);
+      if (o.id !== d.id) showDeliverableDialog(view2, s, o);
     });
     vbox.append(row);
   });
@@ -2178,6 +2240,7 @@ function showDeliverableDialog(s, d) {
   ));
   const comment = card?.body ?? "";
   if (comment) box.append(el3("div", "dvd-body-text", comment));
+  if (!card) box.append(dvdSection("\u30B3\u30E1\u30F3\u30C8", delivCommentInput(view2, d)));
   if (!dl.open) dl.showModal();
   box.scrollTop = 0;
 }
@@ -3802,6 +3865,20 @@ async function doDeliverableVerdict(deliverableId, verdict) {
   }
   await loadBoard();
 }
+async function doDeliverableComment(deliverableId, comment) {
+  const project = store.projectId;
+  const d = store.deliverables.find((x) => x.id === deliverableId);
+  if (!project || !d) return;
+  if (String(d.meta?.comment ?? "") === comment) return;
+  try {
+    await updateDeliverable(project, deliverableId, { meta: { ...d.meta ?? {}, comment } });
+    store.error = null;
+  } catch (e) {
+    store.error = describe(e);
+    showToast(view, describe(e));
+  }
+  await loadBoard();
+}
 async function doAddDeliverable(title, cardId) {
   const project = store.projectId;
   if (!project) {
@@ -4241,6 +4318,9 @@ var view = mount(root, {
   },
   onDeliverableVerdict: (deliverableId, verdict) => {
     void doDeliverableVerdict(deliverableId, verdict);
+  },
+  onDeliverableComment: (deliverableId, comment) => {
+    void doDeliverableComment(deliverableId, comment);
   },
   onToggleFocusQuery: (on) => {
     store.qFocus = on;

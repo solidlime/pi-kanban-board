@@ -507,6 +507,25 @@ async function doDeliverableVerdict(deliverableId: number, verdict: Verdict | nu
   await loadBoard();
 }
 
+/**
+ * 孤立成果物のコメントも同じ PATCH の meta に載せる（#75）。meta は丸ごと差し替えなので、
+ * 今の値を読んで comment だけ載せ替える，判定と同じ扱い。
+ */
+async function doDeliverableComment(deliverableId: number, comment: string): Promise<void> {
+  const project = store.projectId;
+  const d = store.deliverables.find(x => x.id === deliverableId);
+  if (!project || !d) return;
+  if (String(d.meta?.comment ?? '') === comment) return; // 変わっていない値で version を進めない
+  try {
+    await updateDeliverable(project, deliverableId, { meta: { ...(d.meta ?? {}), comment } });
+    store.error = null;
+  } catch (e) {
+    store.error = describe(e);
+    showToast(view, describe(e));
+  }
+  await loadBoard();
+}
+
 async function doAddDeliverable(title: string, cardId: number | null): Promise<boolean> {
   const project = store.projectId;
   if (!project) { showToast(view, 'プロジェクトを選んでください'); return false; }
@@ -907,6 +926,7 @@ const view: View = mount(root, {
   onComment: doComment,
   onAttachDeliverable: (deliverableIds, cardId) => { void doAttachDeliverable(deliverableIds, cardId); },
   onDeliverableVerdict: (deliverableId, verdict) => { void doDeliverableVerdict(deliverableId, verdict); },
+  onDeliverableComment: (deliverableId, comment) => { void doDeliverableComment(deliverableId, comment); },
   onToggleFocusQuery: on => { store.qFocus = on; render(); },
 });
 

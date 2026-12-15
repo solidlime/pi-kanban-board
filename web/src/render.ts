@@ -85,6 +85,8 @@ export interface Handlers {
   onAttachDeliverable(deliverableIds: readonly number[], cardId: number): void;
   /** 孤立成果物の判定: カードのラベルではなく、成果物自身の meta.verdict に書く。 */
   onDeliverableVerdict(deliverableId: number, verdict: Verdict | null): void;
+  /** 孤立成果物のコメント: 同じくカードではなく成果物自身の meta.comment に書く（#75）。 */
+  onDeliverableComment(deliverableId: number, comment: string): void;
 }
 
 interface ColView {
@@ -625,7 +627,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   delivQuery.placeholder = '成果物を検索…';
   delivQuery.setAttribute('aria-label', '成果物を検索');
   delivQuery.addEventListener('input', () => h.onDelivQuery(delivQuery.value));
-  const delivSort = el('button', 'ic del-sort');
+  const delivSort = el('button', 'rv-seg del-sort');
   delivSort.type = 'button';
   delivSort.addEventListener('click', () => h.onToggleDelSort());
   const modeTable = el('button', 'rv-seg', '詳細');
@@ -1195,7 +1197,7 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
     const tr = el('tr', rvPicked === key ? 'picked' : undefined);
     tr.dataset.key = key;
     tr.append(
-      delivCell(s, card), whatCell(s, card), stageCell(s, card),
+      delivCell(s, card), whatCell(view, s, card), stageCell(s, card),
       verdictCell(view, card, key), bodyCell(view, card, key), updatedCell(card),
     );
     rvRows.set(key, tr);
@@ -1223,7 +1225,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     // 表の 1 枚目と同じく、出すのは先頭 1 件だけ（残りはビューアで送れる）。
     if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
     else cell.append(cardRefThumb(card) ?? el('div', 'rv-dim', '成果物なし'));
-    const title = titleButton(card.title, s, linked[0]);
+    const title = titleButton(view, card.title, s, linked[0]);
     const name = refRow(linked[0]?.ref || card.ref || '');
     const meta = el('div', 'rv-tmeta');
     meta.append(el('span', 'chip cid', '#' + card.id));
@@ -1243,7 +1245,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
   for (const g of orphanGroups(s)) {
     const d = g.newest;
     const cell = el('div', 'rv-tc orphan');
-    const title = titleButton(d.title, s, d);
+    const title = titleButton(view, d.title, s, d);
     const name = refRow(d.ref);
     // 紐付けの有無に関わらず判定は書ける: 対象がカードではなく成果物自身なので、meta に持たせる。
     const segs = el('div', 'rv-verdict');
@@ -1317,7 +1319,7 @@ function versBadge(g: OrphanGroup): HTMLElement | null {
  * 成果物タイトル: 押すと成果物ダイアログを開くボタン。成果物が無いカードは押す先が無いので
  * 今までどおりの div。行の選択（picked）は親の click に任せるため、伝播は止めない。
  */
-function titleButton(text: string, s: Store, d?: Deliverable): HTMLElement {
+function titleButton(view: View, text: string, s: Store, d?: Deliverable): HTMLElement {
   if (!d) {
     const div = el('div', 'rv-title', text);
     div.title = text;
@@ -1326,13 +1328,13 @@ function titleButton(text: string, s: Store, d?: Deliverable): HTMLElement {
   const open = el('button', 'rv-title rv-topen', text);
   open.type = 'button';
   open.title = text;
-  open.addEventListener('click', () => showDeliverableDialog(s, d));
+  open.addEventListener('click', () => showDeliverableDialog(view, s, d));
   return open;
 }
 
 /**
- * 詳細表の孤立成果物 1 行（グループ最新）。カードが無いのでコメント欄は出さず、紐付け select は
- * 工程セルに置く。更新セルはカード番号の代わりに成果物 id を出す。
+ * 詳細表の孤立成果物 1 行（グループ最新）。カードが無いので、コメントはカードの body ではなく
+ * 成果物自身の meta.comment に書く（#75）。紐付け select は工程セル、更新セルは成果物 id。
  */
 function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   const d = g.newest;
@@ -1340,7 +1342,7 @@ function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   const deliv = el('td', 'rv-deliv');
   deliv.append(thumbButton(d, g.all, g.all.length - 1, true));
   const what = el('td', 'rv-what');
-  what.append(titleButton(d.title, s, d));
+  what.append(titleButton(view, d.title, s, d));
   const name = refRow(d.ref);
   if (name) what.append(name);
   what.append(el('span', 'chip cid', '#' + d.id));
@@ -1350,9 +1352,11 @@ function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   stage.append(el('span', 'chip', '未紐付け'), attachSelect(view, s, g.all));
   const verdict = el('td', 'rv-verdict');
   verdict.append(...verdictSegs(deliverableVerdictOf(d), v => view.h.onDeliverableVerdict(d.id, v)));
+  const cm = el('td');
+  cm.append(delivCommentInput(view, d));
   const upd = el('td', 'rv-upd');
   upd.append(el('span', 'cid', '#' + d.id));
-  tr.append(deliv, what, stage, verdict, el('td'), upd);
+  tr.append(deliv, what, stage, verdict, cm, upd);
   return tr;
 }
 
@@ -1446,37 +1450,98 @@ function cardRefThumb(card: Card): HTMLElement | null {
 const VLOAD_EVENTS = ['pointerenter', 'focusin', 'click'] as const;
 
 /**
+ * 一度描いた頭フレーム（src → dataURL）。再描画・スクロールでポスターが消えないよう DOM ではなく
+ * モジュールに持つ。描いた後は <video> を捨てる（生きている動画要素が多いほど描画が重い。#74）
+ */
+const POSTERS = new Map<string, string>();
+
+const posterImg = (url: string): HTMLImageElement => {
+  const img = el('img', 'rv-poster');
+  img.src = url;
+  img.alt = '';
+  return img;
+};
+
+/** 頭（0.3 秒と尺の 1/10 の小さい方）を canvas に描いて POSTERS へ入れ、video をポスターに差し替える。 */
+function shootPoster(vid: HTMLVideoElement, src: string): void {
+  try {
+    const w = Math.min(320, vid.videoWidth);
+    if (!w) return; // フレームがまだ無い: 従来どおり video のまま
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = Math.round(vid.videoHeight * (w / vid.videoWidth));
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(vid, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/jpeg', 0.7); // 汚染された canvas はここで throw
+    POSTERS.set(src, url);
+    vid.replaceWith(posterImg(url)); // video は DOM から外れ描画アンロード。元ファイルは HTTP キャッシュに残る
+  } catch {
+    /* 描けない（CODEC / canvas 汚染）: 何もしない = 従来の video 表示 */
+  }
+}
+
+/** ポスターを押したらキャッシュから即再生し、'ended' でポスターへ戻す（毎回同じ絵から始める）。 */
+function playPoster(wrap: HTMLElement, src: string): void {
+  const still = wrap.querySelector('.rv-poster');
+  const url = POSTERS.get(src);
+  if (!still || !url) return; // 初回読込中の <video> は自前の controls に任せる
+  const vid = el('video');
+  vid.src = src;
+  vid.controls = true;
+  vid.autoplay = true;
+  vid.playsInline = true;
+  vid.addEventListener('click', e => e.stopPropagation());
+  vid.addEventListener('ended', () => vid.replaceWith(posterImg(url)), { once: true });
+  still.replaceWith(vid);
+  void vid.play().catch(() => {}); // 自動再生を断られても controls から再生できる
+}
+
+/**
  * 動画のサムネ: 初期表示では 1 バイトも読まない（全セルが metadata を読むと固まる）。
  * 実 URL は data-src に置き、ホバー・フォーカス・クリックのどれか 1 回で src を付けて読む。
+ * 1 回描いたら POSTERS のポスター画像に置き換え、以降はそれを即座に出す（#74）。
  * 未読込の間は暗い面に再生の三角を出す（CSS、絵文字は使わない）。拡大はダブルクリック。
- * video へのクリックは止める —— 再生ボタンの操作でビューアが開いては邪魔になる。
- * `inline` が true なのはサムネ表示（1 クリックでその場で再生する側）だけ。詳細表は開く導線しか
- * 持たないので、コントロールを付けず preload=metadata で最初のフレーム 1 枚に止める（#58）。
+ * クリックの聞き役はラッパー側に置く —— video を img に差し替えてもハンドラは死なない（#58 / #74）。
+ * `inline` が true なのはサムネ表示（1 クリックでその場で再生する側）だけ。詳細表は開く導線しか持たない。
  */
 function videoThumb(src: string, inline = true): HTMLElement {
   const wrap = el('span', 'rv-vwrap');
-  const vid = el('video');
-  vid.playsInline = true;
-  vid.preload = 'none';
-  vid.dataset.src = src;
-  const play = el('span', 'rv-vplay');
-  wrap.append(vid, play);
-  const load = (): void => {
-    const url = vid.dataset.src;
-    if (!url) return; // 2 回目以降は合図ごと外れている
-    vid.src = url;
-    if (inline) {
-      vid.controls = true;
-    } else {
-      // 最初のフレームを出すだけ。controls は小さい枠ではビューアを開くクリックと競合する。
-      vid.preload = 'metadata';
-    }
-    vid.load();
-    play.remove();
-    for (const ev of VLOAD_EVENTS) wrap.removeEventListener(ev, load);
-    if (inline) vid.addEventListener('click', e => e.stopPropagation());
-  };
-  for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
+  wrap.dataset.src = src;
+  const cached = POSTERS.get(src);
+  if (cached) {
+    wrap.append(posterImg(cached)); // 2 回目以降は video 要素を作らない
+  } else {
+    const vid = el('video');
+    vid.playsInline = true;
+    vid.preload = 'none';
+    vid.dataset.src = src;
+    wrap.append(vid, el('span', 'rv-vplay'));
+    const load = (): void => {
+      const url = vid.dataset.src;
+      if (!url) return; // 2 回目以降は合図ごと外れている
+      vid.src = url;
+      if (inline) vid.controls = true;
+      // preload=auto: ポスターを描くには最初のフレームまで届く必要がある（描いたら video は捨てる）。
+      vid.preload = 'auto';
+      vid.load();
+      wrap.querySelector('.rv-vplay')?.remove();
+      for (const ev of VLOAD_EVENTS) wrap.removeEventListener(ev, load);
+      if (inline) vid.addEventListener('click', e => e.stopPropagation());
+      vid.addEventListener('loadeddata', () => {
+        const t = Number.isFinite(vid.duration) ? Math.min(0.3, vid.duration / 10) : 0;
+        if (t <= 0) {
+          shootPoster(vid, url);
+          return;
+        }
+        // 0 秒は真っ黒なことが多いので少しだけ送る。seeked が来なければ video のまま（壊さない）。
+        vid.addEventListener('seeked', () => shootPoster(vid, url), { once: true });
+        vid.currentTime = t;
+      }, { once: true });
+    };
+    for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
+  }
+  if (inline) wrap.addEventListener('click', () => playPoster(wrap, src));
   return wrap;
 }
 
@@ -1552,10 +1617,10 @@ function delivCell(s: Store, card: Card): HTMLElement {
   return td;
 }
 
-function whatCell(s: Store, card: Card): HTMLElement {
+function whatCell(view: View, s: Store, card: Card): HTMLElement {
   const td = el('td', 'rv-what');
   // カード行が指すのは、この行の表紙になっている成果物（無ければ押す先なし = 素の div）。
-  td.append(titleButton(card.title, s, previewFor(card, s.deliverables)[0]));
+  td.append(titleButton(view, card.title, s, previewFor(card, s.deliverables)[0]));
   const run = labelValue(card, 'run:');
   if (run) td.append(el('span', 'chip run', run));
   return td;
@@ -1590,24 +1655,35 @@ function verdictCell(view: View, card: Card, key: CardKey): HTMLElement {
 }
 
 /**
- * コメント欄（表とサムネで共有）。送った値は element に持たせる: Enter の後に blur が続けて
- * 発火しても 2本目の PATCH は出ない（古い version で 409 になっていた）。変わっていない値を
+ * コメント欄の本体（カード / 孤立成果物で共有）。送った値は element に持たせる: Enter の後に blur が
+ * 続けて発火しても 2本目の PATCH は出ない（古い version で 409 になっていた）。変わっていない値を
  * PATCH すると、要らない version を 1 つ進めて他の編集を 409 にする。
  */
-function bodyInput(view: View, card: Card, key: CardKey): HTMLInputElement {
+function commentInput(value: string, label: string, save: (text: string) => void): HTMLInputElement {
   const input = el('input', 'rv-body');
-  input.value = card.body ?? '';
+  input.value = value;
   input.placeholder = 'コメント（Enter か欄外クリックで保存）';
-  input.setAttribute('aria-label', '#' + card.id + ' のコメント');
-  input.dataset.saved = card.body ?? '';
+  input.setAttribute('aria-label', label);
+  input.dataset.saved = value;
   const commit = (): void => {
     if (input.value === input.dataset.saved) return;
     input.dataset.saved = input.value;
-    view.h.onComment(key, input.value);
+    save(input.value);
   };
   input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); commit(); } });
   input.addEventListener('blur', commit);
   return input;
+}
+
+/** コメント = カードの body。 */
+function bodyInput(view: View, card: Card, key: CardKey): HTMLInputElement {
+  return commentInput(card.body ?? '', '#' + card.id + ' のコメント', text => view.h.onComment(key, text));
+}
+
+/** 孤立成果物のコメント = 自分の meta.comment（カードが無いので保存先が違う。#75）。 */
+function delivCommentInput(view: View, d: Deliverable): HTMLInputElement {
+  return commentInput(String(d.meta?.comment ?? ''), '成果物#' + d.id + ' のコメント',
+    text => view.h.onDeliverableComment(d.id, text));
 }
 
 function bodyCell(view: View, card: Card, key: CardKey): HTMLElement {
@@ -1723,7 +1799,7 @@ function dvdPreview(d: Deliverable): HTMLElement {
  * 成果物 1 件の素性・紐付け・版・履歴・判定を 1 枚で見せる。サムネは小さく、表の行からは
  * 何が何だか分からない —— という実機の声への答え。中身は開いた瞬間の store から組む。
  */
-function showDeliverableDialog(s: Store, d: Deliverable): void {
+function showDeliverableDialog(view: View, s: Store, d: Deliverable): void {
   const dl = deliverableDlg();
   const box = dl.querySelector('.dvd-body') as HTMLElement;
   box.textContent = '';
@@ -1755,7 +1831,7 @@ function showDeliverableDialog(s: Store, d: Deliverable): void {
     row.title = atText(o.createdAt);
     row.append(el('span', 'dvd-at', atText(o.createdAt)));
     if (i === 0) row.append(el('span', 'chip rv-vers', '最新'));
-    row.addEventListener('click', () => { if (o.id !== d.id) showDeliverableDialog(s, o); });
+    row.addEventListener('click', () => { if (o.id !== d.id) showDeliverableDialog(view, s, o); });
     vbox.append(row);
   });
   box.append(dvdSection('版 · 全' + vers.length + '件', vbox));
@@ -1772,6 +1848,8 @@ function showDeliverableDialog(s: Store, d: Deliverable): void {
     el('div', 'dvd-row dvd-vd' + (vd ? ' ' + vd : ''), VERDICTS.find(v => v.label === vd)?.text ?? '未判定')));
   const comment = card?.body ?? '';
   if (comment) box.append(el('div', 'dvd-body-text', comment));
+  // 孤立は「カードコメント」が無いので、代わりに成果物コメントをここで書けるようにする（#75）。
+  if (!card) box.append(dvdSection('コメント', delivCommentInput(view, d)));
 
   if (!dl.open) dl.showModal();
   box.scrollTop = 0;
