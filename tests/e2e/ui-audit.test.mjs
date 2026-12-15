@@ -115,6 +115,12 @@ test("#63 全モーダルは実効ビューポート(dvh): vh のフォールバ
   assert.match(css, /@media \(max-width:900px\)\{[\s\S]{0,2000}?\.detail,\.dvd,\.viewer\{max-height:calc\(100vh - 12px\);max-height:calc\(100dvh - 12px\)\}/, "phones keep a margin on both sides");
 });
 
+test("#66 ダイアログの縦位置は CSS で中央を明示（UA の静的配置に任せない）", () => {
+  for (const cls of ["detail", "dvd", "viewer"]) {
+    assert.match(css, new RegExp("\." + cls + "\{[^}]*position:fixed;inset:0;margin:auto\}"), cls + " is pinned to the viewport and centred by CSS");
+  }
+});
+
 test("#63 右クリックメニューは画面の外に出ない", () => {
   assert.match(css, /\.ctxmenu\{[^}]*max-height:calc\(100dvh - 16px\);overflow-y:auto/);
   assert.ok(render.includes("m.style.left = `${Math.max(pad, x + r.width > window.innerWidth - pad ? x - r.width : x)}px`;"), "already clipped on the right");

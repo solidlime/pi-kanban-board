@@ -1310,6 +1310,9 @@ a.chip:hover {
   border-radius: 12px;
   background: var(--sunken);
   color: var(--fg);
+  position: fixed;
+  inset: 0;
+  margin: auto;
 }
 .detail::backdrop {
   background: rgba(4, 7, 16, .66);
@@ -2108,6 +2111,9 @@ button.chip {
   border-radius: 12px;
   background: var(--sunken);
   color: var(--fg);
+  position: fixed;
+  inset: 0;
+  margin: auto;
 }
 .viewer::backdrop {
   background: rgba(4, 7, 16, .8);
@@ -2560,6 +2566,9 @@ button.chip {
   border-radius: 12px;
   background: var(--sunken);
   color: var(--fg);
+  position: fixed;
+  inset: 0;
+  margin: auto;
 }
 .dvd::backdrop {
   background: rgba(0, 0, 0, .55);
