@@ -2155,7 +2155,7 @@ button.chip {
   justify-content: center;
   padding: 10px;
   flex: 1;
-  min-height: 0;
+  min-height: min(36vh, 240px);
   overflow: auto;
 }
 .v-img {

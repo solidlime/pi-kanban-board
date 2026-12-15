@@ -473,7 +473,9 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 .v-open{display:flex;align-items:center;flex:0 0 auto;font-size:12px;color:var(--accent);text-decoration:none;white-space:nowrap}
 /* 高さの予算は dialog の 100dvh - 16px からヘッダ（.v-h, モバイルの 44px 則で最大 ~54px）と枠線を引いた
    残り。ヘッダを引かないと、はみ出した縦長動画は flex の中央寄せで上端が切れて戻せない（#54）。 */
-.v-body{display:flex;align-items:center;justify-content:center;padding:10px;flex:1;min-height:0;overflow:auto}
+/* 自然サイズが 0 の媒体（読込中・404・メタデータ未取得の動画）でも本体が帯に潰れない下限。
+   compact（種別 other の畳み表示）は .viewer.compact .v-body が特異度と順序で上書きする。 */
+.v-body{display:flex;align-items:center;justify-content:center;padding:10px;flex:1;min-height:min(36vh,240px);overflow:auto}
 .v-img{max-width:100%;max-height:calc(100vh - 96px);max-height:calc(100dvh - 96px);border-radius:8px;background:var(--bg)}
 /* 本文の padding 20px を引いた高さが上限。contain で、枠と比率がずれても絵は切らない（#54）。 */
 .v-media{max-width:100%;max-height:calc(100vh - 106px);max-height:calc(100dvh - 106px);width:auto;height:auto;object-fit:contain;border-radius:8px;background:var(--bg)}

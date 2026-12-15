@@ -114,6 +114,7 @@ test("縦長動画のビューア: 高さの予算にヘッダを含め、絵は
   assert.match(media, /width:auto/, "縦動画を横に広げない");
   assert.match(media, /max-width:100%/, "横動画は枠の幅で止まる");
   assert.match(media, /max-height:calc\(100vh - 106px\);max-height:calc\(100dvh - 106px\)/, "ヘッダ分を引いた高さで止める（dvh 基準）");
-  assert.match(styles, /\.v-body\{[^}]*flex:1;min-height:0;overflow:auto/, "本文は dialog の残り高さを取り、自前の max-height は捨てた");
+  assert.match(styles, /\.v-body\{[^}]*flex:1;min-height:min\(36vh,240px\);overflow:auto/,
+    "本文は dialog の残り高さを取り、自然サイズ 0 の媒体（読込中・404・メタデータ未取得）でも帯に潰れない");
   assert.match(styles, /\.viewer\{[^}]*max-height:calc\(100dvh - 16px\)/, "ダイアログ自体が実効ビューポートで頭打ち");
 });

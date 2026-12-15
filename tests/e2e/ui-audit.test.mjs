@@ -91,6 +91,8 @@ test("#62-13 プレビューできない種別のビューアは帯に畳む", (
   assert.ok(viewer.includes("open.textContent = '別タブで開く';"));
   assert.ok(viewer.includes("dl.textContent = 'ダウンロード';"));
   assert.match(css, /\.viewer\.compact \.v-body\{[^}]*max-height:none/);
+  assert.match(css, /\.viewer\.compact \.v-body\{[^}]*min-height:0/,
+    "the compact band wins over the base min-height (more specific, and later in the file)");
 });
 
 test("#62-14 焦点カードはラベルと本文抜粋も出す", () => {
@@ -107,7 +109,8 @@ test("#63 全モーダルは実効ビューポート(dvh): vh のフォールバ
   assert.ok(css.includes(".dvd{width:min(760px,94vw);max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);display:flex;flex-direction:column;overflow:hidden"), "the dvd is a column capped by dvh");
   assert.match(css, /\.dvd-body\{[^}]*flex:1;min-height:0;overflow-y:auto/, "and only its body scrolls");
   assert.match(css, /\.viewer\{[^}]*max-height:calc\(100dvh - 16px\);[^}]*overflow:hidden/, "the viewer is a column too");
-  assert.match(css, /\.v-body\{[^}]*flex:1;min-height:0;overflow:auto/, "media scrolls inside the body, the dialog never leaves the screen");
+  assert.match(css, /\.v-body\{[^}]*flex:1;min-height:min\(36vh,240px\);overflow:auto/,
+    "media scrolls inside the body, and a media with no natural size yet (loading / 404 / no metadata) still gets a body");
   assert.match(css, /\.v-img\{[^}]*calc\(100dvh - /, "media heights are dvh-based");
   assert.ok(css.includes(".v-frame{width:min(1000px,90vw);height:calc(100vh - 112px);height:calc(100dvh - 112px)"), "an iframe gets the same budget");
   assert.match(css, /\.qres\{[^}]*max-height:min\(60dvh,460px\)/);
