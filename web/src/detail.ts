@@ -25,6 +25,8 @@ export interface DetailHandlers {
   onDelete(key: CardKey): void;
   /** Resolves false when the upload was rejected; the picker is cleared either way. */
   onUploadAttachment(key: CardKey, file: File): Promise<boolean>;
+  /** Upload one file as evidence: attachment + linked deliverable (title = file name, ref = attachment.src). */
+  onUploadEvidence(key: CardKey, file: File): Promise<boolean>;
   onDeleteAttachment(projectId: string, id: number): Promise<boolean>;
   onUploadDeliverableAttachment(deliverableId: number, file: File): Promise<boolean>;
   /** The pi sessions of this board's cwd, for the session-name picker. */
@@ -228,7 +230,25 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
     const k = key;
     void h.onUploadAttachment(k, file).then(ok => { atPick.value = ''; if (ok) h.notify('ファイルを添付した'); });
   });
-  atSec.append(atList, atPick);
+  // 証跡ワンクリック添付: 隠し input をボタンで開き、アップロード中は busy にする。
+  const evBtn = el('button', 'ghost ev-btn', '証跡を添付');
+  evBtn.type = 'button';
+  const evPick = el('input', 'd-file ev-file');
+  evPick.type = 'file';
+  evPick.accept = ATTACH_ACCEPT;
+  evPick.hidden = true;
+  evPick.setAttribute('aria-label', '証跡を添付');
+  evBtn.addEventListener('click', () => evPick.click());
+  evPick.addEventListener('change', () => {
+    const file = evPick.files?.[0];
+    if (!file || !key) return;
+    const k = key;
+    evBtn.disabled = true;
+    evBtn.textContent = 'アップロード中…';
+    void h.onUploadEvidence(k, file).then(ok => { if (ok) h.notify('証跡を添付した'); })
+      .finally(() => { evBtn.disabled = false; evBtn.textContent = '証跡を添付'; evPick.value = ''; });
+  });
+  atSec.append(atList, atPick, evBtn, evPick);
 
   // ---- footer
   const foot = el('div', 'd-foot');

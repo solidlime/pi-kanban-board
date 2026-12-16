@@ -775,6 +775,22 @@ function deliverableRef(ctx: Ctx, m: RegExpExecArray): FileSource {
   const id = assertId(Number(m[2]));
   const d = getDeliverable(db, project.projectId, id);
   if (!d) throw new DomainError("NOT_FOUND", `deliverable ${project.projectId}#${id} not found`);
+  const ref = d.ref.trim();
+  // #79: an uploaded attachment is a deliverable ref of its src; serve its blob through the
+  // attachment store instead of treating /api/attachments/... as a filesystem path.
+  const attPrefix = `/api/attachments/${encodeURIComponent(project.slug)}/`;
+  const attId = ref.startsWith(attPrefix) && /^\d+$/.test(ref.slice(attPrefix.length))
+    ? Number(ref.slice(attPrefix.length)) : null;
+  if (attId !== null) {
+    const att = getAttachment(db, project.projectId, attId);
+    const blob = att ? attachmentBlobName(db, project.projectId, attId) : null;
+    const file = blob === null ? null : blobPath(ctx.home, blob);
+    if (!att || blob === null || file === null) throw new DomainError("NOT_FOUND", `attachment for ref ${ref} is missing`);
+    return {
+      file, name: att.name, mime: att.mime, download: att.name, cache: "private, max-age=31536000, immutable",
+      src: `/api/deliverables/${encodeURIComponent(project.slug)}/${id}/file`,
+    };
+  }
   const file = resolveRef(ctx.home, d.ref.trim());
   return {
     file, name: basename(file), mime: EXT_MIME[extname(file).toLowerCase()] ?? "application/octet-stream",

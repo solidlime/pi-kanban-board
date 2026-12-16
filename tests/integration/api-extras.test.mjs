@@ -176,6 +176,14 @@ test("attachments: png is stored and served with nosniff, html is 422", async (t
   assert.equal(bytes.headers.get("content-type"), "image/png");
   assert.equal(bytes.headers.get("x-content-type-options"), "nosniff");
   assert.deepEqual(bytes.bytes, PNG, "the stored bytes are served back unchanged");
+  // #79: a deliverable whose ref is the attachment src serves the same bytes.
+  const dv = await call("POST", "/api/deliverables", {
+    project: "att", title: "screenshot.png", ref: up.data.attachment.src, cardId: card.id,
+  });
+  assert.equal(dv.status, 201, JSON.stringify(dv.json));
+  const dvBytes = await getBytes(`/api/deliverables/att/${dv.data.deliverable.id}/file`);
+  assert.equal(dvBytes.status, 200, "attachment-backed deliverable ref is servable");
+  assert.deepEqual(dvBytes.bytes, PNG);
   assert.equal((await getBytes("/api/attachments/att/999")).status, 404);
 
   // A text file must not be stored: an uploaded text/html served from our origin is XSS.

@@ -57,6 +57,8 @@ export interface CardTemplate {
 export interface Attachment {
   projectId: ProjectId; id: EntityId; cardId?: EntityId | null; deliverableId?: EntityId | null;
   name: string; mime: string; size: number; createdAt: string;
+  /** Same-origin URL of the stored bytes (/api/attachments/<project>/<id>). */
+  src: string;
 }
 
 /**

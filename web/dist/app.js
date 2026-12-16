@@ -3165,7 +3165,29 @@ function mountDetail(root2, h) {
       if (ok) h.notify("\u30D5\u30A1\u30A4\u30EB\u3092\u6DFB\u4ED8\u3057\u305F");
     });
   });
-  atSec.append(atList, atPick);
+  const evBtn = el4("button", "ghost ev-btn", "\u8A3C\u8DE1\u3092\u6DFB\u4ED8");
+  evBtn.type = "button";
+  const evPick = el4("input", "d-file ev-file");
+  evPick.type = "file";
+  evPick.accept = ATTACH_ACCEPT;
+  evPick.hidden = true;
+  evPick.setAttribute("aria-label", "\u8A3C\u8DE1\u3092\u6DFB\u4ED8");
+  evBtn.addEventListener("click", () => evPick.click());
+  evPick.addEventListener("change", () => {
+    const file = evPick.files?.[0];
+    if (!file || !key) return;
+    const k = key;
+    evBtn.disabled = true;
+    evBtn.textContent = "\u30A2\u30C3\u30D7\u30ED\u30FC\u30C9\u4E2D\u2026";
+    void h.onUploadEvidence(k, file).then((ok) => {
+      if (ok) h.notify("\u8A3C\u8DE1\u3092\u6DFB\u4ED8\u3057\u305F");
+    }).finally(() => {
+      evBtn.disabled = false;
+      evBtn.textContent = "\u8A3C\u8DE1\u3092\u6DFB\u4ED8";
+      evPick.value = "";
+    });
+  });
+  atSec.append(atList, atPick, evBtn, evPick);
   const foot = el4("div", "d-foot");
   const moveSel = el4("select");
   moveSel.setAttribute("aria-label", "move to column");
@@ -4240,6 +4262,24 @@ async function doUpload(key, file) {
   await loadBoard();
   return true;
 }
+async function doUploadEvidence(key, file) {
+  const cur = cardOf(key);
+  if (!cur) {
+    showToast(view, "\u5225\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u30AB\u30FC\u30C9\u3067\u3059\u3002\u518D\u8AAD\u307F\u8FBC\u307F\u3057\u307E\u3059\u3002");
+    await loadBoard();
+    return false;
+  }
+  try {
+    const { attachment } = await uploadAttachment(cur.projectId, { cardId: cur.id }, file.name, file);
+    await createDeliverable({ project: cur.projectId, title: file.name, ref: attachment.src, cardId: cur.id });
+  } catch (e) {
+    store.error = describe(e);
+    showToast(view, describe(e));
+    return false;
+  }
+  await loadBoard();
+  return true;
+}
 async function doUploadDeliverable(deliverableId, file) {
   const project = store.projectId;
   if (!project) {
@@ -4463,6 +4503,7 @@ var detail = mountDetail(root, {
     void doDelete(key);
   },
   onUploadAttachment: (key, file) => doUpload(key, file),
+  onUploadEvidence: (key, file) => doUploadEvidence(key, file),
   onDeleteAttachment: (projectId, id) => doDeleteAttachment(projectId, id),
   onUploadDeliverableAttachment: (deliverableId, file) => doUploadDeliverable(deliverableId, file),
   onSessions: (projectId) => getSessions(projectId).then((r) => r.sessions),

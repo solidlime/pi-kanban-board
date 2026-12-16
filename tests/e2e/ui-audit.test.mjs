@@ -191,3 +191,27 @@ test("#64 モバイルのヘッダーとダイアログは指の寸法（デス�
   assert.ok(!desktop.includes(".dvd .dvd-lab{font-size:13px}"), "desktop keeps 11px");
   assert.ok(!desktop.includes(".dvd .dvd-x{width:44px"), "desktop keeps 28px");
 });
+
+// #79: カード詳細ダイアログの証跡ワンクリック添付（アップロード → カードに紐づく成果物登録）。
+test("#79 証跡ボタンと隠し file input、accept、change でアップロード→成果物作成", () => {
+  assert.match(detail, /const evBtn = el\('button', 'ghost ev-btn', '証跡を添付'\);/);
+  assert.match(detail, /const evPick = el\('input', 'd-file ev-file'\);/);
+  assert.match(detail, /evPick\.type = 'file';/);
+  assert.match(detail, /evPick\.accept = ATTACH_ACCEPT;/);
+  assert.match(detail, /evPick\.hidden = true;/);
+  assert.match(detail, /evBtn\.addEventListener\('click', \(\) => evPick\.click\(\)\);/);
+  assert.match(detail, /evBtn\.disabled = true;\s*evBtn\.textContent = 'アップロード中…';/);
+  assert.match(detail, /evBtn\.disabled = false; evBtn\.textContent = '証跡を添付'; evPick\.value = '';/,
+    "busy is cleared and the input resets so the same file can be picked again");
+  assert.match(detail, /h\.onUploadEvidence\(k, file\)/, "change delegates to the app handler");
+  assert.match(detail, /onUploadEvidence\(key: CardKey, file: File\): Promise<boolean>;/, "handler is on the interface");
+
+  assert.match(app, /async function doUploadEvidence\(key: CardKey, file: File\): Promise<boolean> \{/);
+  assert.match(app, /await uploadAttachment\(cur\.projectId, \{ cardId: cur\.id \}, file\.name, file\);/,
+    "POSTs the file to /api/attachments?project=<slug>&cardId=<id> via the existing helper");
+  assert.match(app, /await createDeliverable\(\{ project: cur\.projectId, title: file\.name, ref: attachment\.src, cardId: cur\.id \}\);/,
+    "creates the deliverable with the file name, attachment.src, and this card");
+  assert.match(app, /catch \(e\) \{\s*store\.error = describe\(e\);\s*showToast\(view, describe\(e\)\);\s*return false;\s*\}/,
+    "the existing error path surfaces failures");
+  assert.match(app, /onUploadEvidence: \(key, file\) => doUploadEvidence\(key, file\),/);
+});

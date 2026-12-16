@@ -767,7 +767,8 @@ interface AttachmentRow {
 const toAttachment = (r: AttachmentRow): Attachment => ({
   projectId: r.project_id, id: Number(r.id), cardId: r.card_id === null ? null : Number(r.card_id),
   deliverableId: r.deliverable_id === null ? null : Number(r.deliverable_id),
-  name: r.safe_name, mime: r.mime, size: Number(r.size), createdAt: r.created_at
+  name: r.safe_name, mime: r.mime, size: Number(r.size), createdAt: r.created_at,
+  src: "/api/attachments/" + encodeURIComponent(r.project_id) + "/" + Number(r.id),
 });
 
 export interface CreateAttachmentInput {

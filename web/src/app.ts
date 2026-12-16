@@ -776,6 +776,21 @@ async function doUpload(key: CardKey, file: File): Promise<boolean> {
   return true;
 }
 
+async function doUploadEvidence(key: CardKey, file: File): Promise<boolean> {
+  const cur = cardOf(key);
+  if (!cur) { showToast(view, '別プロジェクトのカードです。再読み込みします。'); await loadBoard(); return false; }
+  try {
+    const { attachment } = await uploadAttachment(cur.projectId, { cardId: cur.id }, file.name, file);
+    await createDeliverable({ project: cur.projectId, title: file.name, ref: attachment.src, cardId: cur.id });
+  } catch (e) {
+    store.error = describe(e);
+    showToast(view, describe(e));
+    return false;
+  }
+  await loadBoard();
+  return true;
+}
+
 async function doUploadDeliverable(deliverableId: number, file: File): Promise<boolean> {
   const project = store.projectId;
   if (!project) { showToast(view, 'プロジェクトを選んでください'); return false; }
@@ -947,6 +962,7 @@ const detail: DetailView = mountDetail(root, {
   onMove: (key, columnId) => { void doMove(key, columnId); },
   onDelete: key => { void doDelete(key); },
   onUploadAttachment: (key, file) => doUpload(key, file),
+  onUploadEvidence: (key, file) => doUploadEvidence(key, file),
   onDeleteAttachment: (projectId, id) => doDeleteAttachment(projectId, id),
   onUploadDeliverableAttachment: (deliverableId, file) => doUploadDeliverable(deliverableId, file),
   onSessions: projectId => getSessions(projectId).then(r => r.sessions),
