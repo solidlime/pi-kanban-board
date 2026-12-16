@@ -1574,7 +1574,8 @@ function attachSelect(view: View, s: Store, targets: readonly Deliverable[]): HT
  * ref/title に含む 1 件で代用する —— 紐付けを省いたカードでも成果物が見えるように。
  */
 function previewFor(card: Card, deliverables: Deliverable[]): Deliverable[] {
-  const linked = deliverables.filter(d => d.cardId === card.id);
+  // 詳細表の添付は左が最新（#101）。表紙・モーダルの起点・サムネの 1 枚も同じ先頭を読む。
+  const linked = deliverables.filter(d => d.cardId === card.id).sort((a, b) => b.id - a.id);
   if (linked.length) return linked;
   const v = (labelValue(card, 'run:') ?? card.title).toLowerCase();
   const hit = v ? deliverables.find(d => d.ref.toLowerCase().includes(v) || d.title.toLowerCase().includes(v)) : undefined;
@@ -2008,7 +2009,11 @@ function renderEvents(view: View, s: Store): void {
 
 /** 版グループの全件（新しい順）。ダイアログの「版」欄は最新が先頭。 */
 function versionsOf(s: Store, d: Deliverable): Deliverable[] {
-  return s.deliverables.filter(o => groupKey(o) === groupKey(d)).sort((a, b) => b.id - a.id);
+  // カード紐付けは「そのカードの全添付」を版一覧にする（ファイル名の版トークンに依らない。#101）。
+  const same = d.cardId != null
+    ? s.deliverables.filter(o => o.cardId === d.cardId)
+    : s.deliverables.filter(o => groupKey(o) === groupKey(d));
+  return same.sort((a, b) => b.id - a.id);
 }
 
 /** その成果物のイベントだけ。右ペインと同じ整形を、履歴として古い順に並べる。 */

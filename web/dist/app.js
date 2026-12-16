@@ -2104,7 +2104,7 @@ function attachSelect(view2, s, targets) {
   return sel;
 }
 function previewFor(card, deliverables) {
-  const linked = deliverables.filter((d) => d.cardId === card.id);
+  const linked = deliverables.filter((d) => d.cardId === card.id).sort((a, b) => b.id - a.id);
   if (linked.length) return linked;
   const v = (labelValue(card, "run:") ?? card.title).toLowerCase();
   const hit = v ? deliverables.find((d) => d.ref.toLowerCase().includes(v) || d.title.toLowerCase().includes(v)) : void 0;
@@ -2459,7 +2459,8 @@ function renderEvents(view2, s) {
   for (const e of events2) view2.evBody.append(eventRow(e));
 }
 function versionsOf(s, d) {
-  return s.deliverables.filter((o) => groupKey(o) === groupKey(d)).sort((a, b) => b.id - a.id);
+  const same = d.cardId != null ? s.deliverables.filter((o) => o.cardId === d.cardId) : s.deliverables.filter((o) => groupKey(o) === groupKey(d));
+  return same.sort((a, b) => b.id - a.id);
 }
 function deliverableEventsOf(s, id) {
   return s.timeline.filter((e) => e.entityType === "deliverable" && e.entityId.slice(e.entityId.lastIndexOf("#") + 1) === String(id)).sort((a, b) => a.at === b.at ? (a.seq ?? 0) - (b.seq ?? 0) : a.at < b.at ? -1 : 1);

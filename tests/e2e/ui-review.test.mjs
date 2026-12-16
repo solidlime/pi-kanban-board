@@ -183,8 +183,8 @@ test("フィルタ空欄は review: ラベル（大小無視）のカードを�
 
 test("cardId 未紐付けでも run: の値を持つ成果物をプレビューに使う（cardId が常に優先）", () => {
   assert.match(render, /function previewFor\(card: Card, deliverables: Deliverable\[\]\): Deliverable\[\]/);
-  assert.match(render, /const linked = deliverables\.filter\(d => d\.cardId === card\.id\);\s*if \(linked\.length\) return linked;/,
-    "a linked deliverable is never overridden by a guess");
+  assert.match(render, /const linked = deliverables\.filter\(d => d\.cardId === card\.id\)\.sort\(\(a, b\) => b\.id - a\.id\);\s*if \(linked\.length\) return linked;/,
+    "a linked deliverable is never overridden by a guess, and the list is newest first");
   assert.match(render, /labelValue\(card, 'run:'\) \?\? card\.title/, "run: first, the title as the last resort");
   assert.match(render, /d\.ref\.toLowerCase\(\)\.includes\(v\)/, "the value is matched against ref");
   assert.match(render, /const linked = previewFor\(card, s\.deliverables\);/, "the review table reads through the helper");
@@ -522,9 +522,12 @@ test("成果物ダイアログの中身: 素性・紐付け・版・履歴・判
     "the link comes from cardId, not from the preview order");
   assert.match(render, /'#' \+ card\.id \+ ' ' \+ card\.title/, "a linked card shows its number and title");
   assert.match(render, /'未紐付け'/, "an orphan says so");
-  // 版: 同じ groupKey を新しい順に、先頭だけ「最新」。
+  // 版: カード紐付けはそのカードの全添付（ファイル名の版トークンに依らない）、孤立は groupKey。新しい順に。
   assert.match(render, /function versionsOf\(s: Store, d: Deliverable\): Deliverable\[\]/);
-  assert.match(render, /s\.deliverables\.filter\(o => groupKey\(o\) === groupKey\(d\)\)\.sort\(\(a, b\) => b\.id - a\.id\)/, "newest first");
+  assert.match(render, /d\.cardId != null\s*\?\s*s\.deliverables\.filter\(o => o\.cardId === d\.cardId\)/,
+    "a linked deliverable lists every attachment of its card");
+  assert.match(render, /: s\.deliverables\.filter\(o => groupKey\(o\) === groupKey\(d\)\)/, "an orphan still groups by filename");
+  assert.match(render, /return same\.sort\(\(a, b\) => b\.id - a\.id\);/, "newest first");
   assert.match(render, /el\('span', 'chip rv-vers', '最新'\)/, "the newest version is marked");
   // 履歴: その成果物の deliverable.* だけを古い順に、右ペインと同じ行部品で。
   assert.match(render, /function deliverableEventsOf\(s: Store, id: number\): TimelineEvent\[\]/);
