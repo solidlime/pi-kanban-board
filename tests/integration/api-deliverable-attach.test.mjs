@@ -113,3 +113,21 @@ test("deliverable: POST/PATCH meta の archived を保存して戻せる", async
   assert.equal(off.status, 200);
   assert.equal(off.data.deliverable.meta.archived, false);
 });
+
+
+// #87: adding a deliverable through HTTP clears the linked card's verdict and leaves a card.updated event.
+test("deliverable: POST clears the linked card verdict", async (t) => {
+  const { call } = await startTestServer(t, "kb-deliv-verdict-");
+  assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
+  const card = await call("POST", "/api/cards", { project: "att", title: "判定つき", labels: ["review:qa", "pass"] });
+  assert.equal(card.status, 201);
+  const cardId = card.data.card.id;
+  const made = await call("POST", "/api/deliverables", { project: "att", title: "clip.mp4", cardId });
+  assert.equal(made.status, 201);
+  const board = await call("GET", "/api/board?project=att");
+  assert.deepEqual(board.data.cards.find((c) => c.id === cardId).labels, ["review:qa"], "HTTP add resets verdict labels only");
+  const timeline = await call("GET", "/api/timeline?project=att");
+  const ev = timeline.data.events.find((e) => e.entityType === "card" && e.kind === "card.updated" && e.entityId.endsWith("#" + cardId));
+  assert.ok(ev, "card.updated event recorded");
+  assert.deepEqual(ev.payload.patches, ["labels"]);
+});

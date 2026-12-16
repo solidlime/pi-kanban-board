@@ -129,6 +129,17 @@ test("#86 deliverable の説明と引数に cardId・verdict・comment を書く
 	}
 });
 
+// #87: adding or reparenting a deliverable resets the card verdict.
+test("#87 deliverable の説明にカード判定リセットを書く", () => {
+	const v2 = readFileSync(fileURLToPath(new URL("../extensions/kanban-v2.ts", import.meta.url)), "utf8");
+	for (const [name, src] of [["v1", SOURCE], ["v2", v2]]) {
+		const start = src.indexOf('name: "deliverable"');
+		assert.ok(start > 0, name + " に deliverable ツールが無い");
+		const block = src.slice(start, src.indexOf("async execute(", start));
+		assert.match(block, /Adding or reparenting a deliverable resets that card's verdict to unjudged/, name + " にカード判定リセットの説明が無い");
+	}
+});
+
 test("#84 kanban の blocked にカード側フィールド名 blockedReason を注記する", () => {
 	const v2 = readFileSync(fileURLToPath(new URL("../extensions/kanban-v2.ts", import.meta.url)), "utf8");
 	const v2Start = v2.indexOf("parameters: Type.Object({");

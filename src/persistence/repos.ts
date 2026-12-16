@@ -11,7 +11,7 @@ import type { EntityType, EventKind, TimelineEvent } from "../shared/events.js";
 import type { DependencyType } from "../core/dependency.js";
 import type { DigestInput } from "../core/digest.js";
 import { DomainError } from "../shared/errors.js";
-import { isDroppedVerdict, normalizeVerdictMeta } from "../core/verdict.js";
+import { isDroppedVerdict, isVerdict, normalizeVerdictMeta } from "../core/verdict.js";
 import type { Db } from "./db.js";
 import { all, one, run, withTx } from "./db.js";
 
@@ -480,6 +480,22 @@ export function listDependencies(db: Db, projectId: ProjectId, cardId?: EntityId
 // A deliverable is a project-owned output row; `cardId` links it to the card it came from.
 // The FK is ON DELETE SET NULL, so deleting a card keeps the deliverable and drops the link.
 
+/** Clear a card's verdict labels in the caller's tx; no-op (and no event) when it had none. */
+function clearCardVerdictInTx(db: Db, projectId: ProjectId, cardId: EntityId, actor: string, at: string): void {
+  const cur = getCard(db, projectId, cardId);
+  if (!cur) return;
+  const labels = cur.labels ?? [];
+  const next = labels.filter(l => !isVerdict(l));
+  if (next.length === labels.length) return;
+  const version = cur.version + 1;
+  run(db, "UPDATE card SET labels_json = ?, updated_at = ?, version = ? WHERE project_id = ? AND id = ?",
+    JSON.stringify(next), at, version, projectId, cardId);
+  appendTimeline(db, {
+    projectId, entityType: "card", entityId: formatCid({ projectId, id: cardId }),
+    kind: "card.updated", actor, payload: { patches: ["labels"], version }, at
+  });
+}
+
 export interface CreateDeliverableInput {
   projectId: ProjectId; title: string; ref?: string; kind?: string; cardId?: EntityId | null;
   meta?: Record<string, unknown>;
@@ -505,6 +521,9 @@ export function createDeliverable(db: Db, input: CreateDeliverableInput, actor =
       kind: "deliverable.created", actor,
       payload: { id, title: input.title.trim(), kind: input.kind || "note", cardId: input.cardId ?? null }, at
     });
+    if (input.cardId !== undefined && input.cardId !== null) {
+      clearCardVerdictInTx(db, input.projectId, input.cardId, actor, at);
+    }
     return toDeliverable(row);
   });
 }
@@ -546,6 +565,9 @@ export function updateDeliverable(db: Db, projectId: ProjectId, id: EntityId, pa
       projectId, entityType: "deliverable", entityId: formatCid({ projectId, id }),
       kind: "deliverable.updated", actor, payload: { id, patches: Object.keys(patch) }, at
     });
+    if (patch.cardId !== undefined && patch.cardId !== null && patch.cardId !== cur.cardId) {
+      clearCardVerdictInTx(db, projectId, patch.cardId, actor, at);
+    }
     return getDeliverable(db, projectId, id)!;
   });
 }

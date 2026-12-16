@@ -27,6 +27,7 @@ process.env.KANBAN_PORT = String(
 );
 
 const A = await import("../../src/agent/adapter.ts");
+const R = await import("../../src/persistence/repos.ts");
 
 // A cwd that is not a git repo: the project is its own basename.
 const cwd = path.join(root, "demo-repo");
@@ -365,6 +366,67 @@ test("deliverable edit: cardId reparent/clear, verdict/comment set and clear, mi
   const invalid = await A.executeDeliverable({ action: "edit", project: p, id: d.id, verdict: "hold" }, env);
   assert.equal(invalid.ok, false, "未知の verdict が通ってしまう");
   assert.match(invalid.text, /verdict/);
+});
+
+test("#87 deliverable add/edit clears the linked card verdict", async () => {
+  const p = "verdict-reset";
+  const addCard = async (title, labels) => {
+    const out = await A.executeKanban({ action: "add", project: p, text: title, labels }, env);
+    assert.equal(out.ok, true, out.text);
+    return out.details.cards.find((c) => c.title === title);
+  };
+  const labelsOf = async (id) => {
+    const out = await A.executeKanban({ action: "list", project: p }, env);
+    return out.details.cards.find((c) => c.id === id).labels;
+  };
+  const rt = await A.kanbanRuntime();
+  assert.ok(rt.db, "v2 db expected");
+  const cardUpdates = (id) => R.listTimeline(rt.db, p, { limit: 1000 })
+    .filter((e) => e.entityType === "card" && e.kind === "card.updated" && e.entityId.endsWith("#" + id));
+
+  // Verdict labels are bare values (pass/retake/final/abort), alongside unrelated labels.
+  const passCard = await addCard("pass card", "review:qa, pass");
+  assert.equal(passCard.labels.includes("pass"), true);
+  const added = await A.executeDeliverable({
+    action: "add", project: p, text: "proof-pass", cardId: passCard.id, verdict: "pass",
+  }, env);
+  assert.equal(added.ok, true, added.text);
+  assert.deepEqual(await labelsOf(passCard.id), ["review:qa"], "adding a deliverable clears the card verdict and keeps other labels");
+  const passEvents = cardUpdates(passCard.id);
+  assert.equal(passEvents.length, 1, "card verdict reset appends one card.updated event");
+  assert.deepEqual(passEvents[0].payload.patches, ["labels"], "event records the labels patch");
+  const passDeliv = added.details.deliverables.find((d) => d.title === "proof-pass");
+  assert.equal(passDeliv.meta?.verdict, "pass", "the deliverable's own verdict stays independent");
+
+  const finalCard = await addCard("final card", "review:qa, final");
+  const addedFinal = await A.executeDeliverable({ action: "add", project: p, text: "proof-final", cardId: finalCard.id }, env);
+  assert.equal(addedFinal.ok, true, addedFinal.text);
+  assert.deepEqual(await labelsOf(finalCard.id), ["review:qa"], "final is also cleared");
+
+  const plainCard = await addCard("no verdict", "review:qa");
+  const before = cardUpdates(plainCard.id).length;
+  const addedPlain = await A.executeDeliverable({ action: "add", project: p, text: "proof-plain", cardId: plainCard.id }, env);
+  assert.equal(addedPlain.ok, true, addedPlain.text);
+  assert.deepEqual(await labelsOf(plainCard.id), ["review:qa"], "labels stay untouched when there is no verdict");
+  assert.equal(cardUpdates(plainCard.id).length, before, "no card.updated event when there is no verdict to clear");
+
+  const src = await addCard("source", "pass");
+  const dst = await addCard("destination", "final");
+  const loose = await A.executeDeliverable({ action: "add", project: p, text: "loose" }, env);
+  assert.equal(loose.ok, true, loose.text);
+  const looseId = loose.details.deliverables.find((d) => d.title === "loose").id;
+  const toDst = await A.executeDeliverable({ action: "edit", project: p, id: looseId, cardId: dst.id }, env);
+  assert.equal(toDst.ok, true, toDst.text);
+  assert.deepEqual(await labelsOf(dst.id), [], "reparent clears the destination card verdict");
+  assert.deepEqual(await labelsOf(src.id), ["pass"], "reparent leaves the source card verdict alone");
+
+  const restored = await A.executeKanban({ action: "edit", project: p, id: dst.id, labels: "review:qa, pass" }, env);
+  assert.equal(restored.ok, true, restored.text);
+  const beforeClear = cardUpdates(dst.id).length;
+  const cleared = await A.executeDeliverable({ action: "edit", project: p, id: looseId, cardId: 0 }, env);
+  assert.equal(cleared.ok, true, cleared.text);
+  assert.deepEqual(await labelsOf(dst.id), ["review:qa", "pass"], "detaching does not clear any verdict");
+  assert.equal(cardUpdates(dst.id).length, beforeClear, "detaching appends no card.updated event");
 });
 
 test("injection: bounded, board-scoped, and it never carries the token", async () => {
