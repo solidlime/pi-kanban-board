@@ -31,6 +31,21 @@ export function metaVerdict(meta: Record<string, unknown> | undefined): Verdict 
   return isVerdict(v) ? v : null;
 }
 
+/** ラベルから既存の verdict を全部外し、next があれば末尾に足す（他のラベルの順序は保つ）。 */
+export function replaceLabelsVerdict(labels: readonly string[], next: Verdict | null): string[] {
+  const out = labels.filter(l => !isVerdict(l));
+  if (next !== null) out.push(next);
+  return out;
+}
+
+/** meta のコピーを返し、verdict を next に合わせる（null は verdict キーを削除）。他キーは保持。 */
+export function withMetaVerdict(meta: Record<string, unknown>, next: Verdict | null): Record<string, unknown> {
+  const out = { ...meta };
+  if (next === null) delete out.verdict;
+  else out.verdict = next;
+  return out;
+}
+
 /**
  * 中止(abort) の自動アーカイブ。判定が変わっていなければ meta をそのまま返す
  * （中止中に手で戻した archived=false を再強制しない）。変わったときだけ新しい meta を返す。

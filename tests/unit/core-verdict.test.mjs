@@ -86,3 +86,27 @@ test("applyAbortArchive: 中止で archived=true、中止解除で archived===tr
   applyAbortArchive(null, "abort", input);
   assert.deepEqual(input, { verdict: "abort" });
 });
+
+test("replaceLabelsVerdict: 既存の verdict ラベルを全部外し、next を末尾に足す", async () => {
+  const { replaceLabelsVerdict } = await import("../../src/core/verdict.ts");
+  assert.deepEqual(replaceLabelsVerdict([], "pass"), ["pass"]);
+  assert.deepEqual(replaceLabelsVerdict(["review:qa", "retake"], "final"), ["review:qa", "final"]);
+  assert.deepEqual(replaceLabelsVerdict(["pass", "review:qa", "retake"], "spin"), ["review:qa", "spin"], "非 verdict の順序を保つ");
+  assert.deepEqual(replaceLabelsVerdict(["review:qa", "pass", "retake"], null), ["review:qa"], "null で全 verdict を外す");
+  assert.deepEqual(replaceLabelsVerdict(["pass", "abort"], "abort"), ["abort"], "重複も 1 個に");
+  const input = ["review:qa", "pass"];
+  replaceLabelsVerdict(input, "final");
+  assert.deepEqual(input, ["review:qa", "pass"], "入力を破壊しない");
+});
+
+test("withMetaVerdict: コピーを返し、null で verdict を消し、他キーは保持する", async () => {
+  const { withMetaVerdict } = await import("../../src/core/verdict.ts");
+  const input = { verdict: "pass", comment: "keep", archived: true };
+  const next = withMetaVerdict(input, "abort");
+  assert.deepEqual(next, { verdict: "abort", comment: "keep", archived: true });
+  assert.deepEqual(input, { verdict: "pass", comment: "keep", archived: true }, "入力を破壊しない");
+  assert.deepEqual(withMetaVerdict(input, null), { comment: "keep", archived: true }, "null で verdict キーを削除");
+  assert.deepEqual(withMetaVerdict({}, null), {}, "verdict が無ければ空のまま");
+  const cleared = withMetaVerdict({ verdict: null, note: "x" }, null);
+  assert.equal("verdict" in cleared, false, "null 値の verdict キーも消す");
+});

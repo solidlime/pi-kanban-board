@@ -2,6 +2,7 @@
 // applied inside a transaction; the applied version lives in kv_meta.schema_version.
 import type { Db } from "./db.js";
 import { all, one, run, withTx } from "./db.js";
+import { metaVerdict, replaceLabelsVerdict, verdictOfLabels, withMetaVerdict } from "../core/verdict.js";
 
 export interface Migration { version: number; name: string; up: (db: Db) => void }
 
@@ -221,6 +222,46 @@ WHERE json_extract(meta_json, '$.verdict') = 'abort'
   AND json_type(meta_json, '$.archived') IS NULL;
 `;
 
+// v7 makes the card's verdict label the single truth: deliverables linked to a card follow it.
+// A card with no verdict label adopts the newest deliverable's meta.verdict. No version/updated_at
+// bump and no timeline event — this is a repair of divergent rows, not a user edit.
+function upV7(db: Db): void {
+  const parseObj = (raw: string): Record<string, unknown> => {
+    try {
+      const v = JSON.parse(raw) as unknown;
+      return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+    } catch { return {}; }
+  };
+  const parseLabels = (raw: string): string[] => {
+    try {
+      const v = JSON.parse(raw) as unknown;
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    } catch { return []; }
+  };
+  const cards = all<{ project_id: string; id: number; labels_json: string }>(db,
+    "SELECT project_id, id, labels_json FROM card ORDER BY project_id, id");
+  for (const c of cards) {
+    const delivs = all<{ id: number; meta_json: string }>(db,
+      "SELECT id, meta_json FROM deliverable WHERE project_id = ? AND card_id = ? ORDER BY id ASC", c.project_id, c.id);
+    if (delivs.length === 0) continue;
+    const labels = parseLabels(c.labels_json);
+    const labelsV = verdictOfLabels(labels);
+    const newest = delivs[delivs.length - 1];
+    const truth = labelsV ?? metaVerdict(parseObj(newest.meta_json));
+    if (labelsV === null && truth !== null) {
+      run(db, "UPDATE card SET labels_json = ? WHERE project_id = ? AND id = ?",
+        JSON.stringify(replaceLabelsVerdict(labels, truth)), c.project_id, c.id);
+    }
+    for (const d of delivs) {
+      const meta = parseObj(d.meta_json);
+      const nextMeta = withMetaVerdict(meta, truth);
+      if (JSON.stringify(nextMeta) === JSON.stringify(meta)) continue;
+      run(db, "UPDATE deliverable SET meta_json = ? WHERE project_id = ? AND id = ?",
+        JSON.stringify(nextMeta), c.project_id, d.id);
+    }
+  }
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "v1-schema", up: (db) => { db.exec(V1); } },
   { version: 2, name: "v2-extras", up: (db) => { db.exec(V2); } },
@@ -228,6 +269,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 4, name: "v4-running-default", up: (db) => { db.exec(V4); } },
   { version: 5, name: "v5-card-handover", up: (db) => { db.exec(V5); } },
   { version: 6, name: "v6-abort-auto-archive", up: (db) => { db.exec(V6); } },
+  { version: 7, name: "v7-verdict-sync", up: upV7 },
 ];
 
 export const SCHEMA_VERSION_KEY = "schema_version";

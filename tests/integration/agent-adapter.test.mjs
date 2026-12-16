@@ -336,7 +336,7 @@ test("deliverable edit: cardId reparent/clear, verdict/comment set and clear, mi
   assert.equal(reparent.ok, true, reparent.text);
   d = (await A.executeDeliverable({ action: "list", project: p }, env)).details.deliverables.find((x) => x.id === d.id);
   assert.equal(d.cardId, id2, "edit で紐付けが付け替わらない");
-  assert.equal(d.meta?.verdict, "pass", "紐付け変更で meta.verdict が消えた");
+  assert.equal(d.meta?.verdict, undefined, "紐付け変更で移動先カードの判定リセットに伴い meta.verdict も消える");
   assert.equal(d.meta?.comment, "first memo", "紐付け変更で meta.comment が消えた");
 
   const missing = await A.executeDeliverable({ action: "edit", project: p, id: d.id, cardId: 9999 }, env);
@@ -395,9 +395,9 @@ test("#87 deliverable add/edit clears the linked card verdict", async () => {
     action: "add", project: p, text: "proof-pass", cardId: passCard.id, verdict: "pass",
   }, env);
   assert.equal(added.ok, true, added.text);
-  assert.deepEqual(await labelsOf(passCard.id), ["review:qa"], "adding a deliverable clears the card verdict and keeps other labels");
+  assert.deepEqual(await labelsOf(passCard.id), ["review:qa", "pass"], "adding a deliverable with a verdict clears then adopts that verdict");
   const passEvents = cardUpdates(passCard.id);
-  assert.equal(passEvents.length, 1, "card verdict reset appends one card.updated event");
+  assert.equal(passEvents.length, 2, "card verdict reset + adopted verdict append card.updated events");
   assert.deepEqual(passEvents[0].payload.patches, ["labels"], "event records the labels patch");
   const passDeliv = added.details.deliverables.find((d) => d.title === "proof-pass");
   assert.equal(passDeliv.meta?.verdict, "pass", "the deliverable's own verdict stays independent");
@@ -741,9 +741,14 @@ test("#90 deliverable list: grouped by verdict/archive, limit 0 flat, invalid li
     const out = await A.executeDeliverable({ action: "add", project: p, text: `item-${i}`, cardId }, env);
     assert.equal(out.ok, true, out.text);
   }
+  const rt = await A.kanbanRuntime();
+  const { run } = await import("../../src/persistence/db.ts");
   const set = async (id, patch) => {
-    const out = await A.executeDeliverable({ action: "edit", project: p, id, ...patch }, env);
-    assert.equal(out.ok, true, out.text);
+    const cur = R.getDeliverable(rt.db, p, id);
+    const next = { ...cur.meta, ...patch };
+    if (patch.verdict === "abort") next.archived = true;
+    run(rt.db, "UPDATE deliverable SET meta_json = ? WHERE project_id = ? AND id = ?",
+      JSON.stringify(next), p, id);
   };
   // 1-8 pending, 9-11 retake, 12-22 final, 23 pass, 24 abort, 25 archived.
   for (const id of [9, 10, 11]) await set(id, { verdict: "retake" });
@@ -823,9 +828,12 @@ test("#93 deliverable list: spin is its own bucket with the retake truncation ru
     const out = await A.executeDeliverable({ action: "add", project: p, text: `spin-${i}`, cardId }, env);
     assert.equal(out.ok, true, out.text);
   }
+  const rt = await A.kanbanRuntime();
+  const { run } = await import("../../src/persistence/db.ts");
   for (const id of [2, 3, 4, 5]) {
-    const out = await A.executeDeliverable({ action: "edit", project: p, id, verdict: "spin" }, env);
-    assert.equal(out.ok, true, out.text);
+    const cur = R.getDeliverable(rt.db, p, id);
+    run(rt.db, "UPDATE deliverable SET meta_json = ? WHERE project_id = ? AND id = ?",
+      JSON.stringify({ ...cur.meta, verdict: "spin" }), p, id);
   }
   const row = (id) => `#${id} spin-${id} card:#${cardId} verdict:spin`;
   const def = await A.executeDeliverable({ action: "list", project: p }, env);

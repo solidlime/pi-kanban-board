@@ -72,7 +72,7 @@ test("updateCard: ラベルが abort になると紐付く成果物をアーカ�
   assert.equal(P.getDeliverable(db, "arch-card", otherLinked.id).meta.archived, undefined, "別カードは触らない");
 
   const tl = P.listTimeline(db, "arch-card");
-  const ev = tl.find(e => e.entityType === "deliverable" && e.entityId === "arch-card#" + linked.id && e.kind === "deliverable.updated");
+  const ev = tl.filter(e => e.entityType === "deliverable" && e.entityId === "arch-card#" + linked.id && e.kind === "deliverable.updated").at(-1);
   assert.ok(ev, "deliverable.updated が同じ tx で出る");
   assert.deepEqual(ev.payload, { id: linked.id, patches: ["meta"] });
   assert.equal(ev.actor, "ui");

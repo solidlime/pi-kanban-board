@@ -11,7 +11,7 @@ import type { EntityType, EventKind, TimelineEvent } from "../shared/events.js";
 import type { DependencyType } from "../core/dependency.js";
 import type { DigestInput } from "../core/digest.js";
 import { DomainError } from "../shared/errors.js";
-import { applyAbortArchive, isDroppedVerdict, isVerdict, metaVerdict, normalizeVerdictMeta, verdictOfLabels } from "../core/verdict.js";
+import { applyAbortArchive, isDroppedVerdict, metaVerdict, normalizeVerdictMeta, replaceLabelsVerdict, verdictOfLabels, withMetaVerdict, type Verdict } from "../core/verdict.js";
 import type { Db } from "./db.js";
 import { all, one, run, withTx } from "./db.js";
 
@@ -367,6 +367,9 @@ export function updateCard(db: Db, projectId: ProjectId, id: EntityId, patch: Up
     checkVersion(cur, opts.expectedVersion);
     const bump = opts.touch !== false;
     const at = nowIso();
+    const labels = patch.labels === undefined
+      ? (cur.labels ?? [])
+      : replaceLabelsVerdict(patch.labels, verdictOfLabels(patch.labels));
     run(db,
       `UPDATE card SET title = ?, body = ?, handover = ?, priority = ?, owner = ?, due = ?, estimate = ?, blocked_reason = ?,
         labels_json = ?, session_id = ?, commit_sha = ?, ref = ?, updated_at = ?, version = version + ?
@@ -376,7 +379,7 @@ export function updateCard(db: Db, projectId: ProjectId, id: EntityId, patch: Up
       patch.due === undefined ? (cur.due ?? null) : patch.due,
       patch.estimate === undefined ? (cur.estimate ?? null) : patch.estimate,
       patch.blockedReason === undefined ? (cur.blockedReason ?? null) : patch.blockedReason,
-      JSON.stringify(patch.labels ?? cur.labels ?? []),
+      JSON.stringify(labels),
       patch.sessionId === undefined ? (cur.sessionId ?? null) : patch.sessionId,
       patch.commit === undefined ? (cur.commit ?? null) : patch.commit,
       patch.ref === undefined ? (cur.ref ?? null) : patch.ref,
@@ -388,22 +391,9 @@ export function updateCard(db: Db, projectId: ProjectId, id: EntityId, patch: Up
     });
     if (patch.labels !== undefined) {
       const oldV = verdictOfLabels(cur.labels);
-      const newV = verdictOfLabels(patch.labels);
+      const newV = verdictOfLabels(labels);
       if (oldV !== newV) {
-        const actor = opts.actor ?? "system";
-        const rows = all<{ id: number; meta_json: string }>(db,
-          "SELECT id, meta_json FROM deliverable WHERE project_id = ? AND card_id = ?", projectId, id);
-        for (const row of rows) {
-          const meta = parseJson<Record<string, unknown>>(row.meta_json, {});
-          const nextMeta = applyAbortArchive(oldV, newV, meta);
-          if (nextMeta === meta) continue;
-          run(db, "UPDATE deliverable SET meta_json = ?, updated_at = ? WHERE project_id = ? AND id = ?",
-            JSON.stringify(nextMeta), at, projectId, row.id);
-          appendTimeline(db, {
-            projectId, entityType: "deliverable", entityId: formatCid({ projectId, id: row.id }),
-            kind: "deliverable.updated", actor, payload: { id: row.id, patches: ["meta"] }, at
-          });
-        }
+        syncCardDeliverablesInTx(db, projectId, id, oldV, newV, opts.actor ?? "system", at);
       }
     }
     return next;
@@ -503,20 +493,57 @@ export function listDependencies(db: Db, projectId: ProjectId, cardId?: EntityId
 // A deliverable is a project-owned output row; `cardId` links it to the card it came from.
 // The FK is ON DELETE SET NULL, so deleting a card keeps the deliverable and drops the link.
 
-/** Clear a card's verdict labels in the caller's tx; no-op (and no event) when it had none. */
+/** 紐付く全成果物の meta.verdict を nextV に揃える（変化した行だけ更新 + deliverable.updated）。 */
+function syncCardDeliverablesInTx(
+  db: Db, projectId: ProjectId, cardId: EntityId,
+  prevV: Verdict | null, nextV: Verdict | null, actor: string, at: string
+): void {
+  const rows = all<{ id: number; meta_json: string }>(db,
+    "SELECT id, meta_json FROM deliverable WHERE project_id = ? AND card_id = ?", projectId, cardId);
+  for (const row of rows) {
+    const meta = parseJson<Record<string, unknown>>(row.meta_json, {});
+    const nextMeta = applyAbortArchive(prevV, nextV, withMetaVerdict(meta, nextV));
+    if (JSON.stringify(nextMeta) === JSON.stringify(meta)) continue;
+    run(db, "UPDATE deliverable SET meta_json = ?, updated_at = ? WHERE project_id = ? AND id = ?",
+      JSON.stringify(nextMeta), at, projectId, row.id);
+    appendTimeline(db, {
+      projectId, entityType: "deliverable", entityId: formatCid({ projectId, id: row.id }),
+      kind: "deliverable.updated", actor, payload: { id: row.id, patches: ["meta"] }, at
+    });
+  }
+}
+
+/**
+ * Clear a card's verdict labels and its linked deliverables' meta.verdict in the caller's tx.
+ * archived は触らない（判定リセットであって中止解除ではない）。
+ */
 function clearCardVerdictInTx(db: Db, projectId: ProjectId, cardId: EntityId, actor: string, at: string): void {
   const cur = getCard(db, projectId, cardId);
   if (!cur) return;
   const labels = cur.labels ?? [];
-  const next = labels.filter(l => !isVerdict(l));
-  if (next.length === labels.length) return;
-  const version = cur.version + 1;
-  run(db, "UPDATE card SET labels_json = ?, updated_at = ?, version = ? WHERE project_id = ? AND id = ?",
-    JSON.stringify(next), at, version, projectId, cardId);
-  appendTimeline(db, {
-    projectId, entityType: "card", entityId: formatCid({ projectId, id: cardId }),
-    kind: "card.updated", actor, payload: { patches: ["labels"], version }, at
-  });
+  const next = replaceLabelsVerdict(labels, null);
+  if (next.length !== labels.length) {
+    const version = cur.version + 1;
+    run(db, "UPDATE card SET labels_json = ?, updated_at = ?, version = ? WHERE project_id = ? AND id = ?",
+      JSON.stringify(next), at, version, projectId, cardId);
+    appendTimeline(db, {
+      projectId, entityType: "card", entityId: formatCid({ projectId, id: cardId }),
+      kind: "card.updated", actor, payload: { patches: ["labels"], version }, at
+    });
+  }
+  const rows = all<{ id: number; meta_json: string }>(db,
+    "SELECT id, meta_json FROM deliverable WHERE project_id = ? AND card_id = ?", projectId, cardId);
+  for (const row of rows) {
+    const meta = parseJson<Record<string, unknown>>(row.meta_json, {});
+    const nextMeta = withMetaVerdict(meta, null);
+    if (JSON.stringify(nextMeta) === JSON.stringify(meta)) continue;
+    run(db, "UPDATE deliverable SET meta_json = ?, updated_at = ? WHERE project_id = ? AND id = ?",
+      JSON.stringify(nextMeta), at, projectId, row.id);
+    appendTimeline(db, {
+      projectId, entityType: "deliverable", entityId: formatCid({ projectId, id: row.id }),
+      kind: "deliverable.updated", actor, payload: { id: row.id, patches: ["meta"] }, at
+    });
+  }
 }
 
 export interface CreateDeliverableInput {
@@ -547,6 +574,19 @@ export function createDeliverable(db: Db, input: CreateDeliverableInput, actor =
     });
     if (input.cardId !== undefined && input.cardId !== null) {
       clearCardVerdictInTx(db, input.projectId, input.cardId, actor, at);
+      const newV = metaVerdict(input.meta);
+      if (newV !== null) {
+        const card = getCard(db, input.projectId, input.cardId)!;
+        const labels = replaceLabelsVerdict(card.labels ?? [], newV);
+        const version = card.version + 1;
+        run(db, "UPDATE card SET labels_json = ?, updated_at = ?, version = ? WHERE project_id = ? AND id = ?",
+          JSON.stringify(labels), at, version, input.projectId, input.cardId);
+        appendTimeline(db, {
+          projectId: input.projectId, entityType: "card", entityId: formatCid({ projectId: input.projectId, id: input.cardId }),
+          kind: "card.updated", actor, payload: { patches: ["labels"], version }, at
+        });
+        syncCardDeliverablesInTx(db, input.projectId, input.cardId, null, newV, actor, at);
+      }
     }
     return toDeliverable(row);
   });
@@ -579,12 +619,13 @@ export function updateDeliverable(db: Db, projectId: ProjectId, id: EntityId, pa
     const title = patch.title === undefined ? cur.title : patch.title.trim();
     if (title === "") throw new DomainError("VALIDATION", "title is required");
     const at = nowIso();
+    const writtenMeta = patch.meta ? applyAbortArchive(metaVerdict(cur.meta), metaVerdict(patch.meta), patch.meta) : (cur.meta ?? {});
     run(db,
       `UPDATE deliverable SET title = ?, ref = ?, kind = ?, card_id = ?, meta_json = ?, updated_at = ?
        WHERE project_id = ? AND id = ?`,
       title, patch.ref ?? cur.ref, patch.kind ?? cur.kind,
       patch.cardId === undefined ? (cur.cardId ?? null) : patch.cardId,
-      JSON.stringify(patch.meta ? applyAbortArchive(metaVerdict(cur.meta), metaVerdict(patch.meta), patch.meta) : (cur.meta ?? {})),
+      JSON.stringify(writtenMeta),
       at, projectId, id);
     appendTimeline(db, {
       projectId, entityType: "deliverable", entityId: formatCid({ projectId, id }),
@@ -592,6 +633,27 @@ export function updateDeliverable(db: Db, projectId: ProjectId, id: EntityId, pa
     });
     if (patch.cardId !== undefined && patch.cardId !== null && patch.cardId !== cur.cardId) {
       clearCardVerdictInTx(db, projectId, patch.cardId, actor, at);
+    }
+    if (patch.meta) {
+      const cardId = patch.cardId === undefined ? (cur.cardId ?? null) : patch.cardId;
+      if (cardId !== null) {
+        const card = getCard(db, projectId, cardId);
+        if (card) {
+          const oldCardV = verdictOfLabels(card.labels);
+          const newV = metaVerdict(writtenMeta);
+          if (oldCardV !== newV) {
+            const labels = replaceLabelsVerdict(card.labels ?? [], newV);
+            const version = card.version + 1;
+            run(db, "UPDATE card SET labels_json = ?, updated_at = ?, version = ? WHERE project_id = ? AND id = ?",
+              JSON.stringify(labels), at, version, projectId, cardId);
+            appendTimeline(db, {
+              projectId, entityType: "card", entityId: formatCid({ projectId, id: cardId }),
+              kind: "card.updated", actor, payload: { patches: ["labels"], version }, at
+            });
+            syncCardDeliverablesInTx(db, projectId, cardId, oldCardV, newV, actor, at);
+          }
+        }
+      }
     }
     return getDeliverable(db, projectId, id)!;
   });
