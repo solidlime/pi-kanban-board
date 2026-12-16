@@ -3076,6 +3076,15 @@ function field(label, input) {
   wrap.append(el4("span", "f-l", label), input);
   return wrap;
 }
+function metaRow(label, value) {
+  const wrap = el4("div", "f");
+  wrap.append(el4("span", "f-l", label), value);
+  return wrap;
+}
+function dateText(iso) {
+  if (!iso) return "\u306A\u3057";
+  return iso.slice(0, 16).replace("T", " ");
+}
 var SESSION_LIST_ID = "kb-session-names";
 function sessionLabelOf(s) {
   return `${s.name}\uFF08id:${s.id.slice(0, 8)}\uFF09`;
@@ -3173,6 +3182,10 @@ function mountDetail(root2, h) {
   sessionPick.setAttribute("list", SESSION_LIST_ID);
   const sessionOpts = el4("datalist");
   sessionOpts.id = SESSION_LIST_ID;
+  const metaSession = el4("span");
+  const metaUpdated = el4("span");
+  const metaMoved = el4("span");
+  const metaCommit = el4("span");
   const grid = el4("div", "d-grid");
   grid.append(
     field("\u30BF\u30A4\u30C8\u30EB", title),
@@ -3182,7 +3195,11 @@ function mountDetail(root2, h) {
     field("\u30D6\u30ED\u30C3\u30AF\u7406\u7531", blocked),
     field("\u30BB\u30C3\u30B7\u30E7\u30F3", sessionPick),
     field("\u672C\u6587", body),
-    field("\u5F15\u304D\u7D99\u304E\u30E1\u30E2", handover)
+    field("\u5F15\u304D\u7D99\u304E\u30E1\u30E2", handover),
+    metaRow("\u30BB\u30C3\u30B7\u30E7\u30F3", metaSession),
+    metaRow("\u66F4\u65B0", metaUpdated),
+    metaRow("\u79FB\u52D5", metaMoved),
+    metaRow("commit", metaCommit)
   );
   grid.append(accHint, sessionOpts);
   const depSec = el4("section", "d-sec");
@@ -3593,6 +3610,14 @@ function mountDetail(root2, h) {
     const actor = lastActorOf(card);
     actorLine.hidden = actor === null;
     actorLine.textContent = actor === null ? "" : `\u6700\u7D42\u66F4\u65B0\u8005: ${actor}`;
+    const sid = card.sessionId ?? null;
+    metaSession.textContent = sid ? sid.slice(0, 8) + "\u2026" : "\u306A\u3057";
+    metaSession.title = sid ?? "";
+    metaUpdated.textContent = dateText(card.updatedAt);
+    metaMoved.textContent = dateText(card.movedAt);
+    const commit = card.commit ?? null;
+    metaCommit.textContent = commit ? commit.slice(0, 7) : "\u306A\u3057";
+    metaCommit.title = commit ?? "";
     const progress = acceptanceProgress(body.value);
     accHint.textContent = progress.total ? `\u53D7\u3051\u5165\u308C\u6761\u4EF6: ${progress.done}/${progress.total}${progress.done === progress.total ? " \u2713" : ""}` : "\u53D7\u3051\u5165\u308C\u6761\u4EF6: \u306A\u3057\uFF08- [ ] \u3067\u8FFD\u52A0\u3067\u304D\u308B\uFF09";
     renderDeps(s, card);

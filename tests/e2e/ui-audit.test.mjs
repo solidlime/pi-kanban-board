@@ -242,3 +242,19 @@ test("#81 全体タブの停滞バッジは movedAt 優先・2日境界・行に
   assert.match(css, /\.ov-lead\{min-width:0;display:flex;flex-direction:column;gap:4px\}/);
   assert.match(css, /\.ov-stales\{display:flex;gap:4px;flex-wrap:wrap\}/);
 });
+
+// #82: card detail read-only metadata rows (session/updated/moved/commit) with short display + full title.
+test("#82 カード詳細の作業中メタ行", () => {
+  assert.match(detail, /function metaRow\(label: string, value: HTMLElement\): HTMLElement \{/);
+  assert.match(detail, /function dateText\(iso: string \| null \| undefined\): string \{\s*if \(!iso\) return 'なし';\s*return iso\.slice\(0, 16\)\.replace\('T', ' '\);\s*\}/);
+  assert.match(detail, /metaRow\('セッション', metaSession\)/);
+  assert.match(detail, /metaRow\('更新', metaUpdated\)/);
+  assert.match(detail, /metaRow\('移動', metaMoved\)/);
+  assert.match(detail, /metaRow\('commit', metaCommit\)/);
+  assert.match(detail, /metaSession\.textContent = sid \? sid\.slice\(0, 8\) \+ '…' : 'なし';/);
+  assert.match(detail, /metaSession\.title = sid \?\? '';/);
+  assert.match(detail, /metaUpdated\.textContent = dateText\(card\.updatedAt\);/);
+  assert.match(detail, /metaMoved\.textContent = dateText\(card\.movedAt\);/);
+  assert.match(detail, /metaCommit\.textContent = commit \? commit\.slice\(0, 7\) : 'なし';/);
+  assert.match(detail, /metaCommit\.title = commit \?\? '';/);
+});

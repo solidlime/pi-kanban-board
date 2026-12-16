@@ -56,6 +56,19 @@ function field(label: string, input: HTMLElement): HTMLElement {
   return wrap;
 }
 
+/** Read-only metadata row, same label/value styling as the editable fields. */
+function metaRow(label: string, value: HTMLElement): HTMLElement {
+  const wrap = el('div', 'f');
+  wrap.append(el('span', 'f-l', label), value);
+  return wrap;
+}
+
+/** ISO timestamp as YYYY-MM-DD HH:mm; missing value reads as なし. */
+function dateText(iso: string | null | undefined): string {
+  if (!iso) return 'なし';
+  return iso.slice(0, 16).replace('T', ' ');
+}
+
 const SESSION_LIST_ID = 'kb-session-names';
 
 /** What a candidate looks like: its own name plus the id's head, so same-named sessions stay apart. */
@@ -167,6 +180,10 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
   sessionPick.setAttribute('list', SESSION_LIST_ID);
   const sessionOpts = el('datalist');
   sessionOpts.id = SESSION_LIST_ID;
+  const metaSession = el('span');
+  const metaUpdated = el('span');
+  const metaMoved = el('span');
+  const metaCommit = el('span');
 
   const grid = el('div', 'd-grid');
   grid.append(
@@ -178,6 +195,10 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
     field('セッション', sessionPick),
     field('本文', body),
     field('引き継ぎメモ', handover),
+    metaRow('セッション', metaSession),
+    metaRow('更新', metaUpdated),
+    metaRow('移動', metaMoved),
+    metaRow('commit', metaCommit),
   );
   grid.append(accHint, sessionOpts);
 
@@ -601,6 +622,15 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
     const actor = lastActorOf(card);
     actorLine.hidden = actor === null;
     actorLine.textContent = actor === null ? '' : `最終更新者: ${actor}`;
+
+    const sid = card.sessionId ?? null;
+    metaSession.textContent = sid ? sid.slice(0, 8) + '…' : 'なし';
+    metaSession.title = sid ?? '';
+    metaUpdated.textContent = dateText(card.updatedAt);
+    metaMoved.textContent = dateText(card.movedAt);
+    const commit = card.commit ?? null;
+    metaCommit.textContent = commit ? commit.slice(0, 7) : 'なし';
+    metaCommit.title = commit ?? '';
 
     const progress = acceptanceProgress(body.value);
     accHint.textContent = progress.total
