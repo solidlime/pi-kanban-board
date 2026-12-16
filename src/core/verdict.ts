@@ -19,3 +19,27 @@ export function normalizeVerdictMeta(meta: Record<string, unknown>): Record<stri
   if (meta && "verdict" in meta && meta.verdict !== null && !isVerdict(meta.verdict)) delete meta.verdict;
   return meta;
 }
+
+/** カードのラベルから判定を読む。優先順位は VERDICTS の並び（pass > retake > final > abort）。 */
+export function verdictOfLabels(labels: readonly string[] | null | undefined): Verdict | null {
+  return VERDICTS.find(v => labels?.includes(v)) ?? null;
+}
+
+/** 成果物の meta.verdict を読む。isVerdict な値だけ（null・未設定・未知は未判定）。 */
+export function metaVerdict(meta: Record<string, unknown> | undefined): Verdict | null {
+  const v = meta?.verdict;
+  return isVerdict(v) ? v : null;
+}
+
+/**
+ * 中止(abort) の自動アーカイブ。判定が変わっていなければ meta をそのまま返す
+ * （中止中に手で戻した archived=false を再強制しない）。変わったときだけ新しい meta を返す。
+ */
+export function applyAbortArchive(
+  prev: Verdict | null, next: Verdict | null, meta: Record<string, unknown>
+): Record<string, unknown> {
+  if (prev === next) return meta;
+  if (next === "abort") return { ...meta, archived: true };
+  if (prev === "abort" && meta.archived === true) return { ...meta, archived: false };
+  return meta;
+}

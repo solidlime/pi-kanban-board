@@ -250,6 +250,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 			"An HTML deliverable can embed a sibling deliverable by relative path - <img src=\"shot.png\"> - resolved against the page's own URL; a subdirectory (\"img/shot.png\") is not resolved, the bare file name is the whole reference.\n" +
 			"A deliverable is a row, not a card: no column, no owner, no phase. Ids are the deliverable space, so #3 here and card #3 are different things.\n" +
 			"Adding or reparenting a deliverable resets that card's verdict to unjudged." +
+			"Setting verdict to abort auto-archives the deliverable (meta.archived=true); moving away from abort restores archived=false when it was true, and a card's abort verdict label does the same for its linked deliverables." +
 			"scope: project (default, this repo — or project=<slug>) or global (read-only aggregate; ids repeat per board, so a global listing names the board with each id)." +
 			"Posting standard: ref is required - attach a real, previewable file (image, video webm/mp4, md, html, pdf); a text-only post gives the user nothing to open.\n" +
 			"Name files as a stable name plus a version token (report.md, report-v2.md): version grouping is filename-based (extension, parentheticals and a trailing v/r/ver+digits are stripped), so a consistent stem keeps one output versions together.\n" +

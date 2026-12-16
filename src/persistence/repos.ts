@@ -11,7 +11,7 @@ import type { EntityType, EventKind, TimelineEvent } from "../shared/events.js";
 import type { DependencyType } from "../core/dependency.js";
 import type { DigestInput } from "../core/digest.js";
 import { DomainError } from "../shared/errors.js";
-import { isDroppedVerdict, isVerdict, normalizeVerdictMeta } from "../core/verdict.js";
+import { applyAbortArchive, isDroppedVerdict, isVerdict, metaVerdict, normalizeVerdictMeta, verdictOfLabels } from "../core/verdict.js";
 import type { Db } from "./db.js";
 import { all, one, run, withTx } from "./db.js";
 
@@ -383,6 +383,26 @@ export function updateCard(db: Db, projectId: ProjectId, id: EntityId, patch: Up
       projectId, entityType: "card", entityId: formatCid({ projectId, id }),
       kind: "card.updated", actor: opts.actor ?? "system", payload: { patches: Object.keys(patch), version: next.version }, at
     });
+    if (patch.labels !== undefined) {
+      const oldV = verdictOfLabels(cur.labels);
+      const newV = verdictOfLabels(patch.labels);
+      if (oldV !== newV) {
+        const actor = opts.actor ?? "system";
+        const rows = all<{ id: number; meta_json: string }>(db,
+          "SELECT id, meta_json FROM deliverable WHERE project_id = ? AND card_id = ?", projectId, id);
+        for (const row of rows) {
+          const meta = parseJson<Record<string, unknown>>(row.meta_json, {});
+          const nextMeta = applyAbortArchive(oldV, newV, meta);
+          if (nextMeta === meta) continue;
+          run(db, "UPDATE deliverable SET meta_json = ?, updated_at = ? WHERE project_id = ? AND id = ?",
+            JSON.stringify(nextMeta), at, projectId, row.id);
+          appendTimeline(db, {
+            projectId, entityType: "deliverable", entityId: formatCid({ projectId, id: row.id }),
+            kind: "deliverable.updated", actor, payload: { id: row.id, patches: ["meta"] }, at
+          });
+        }
+      }
+    }
     return next;
   });
 }
@@ -513,7 +533,8 @@ export function createDeliverable(db: Db, input: CreateDeliverableInput, actor =
       `INSERT INTO deliverable (project_id, id, card_id, title, ref, kind, meta_json, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       input.projectId, id, input.cardId ?? null, input.title.trim(), input.ref ?? "",
-      input.kind || "note", JSON.stringify(input.meta ?? {}), at, at);
+      input.kind || "note",
+      JSON.stringify(input.meta ? applyAbortArchive(null, metaVerdict(input.meta), input.meta) : {}), at, at);
     const row = one<DeliverableRow>(db, "SELECT * FROM deliverable WHERE project_id = ? AND id = ?", input.projectId, id);
     if (!row) throw new DomainError("INTERNAL", "deliverable insert returned no row");
     appendTimeline(db, {
@@ -560,7 +581,8 @@ export function updateDeliverable(db: Db, projectId: ProjectId, id: EntityId, pa
        WHERE project_id = ? AND id = ?`,
       title, patch.ref ?? cur.ref, patch.kind ?? cur.kind,
       patch.cardId === undefined ? (cur.cardId ?? null) : patch.cardId,
-      JSON.stringify(patch.meta ?? cur.meta ?? {}), at, projectId, id);
+      JSON.stringify(patch.meta ? applyAbortArchive(metaVerdict(cur.meta), metaVerdict(patch.meta), patch.meta) : (cur.meta ?? {})),
+      at, projectId, id);
     appendTimeline(db, {
       projectId, entityType: "deliverable", entityId: formatCid({ projectId, id }),
       kind: "deliverable.updated", actor, payload: { id, patches: Object.keys(patch) }, at

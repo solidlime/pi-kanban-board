@@ -752,7 +752,7 @@ test("#90 deliverable list: grouped by verdict/archive, limit 0 flat, invalid li
   await set(25, { archived: true });
 
   const row = (id, suffix = "") => `#${id} item-${id} card:#1${suffix}`;
-  const header = "[project deliv-list-window] 25 deliverables（判定待ち 8 / 要修正 3 / アーカイブ待ち 11 / 通過 1 / アーカイブ済み 1）";
+  const header = "[project deliv-list-window] 25 deliverables（判定待ち 8 / 要修正 3 / アーカイブ待ち 11 / 通過 1 / アーカイブ済み 2）";
   const def = await A.executeDeliverable({ action: "list", project: p }, env);
   assert.equal(def.ok, true, def.text);
   const parts = def.text.split("\n\n");
@@ -773,12 +773,13 @@ test("#90 deliverable list: grouped by verdict/archive, limit 0 flat, invalid li
   assert.equal(all.ok, true, all.text);
   const flat = all.text.split("\n");
   assert.equal(flat[0], "[project deliv-list-window] 25 deliverables（全件）");
-  assert.equal(flat.length, 25, "header + 24 non-abort rows");
+  assert.equal(flat.length, 26, "header + all 25 rows (abort is now archived)");
   assert.equal(flat[1], row(25, " arch"));
-  assert.equal(flat[2], row(23, " verdict:pass"));
-  assert.equal(flat[3], row(22, " verdict:final"));
-  assert.equal(flat[24], row(1));
-  assert.doesNotMatch(all.text, /item-24|判定待ち|要修正|省略/);
+  assert.equal(flat[2], row(24, " verdict:abort arch"));
+  assert.equal(flat[3], row(23, " verdict:pass"));
+  assert.equal(flat[4], row(22, " verdict:final"));
+  assert.equal(flat[25], row(1));
+  assert.doesNotMatch(all.text, /判定待ち|要修正|省略/);
 
   const five = await A.executeDeliverable({ action: "list", project: p, limit: 5 }, env);
   assert.equal(five.ok, true, five.text);

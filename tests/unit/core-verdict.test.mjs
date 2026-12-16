@@ -32,3 +32,53 @@ test("カードのラベルから落とすのは旧判定ラベルだけ", () =>
   assert.equal(isDroppedVerdict("abort"), false, "中止 も現行の値なので落とさない");
   assert.equal(isDroppedVerdict("review:qa"), false, "判定でないラベルは触らない");
 });
+
+test("verdictOfLabels: ラベルから判定を読む（優先順位 pass > retake > final > abort）", async () => {
+  const { verdictOfLabels } = await import("../../src/core/verdict.ts");
+  assert.equal(verdictOfLabels(["pass"]), "pass");
+  assert.equal(verdictOfLabels(["review:qa", "retake"]), "retake");
+  assert.equal(verdictOfLabels(["abort", "final"]), "final", "final は abort より優先");
+  assert.equal(verdictOfLabels(["abort", "retake", "pass"]), "pass");
+  assert.equal(verdictOfLabels([]), null);
+  assert.equal(verdictOfLabels(null), null);
+  assert.equal(verdictOfLabels(undefined), null);
+  assert.equal(verdictOfLabels(["review:qa", "hold"]), null);
+});
+
+test("metaVerdict: isVerdict な meta.verdict だけを返す", async () => {
+  const { metaVerdict } = await import("../../src/core/verdict.ts");
+  assert.equal(metaVerdict({ verdict: "abort" }), "abort");
+  assert.equal(metaVerdict({ verdict: "pass" }), "pass");
+  assert.equal(metaVerdict({ verdict: "hold" }), null);
+  assert.equal(metaVerdict({ verdict: null }), null);
+  assert.equal(metaVerdict({}), null);
+  assert.equal(metaVerdict(undefined), null);
+});
+
+test("applyAbortArchive: 中止で archived=true、中止解除で archived===true だけ false に戻す", async () => {
+  const { applyAbortArchive } = await import("../../src/core/verdict.ts");
+
+  const aborted = applyAbortArchive(null, "abort", { verdict: "abort" });
+  assert.deepEqual(aborted, { verdict: "abort", archived: true });
+
+  const restored = applyAbortArchive("abort", "pass", { verdict: "pass", archived: true });
+  assert.deepEqual(restored, { verdict: "pass", archived: false });
+
+  const toNull = applyAbortArchive("abort", null, { archived: true });
+  assert.deepEqual(toNull, { archived: false });
+
+  // 判定が変わらない書き込みでは archived に触らない（手動で戻した false を再強制しない）
+  const same = { verdict: "abort", archived: false };
+  assert.strictEqual(applyAbortArchive("abort", "abort", same), same);
+  const sameManual = { verdict: "abort", archived: false };
+  assert.deepEqual(applyAbortArchive("abort", "abort", sameManual), { verdict: "abort", archived: false });
+
+  // 中止解除でも archived が true でなければ触らない
+  const notArchived = { verdict: "pass" };
+  assert.deepEqual(applyAbortArchive("abort", "pass", notArchived), { verdict: "pass" });
+
+  // 入力を破壊しない
+  const input = { verdict: "abort" };
+  applyAbortArchive(null, "abort", input);
+  assert.deepEqual(input, { verdict: "abort" });
+});

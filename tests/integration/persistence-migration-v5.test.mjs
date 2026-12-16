@@ -21,8 +21,8 @@ test("migration 5: existing cards gain handover defaulting to empty string", (t)
   const card = { id: 1 };
   assert.equal(P.columnsOf(db, "card").includes("handover"), false);
 
-  assert.deepEqual(P.migrate(db).applied, [5], "only v5 runs");
-  assert.equal(P.schemaVersion(db), 5);
+  assert.deepEqual(P.migrate(db).applied, [5, 6], "only v5+v6 run");
+  assert.equal(P.schemaVersion(db), 6);
   assert.ok(P.columnsOf(db, "card").includes("handover"));
   assert.equal(P.getCard(db, project.projectId, card.id).handover, "");
   assert.deepEqual(P.migrate(db).applied, []);

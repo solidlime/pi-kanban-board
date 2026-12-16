@@ -213,12 +213,21 @@ const V5 = `
 ALTER TABLE card ADD COLUMN handover TEXT NOT NULL DEFAULT '';
 `;
 
+// v6 auto-archives deliverables whose verdict is abort: a manual (or later) archive flag
+// is left alone, only rows with no archived key at all are lifted.
+const V6 = `
+UPDATE deliverable SET meta_json = json_set(meta_json, '$.archived', json('true'))
+WHERE json_extract(meta_json, '$.verdict') = 'abort'
+  AND json_type(meta_json, '$.archived') IS NULL;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "v1-schema", up: (db) => { db.exec(V1); } },
   { version: 2, name: "v2-extras", up: (db) => { db.exec(V2); } },
   { version: 3, name: "v3-locks", up: (db) => { db.exec(V3); } },
   { version: 4, name: "v4-running-default", up: (db) => { db.exec(V4); } },
   { version: 5, name: "v5-card-handover", up: (db) => { db.exec(V5); } },
+  { version: 6, name: "v6-abort-auto-archive", up: (db) => { db.exec(V6); } },
 ];
 
 export const SCHEMA_VERSION_KEY = "schema_version";
