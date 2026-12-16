@@ -36,7 +36,7 @@ test("左ペインの絞り込みは kb.v2.ui に乗り、壊れた値は空に�
 test("SSE はタブが開いている間だけ張り、2回切れたら1度だけトーストして諦める", () => {
   assert.match(api, /new EventSource\('\/api\/events\/stream\?project=' \+ p\(project\)\)/);
   assert.match(api, /es\.addEventListener\('card_changed'/, "the stream is read through one event name");
-  assert.match(app, /const want = \(store\.deliv \|\| store\.eventsOpen\) && store\.projectId \? store\.projectId : null;/,
+  assert.match(app, /const want = \(store\.deliv \|\| store\.pane === 'events'\) && store\.projectId \? store\.projectId : null;/,
     "closing the tab or switching project closes the stream");
   assert.match(app, /events\?\.close\(\);/);
   assert.match(app, /showToast\(view, 'リアルタイム接続が切れたのでポーリング表示に切り替えます'\)/);
@@ -908,18 +908,49 @@ test("#83 モバイル詳細行の密度（padding / サムネ / 1行タイト�
 });
 
 
-// #92: イベントドロワーは全種を新しい順（loop.tick だけ防御で除外）に最大100件。
-test("イベントドロワーは loop.tick を出さず、card 以外も出し、右ドロワーとして開閉する", () => {
+// #92/#96: イベントは全種を新しい順（loop.tick だけ防御で除外）に最大100件、通知と同じサイドバーのタブで見る。
+test("イベントドロワーは loop.tick を出さず、card 以外も出し、サイドバーのタブで開閉する", () => {
   assert.match(render, /\.filter\(e => e\.kind !== 'loop\.tick'\)/, "loop.tick is dropped defensively");
   assert.match(render, /\.slice\(0, 100\)/, "up to 100 newest events");
   assert.doesNotMatch(render, /renderEvents[\s\S]{0,400}entityType === 'card'/, "no entityType narrows the drawer");
-  assert.match(render, /const evPane = mkPane\('イベント', \(\) => h\.onToggleEvents\(\)\);/, "the drawer uses the shared pane");
-  assert.match(render, /const evBtn = el\('button', 'toggle', 'イベント'\);/, "the title bar has the toggle");
-  assert.match(render, /evBtn\.title = 'イベントを開閉';/);
-  assert.match(render, /delivBtn, evBtn\);/, "the toolbar carries it");
-  assert.match(render, /if \(s\.eventsOpen\) return;|if \(!s\.eventsOpen\) return;/, "closed drawer does not draw");
+  assert.match(render, /const side = el\('aside', 'panel pane side'\);/, "notifications and events share one drawer");
+  assert.match(render, /const sideTabNotif = el\('button', 'side-tab on', '通知'\);/, "the notifications tab");
+  assert.match(render, /const sideTabEvents = el\('button', 'side-tab', 'イベント'\);/, "the events tab");
+  assert.match(render, /sideTabNotif\.addEventListener\('click', \(\) => h\.onSideTab\('notifications'\)\);/);
+  assert.match(render, /sideTabEvents\.addEventListener\('click', \(\) => h\.onSideTab\('events'\)\);/);
+  assert.match(render, /if \(s\.pane !== 'events'\) return;/, "closed tab does not draw");
+  assert.doesNotMatch(render, /onToggleEvents|const evPane|const evBtn = el\('button', 'toggle', 'イベント'\)/);
   // entityId に '#' が無いイベント（loop 等）は cid を出さない。
   assert.match(render, /if \(e\.entityId\.includes\('#'\)\) \{[\s\S]{0,120}el\('span', 'cid'/);
+});
+
+// #96: 成果物の削除ボタン・サイドバー統合・控えめな開閉ボタン・並び順ピルの位置揃え。
+test("#96 成果物の削除・サイドバー統合・控えめな開閉アイコンボタン", () => {
+  assert.match(render, /function deleteButton\(view: View, d: Deliverable, close\?: \(\) => void\): HTMLButtonElement \{\s*const b = el\('button', 'rv-arch rv-delr', '削除'\);/,
+    "one delete pill next to archive");
+  assert.match(render, /if \(!window\.confirm\(\x60成果物 #\$\{d\.id\} を削除する？\x60\)\) return;\s*close\?\.\(\);\s*view\.h\.onDeleteDeliverable\(d\.projectId, d\.id\);/,
+    "confirm, then the existing handler");
+  assert.match(render, /what\.append\(archiveButton\(view, d\), deleteButton\(view, d\)\);/, "orphan row has delete next to archive");
+  assert.match(render, /acts\.append\(archive, deleteButton\(view, d, \(\) => dl\.close\(\)\)\);/, "dialog closes then deletes");
+  assert.match(render, /box\.append\(dvdSection\('アーカイブ', acts\)\);/, "dialog archive section holds both buttons");
+  assert.doesNotMatch(render, /const evBtn = el\('button', 'toggle', 'イベント'\);/, "the events text button is gone");
+  assert.doesNotMatch(render, /const notifBtn = el\('button', 'toggle notif', '通知'\);/, "the notifications text button is gone");
+  assert.match(render, /const sideBtn = el\('button', 'toggle sidebtn', '◫'\);/, "one icon-only sidebar toggle");
+  assert.match(render, /sideBtn\.title = '通知とイベント';/);
+  assert.match(render, /sideBtn\.setAttribute\('aria-label', '通知とイベント'\);/);
+  assert.match(render, /sideBtn\.append\(notifBadge\);/);
+  assert.match(render, /view\.sideBtn\.title = total \? label : '通知はない';/);
+  assert.match(render, /view\.sideBtn\.setAttribute\('aria-label', label\);/);
+  assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*graphBtn, ganttBtn, delivBtn\);/);
+  assert.match(render, /top\.append\(brand, pick, searchWrap, overviewBtn, el\('div', 'grow'\), spin, sideBtn, themeBtn, densityBtn, tools\);/);
+  assert.match(css, /\.sidebtn\{[^}]*background:transparent;border-color:transparent;color:var\(--muted\)/, "quiet icon button");
+  assert.match(css, /\.sidebtn:hover\{/);
+  assert.match(css, /\.sidebtn\.on\{/);
+  assert.match(css, /\.side-tabs\{display:inline-flex;gap:4px\}/);
+  assert.match(css, /\.side-tab\{[^}]*\}/);
+  assert.match(css, /\.side-tab\.on\{[^}]*\}/);
+  assert.match(css, /\.rv-bar > \.rv-seg\{margin:0\}/, "bar pills align vertically with .rv-mode pills");
+  assert.doesNotMatch(css, /\.sidebtn\{[^}]*#[0-9a-fA-F]{3,8}/, "tokens only");
 });
 
 // #95: アーカイブ済みの成果物は、表の行・サムネセル・モーダルの 3 箇所で見分けがつく。

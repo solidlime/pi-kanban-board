@@ -78,7 +78,7 @@ test("テンプレート/ビューの画面入口は無い: テーマと密度�
   assert.doesNotMatch(render, /paneTemplates|paneViews|renderTemplates|renderViews/, "the panes are gone");
   assert.doesNotMatch(app, /onTemplateFromCard|onSaveView|doApplyView/, "the handlers are gone too");
   // Theme and density are not project-scoped, so they belong in the first row.
-  assert.match(render, /top\.append\(brand, pick, searchWrap, overviewBtn, el\('div', 'grow'\), spin, notifBtn, themeBtn, densityBtn, tools\);/);
+  assert.match(render, /top\.append\(brand, pick, searchWrap, overviewBtn, el\('div', 'grow'\), spin, sideBtn, themeBtn, densityBtn, tools\);/);
 });
 
 test("成果物タブはツールバー 1 行が唯一の操作列で、タブが閉じている間だけ隠れる", () => {
@@ -88,7 +88,7 @@ test("成果物タブはツールバー 1 行が唯一の操作列で、タブ�
   assert.doesNotMatch(css, /\.band\{/, "and gone from styles.css");
   assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
   assert.match(render, /deliv\.append\(review\);/, "the tab holds the review surface and nothing above it");
-  assert.match(render, /root\.append\([\s\S]*?notifPane\.aside, evPane\.aside, deliv, toast, foot\);/, "the tab is the last surface; only the build footer follows it");
+  assert.match(render, /root\.append\([\s\S]*?side, deliv, toast, foot\);/, "the tab is the last surface; only the build footer follows it");
   assert.match(render, /const delivOn = s\.deliv && !s\.overview && !s\.graph && !s\.gantt && Boolean\(s\.projectId\);/);
   assert.match(render, /view\.deliv\.hidden = !delivOn;/, "the toolbar lives and dies with the tab");
   // 全面表示の間は板も焦点も引っ込む: ツールバーだけ残すとタブの裏で板が覗く。
@@ -315,7 +315,7 @@ test("判定フィルタは保存され、復元され、未知の値はすべ�
 test("アーカイブだけ表示は保存され、復元され、欠落・壊れた値はオフに落ちる", () => {
   assert.match(store, /delivArchiveOnly: boolean;/);
   assert.match(store, /delivArchiveOnly: false,/, "a fresh store excludes nothing");
-  assert.match(app, /delivArchiveOnly: false, eventsOpen: false \};/, "the missing-value fallback is off");
+  assert.match(app, /delivArchiveOnly: false, pane: 'none' as const \};/, "the missing-value fallback is off");
   assert.match(app, /delivArchiveOnly: o\.delivArchiveOnly === true,/, "only a stored true turns it on");
   assert.match(app, /store\.delivArchiveOnly = savedUi\.delivArchiveOnly;/, "restored at boot");
   assert.match(app, /delivArchiveOnly: s\.delivArchiveOnly,/, "saveUi writes it");
@@ -347,18 +347,27 @@ test("ビューも保存され、起動後にプロジェクト選択の後で�
 });
 
 
-// #92: イベントドロワーの開閉は kb.v2.ui に乗り、既定は閉じている。
-test("イベントドロワーは kb.v2.ui で保存・復元され、ls の want 条件に乗る", () => {
-  assert.match(store, /eventsOpen: boolean;/);
-  assert.match(store, /pane: 'none', eventsOpen: false,/);
-  assert.match(app, /eventsOpen: false \};/);
-  assert.match(app, /eventsOpen: o\.eventsOpen === true,/);
-  assert.match(app, /store\.eventsOpen = savedUi\.eventsOpen;/);
-  assert.match(app, /eventsOpen: s\.eventsOpen,/);
-  assert.match(app, /onToggleEvents: \(\) => \{\s*store\.eventsOpen = !store\.eventsOpen;\s*saveUi\(store\);\s*syncEvents\(\);\s*render\(\);\s*\},/, "set, save, resubscribe, redraw");
-  assert.match(app, /const want = \(store\.deliv \|\| store\.eventsOpen\) && store\.projectId \? store\.projectId : null;/, "the drawer also keeps SSE open");
-  assert.match(render, /view\.evPane\.hidden = !s\.eventsOpen;/);
-  assert.match(render, /toggle\(view\.evBtn, s\.eventsOpen\);/);
+// #92/#96: 通知・イベントは 1 つのサイドバーに統合し、タブ選択を kb.v2.ui に保存する。
+test("サイドバーは pane を kb.v2.ui で保存・復元し、旧 eventsOpen を読み替える", () => {
+  assert.match(store, /export type Pane = 'none' \| 'notifications' \| 'events';/);
+  assert.match(store, /  pane: Pane;/);
+  assert.match(store, /pane: 'none', overview: false,/);
+  assert.doesNotMatch(store, /eventsOpen/);
+  assert.doesNotMatch(app, /eventsOpen: s\.eventsOpen|store\.eventsOpen|onToggleEvents/);
+  assert.match(app, /pane: o\.pane === 'notifications' \|\| o\.pane === 'events' \? o\.pane : o\.eventsOpen === true \? 'events' : 'none',/,
+    "unknown values fall back to none and legacy eventsOpen opens the events tab");
+  assert.match(app, /store\.pane = savedUi\.pane;/);
+  assert.match(app, /delivFilter: s\.delivFilter, delivVerdict: s\.delivVerdict, delivQuery: s\.delivQuery, delivArchiveOnly: s\.delivArchiveOnly, pane: s\.pane,/);
+  assert.match(app, /let lastSideTab: 'notifications' \| 'events' = 'notifications';/);
+  assert.match(app, /onSideTab: tab => \{\s*store\.pane = tab;\s*lastSideTab = tab;\s*saveUi\(store\);\s*syncEvents\(\);\s*render\(\);\s*\},/,
+    "set, save, resubscribe, redraw");
+  assert.match(app, /onToggleSide: \(\) => \{\s*store\.pane = store\.pane !== 'none' \? 'none' : lastSideTab;\s*saveUi\(store\);\s*syncEvents\(\);\s*render\(\);\s*\},/,
+    "toggle closes or restores the last tab");
+  assert.match(app, /const want = \(store\.deliv \|\| store\.pane === 'events'\) && store\.projectId \? store\.projectId : null;/, "the events tab also keeps SSE open");
+  assert.match(render, /view\.side\.hidden = s\.pane === 'none' \|\| !s\.projectId;/);
+  assert.match(render, /view\.sideNotif\.hidden = s\.pane !== 'notifications';/);
+  assert.match(render, /view\.sideEvents\.hidden = s\.pane !== 'events';/);
+  assert.match(render, /toggle\(view\.sideBtn, s\.pane !== 'none'\);/);
 });
 
 test("#92 web の getTimeline は最新200件を loop.tick 抜きで取る", () => {

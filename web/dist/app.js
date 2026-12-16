@@ -160,7 +160,6 @@ function createStore() {
     timeline: [],
     focus: false,
     pane: "none",
-    eventsOpen: false,
     overview: false,
     overviewRows: [],
     graph: false,
@@ -1032,16 +1031,13 @@ function mount(root2, h) {
   delivBtn.type = "button";
   delivBtn.title = "\u6210\u679C\u7269\u306E\u5E2F\u3068 Review Board\uFF08\u6210\u679C\u7269\u30FB\u5224\u5B9A\u30FB\u30B3\u30E1\u30F3\u30C8\u30FB\u30A4\u30D9\u30F3\u30C8\uFF09";
   delivBtn.addEventListener("click", () => h.onToggleDeliv());
-  const evBtn = el3("button", "toggle", "\u30A4\u30D9\u30F3\u30C8");
-  evBtn.type = "button";
-  evBtn.title = "\u30A4\u30D9\u30F3\u30C8\u3092\u958B\u9589";
-  evBtn.addEventListener("click", () => h.onToggleEvents());
-  const notifBtn = el3("button", "toggle notif", "\u901A\u77E5");
-  notifBtn.type = "button";
-  notifBtn.title = "\u8B66\u544A\u30FB\u901A\u77E5\u3092\u958B\u304F";
   const notifBadge = el3("span", "nb");
-  notifBtn.append(notifBadge);
-  notifBtn.addEventListener("click", () => h.onTogglePane("notifications"));
+  const sideBtn = el3("button", "toggle sidebtn", "\u25EB");
+  sideBtn.type = "button";
+  sideBtn.title = "\u901A\u77E5\u3068\u30A4\u30D9\u30F3\u30C8";
+  sideBtn.setAttribute("aria-label", "\u901A\u77E5\u3068\u30A4\u30D9\u30F3\u30C8");
+  sideBtn.append(notifBadge);
+  sideBtn.addEventListener("click", () => h.onToggleSide());
   const status = el3("div", "status");
   const spin = el3("span", "spin", "\u2026");
   spin.hidden = true;
@@ -1091,12 +1087,11 @@ function mount(root2, h) {
     sep(),
     graphBtn,
     ganttBtn,
-    delivBtn,
-    evBtn
+    delivBtn
   );
   const foot = el3("div", "foot");
   foot.append(status);
-  top.append(brand, pick2, searchWrap, overviewBtn, el3("div", "grow"), spin, notifBtn, themeBtn, densityBtn, tools);
+  top.append(brand, pick2, searchWrap, overviewBtn, el3("div", "grow"), spin, sideBtn, themeBtn, densityBtn, tools);
   const parkPanels = () => {
     root2.style.setProperty("--top-h", `${top.offsetHeight}px`);
   };
@@ -1251,23 +1246,27 @@ function mount(root2, h) {
   graph.hidden = true;
   const gantt = el3("section", "gantt");
   gantt.hidden = true;
-  const mkPane = (title, onClose) => {
-    const aside = el3("aside", "panel pane");
-    aside.hidden = true;
-    const head = el3("div", "panel-h");
-    const close = el3("button", "ic", "\xD7");
-    close.type = "button";
-    close.title = "\u9589\u3058\u308B";
-    close.addEventListener("click", onClose);
-    head.append(el3("h2", void 0, title), close);
-    const body = el3("div", "panel-body");
-    aside.append(head, body);
-    return { aside, body };
-  };
-  const notifPane = mkPane("\u901A\u77E5", () => h.onTogglePane("notifications"));
-  const evPane = mkPane("\u30A4\u30D9\u30F3\u30C8", () => h.onToggleEvents());
+  const side = el3("aside", "panel pane side");
+  side.hidden = true;
+  const sideHead = el3("div", "panel-h");
+  const sideTabs = el3("div", "side-tabs");
+  const sideTabNotif = el3("button", "side-tab on", "\u901A\u77E5");
+  sideTabNotif.type = "button";
+  sideTabNotif.addEventListener("click", () => h.onSideTab("notifications"));
+  const sideTabEvents = el3("button", "side-tab", "\u30A4\u30D9\u30F3\u30C8");
+  sideTabEvents.type = "button";
+  sideTabEvents.addEventListener("click", () => h.onSideTab("events"));
+  sideTabs.append(sideTabNotif, sideTabEvents);
+  const sideClose = el3("button", "ic", "\xD7");
+  sideClose.type = "button";
+  sideClose.title = "\u9589\u3058\u308B";
+  sideClose.addEventListener("click", () => h.onToggleSide());
+  sideHead.append(sideTabs, sideClose);
+  const sideNotif = el3("div", "panel-body");
+  const sideEvents = el3("div", "panel-body");
   const evBody = el3("div", "rv-ev");
-  evPane.body.append(evBody);
+  sideEvents.append(evBody);
+  side.append(sideHead, sideNotif, sideEvents);
   root2.append(
     top,
     errBar,
@@ -1279,8 +1278,7 @@ function mount(root2, h) {
     graph,
     gantt,
     focus,
-    notifPane.aside,
-    evPane.aside,
+    side,
     deliv,
     toast,
     foot
@@ -1326,7 +1324,7 @@ function mount(root2, h) {
     q,
     qres,
     searchAllBtn,
-    notifBtn,
+    sideBtn,
     notifBadge,
     overviewBtn,
     graphBtn,
@@ -1346,9 +1344,11 @@ function mount(root2, h) {
     locks: locksBar,
     locksText,
     locksSig: "",
-    paneNotif: notifPane.aside,
-    evPane: evPane.aside,
-    evBtn,
+    side,
+    sideNotif,
+    sideEvents,
+    sideTabNotif,
+    sideTabEvents,
     evBody,
     evSig: "",
     paneSig: { notif: "" },
@@ -1952,7 +1952,7 @@ function orphanRow(view2, s, g) {
   what.append(el3("span", "chip cid", "#" + d.id));
   const badge = versBadge(g);
   if (badge) what.append(badge);
-  what.append(archiveButton(view2, d));
+  what.append(archiveButton(view2, d), deleteButton(view2, d));
   const stage = el3("td", "rv-stage");
   stage.append(el3("span", "chip", "\u672A\u7D10\u4ED8\u3051"), attachSelect(view2, s, g.all));
   const verdict = el3("td", "rv-verdict");
@@ -2247,6 +2247,18 @@ function archiveButton(view2, d) {
   });
   return b;
 }
+function deleteButton(view2, d, close) {
+  const b = el3("button", "rv-arch rv-delr", "\u524A\u9664");
+  b.type = "button";
+  b.title = "\u6210\u679C\u7269\u3092\u524A\u9664\u3059\u308B";
+  b.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (!window.confirm(`\u6210\u679C\u7269 #${d.id} \u3092\u524A\u9664\u3059\u308B\uFF1F`)) return;
+    close?.();
+    view2.h.onDeleteDeliverable(d.projectId, d.id);
+  });
+  return b;
+}
 function syncSegs(host, active) {
   if (!host) return;
   const segs = host.querySelectorAll(".rv-seg");
@@ -2323,7 +2335,7 @@ function eventRow(e) {
   return row;
 }
 function renderEvents(view2, s) {
-  if (!s.eventsOpen) return;
+  if (s.pane !== "events") return;
   const events2 = s.timeline.filter((e) => e.kind !== "loop.tick").sort((a, b) => a.at === b.at ? (b.seq ?? 0) - (a.seq ?? 0) : a.at < b.at ? 1 : -1).slice(0, 100);
   const sig = "#" + events2.map((e) => [e.seq ?? 0, e.kind, e.at].join(":")).join("|");
   if (view2.evSig === sig) return;
@@ -2441,7 +2453,9 @@ function showDeliverableDialog(view2, s, d) {
   ));
   const archive = archiveButton(view2, d);
   archive.addEventListener("click", () => dl.close());
-  box.append(dvdSection("\u30A2\u30FC\u30AB\u30A4\u30D6", archive));
+  const acts = el3("div", "dvd-acts");
+  acts.append(archive, deleteButton(view2, d, () => dl.close()));
+  box.append(dvdSection("\u30A2\u30FC\u30AB\u30A4\u30D6", acts));
   const comment = card?.body ?? "";
   if (comment) box.append(el3("div", "dvd-body-text", comment));
   if (!card) box.append(dvdSection("\u30B3\u30E1\u30F3\u30C8", delivCommentInput(view2, d)));
@@ -2544,8 +2558,8 @@ function renderNotifBadges(view2, s) {
   view2.notifBadge.textContent = total ? String(total) : "";
   view2.notifBadge.hidden = total === 0;
   const label = `\u901A\u77E5 ${total} \u4EF6\uFF08\u5371\u967A ${counts.danger} / \u8B66\u544A ${counts.warn} / \u60C5\u5831 ${counts.info}\uFF09`;
-  view2.notifBtn.title = total ? label : "\u901A\u77E5\u306F\u306A\u3044";
-  view2.notifBtn.setAttribute("aria-label", label);
+  view2.sideBtn.title = total ? label : "\u901A\u77E5\u306F\u306A\u3044";
+  view2.sideBtn.setAttribute("aria-label", label);
 }
 function loopBarText(loop, now = Date.now()) {
   const bits = [`tick ${loop.ticks}`];
@@ -2574,12 +2588,8 @@ function renderLoop(view2, s) {
   view2.loopStop.disabled = loop.status !== "running";
   view2.loopTick.disabled = loop.status !== "running";
 }
-function paneBody(aside) {
-  const body = aside.querySelector(".panel-body");
-  return body instanceof HTMLElement ? body : aside;
-}
 function renderNotifications(view2, s) {
-  if (view2.paneNotif.hidden) {
+  if (view2.sideNotif.hidden) {
     view2.paneSig.notif = "";
     return;
   }
@@ -2589,7 +2599,7 @@ function renderNotifications(view2, s) {
   ].join("");
   if (view2.paneSig.notif === sig) return;
   view2.paneSig.notif = sig;
-  const body = paneBody(view2.paneNotif);
+  const body = view2.sideNotif;
   body.textContent = "";
   if (!s.notifications.length) {
     body.append(el3("div", "p-empty", "\u901A\u77E5\u306F\u306A\u3044"));
@@ -2985,8 +2995,9 @@ function renderView(view2, s) {
       onOpen: (card) => view2.h.onOpen(cardKey(card.projectId, card.id))
     });
   }
-  view2.paneNotif.hidden = s.pane !== "notifications" || !s.projectId;
-  view2.evPane.hidden = !s.eventsOpen;
+  view2.side.hidden = s.pane === "none" || !s.projectId;
+  view2.sideNotif.hidden = s.pane !== "notifications";
+  view2.sideEvents.hidden = s.pane !== "events";
   renderEvents(view2, s);
   renderNotifications(view2, s);
   renderFocus(view2, s);
@@ -3001,9 +3012,10 @@ function renderView(view2, s) {
   toggle(view2.graphBtn, s.graph && !s.overview);
   toggle(view2.ganttBtn, s.gantt && !s.overview && !s.graph);
   toggle(view2.delivBtn, delivOn);
-  toggle(view2.evBtn, s.eventsOpen);
   toggle(view2.searchAllBtn, s.searchAll);
-  toggle(view2.notifBtn, s.pane === "notifications");
+  toggle(view2.sideBtn, s.pane !== "none");
+  toggle(view2.sideTabNotif, s.pane === "notifications");
+  toggle(view2.sideTabEvents, s.pane === "events");
   if (view2.q.value !== s.q) view2.q.value = s.q;
 }
 
@@ -3693,7 +3705,7 @@ store.delivFilter = savedUi.delivFilter;
 store.delivQuery = savedUi.delivQuery;
 store.delivVerdict = savedUi.delivVerdict;
 store.delivArchiveOnly = savedUi.delivArchiveOnly;
-store.eventsOpen = savedUi.eventsOpen;
+store.pane = savedUi.pane;
 store.delivMode = readDelivMode();
 store.delivThumbSize = readDelivThumbSize();
 var root = document.getElementById("app");
@@ -3723,7 +3735,7 @@ function saveProject(slug) {
   }
 }
 function readSavedUi() {
-  const none = { view: "board", doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "", delivArchiveOnly: false, eventsOpen: false };
+  const none = { view: "board", doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "", delivArchiveOnly: false, pane: "none" };
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? "{}");
     if (!raw || typeof raw !== "object") return none;
@@ -3745,8 +3757,8 @@ function readSavedUi() {
       delivQuery: typeof o.delivQuery === "string" ? o.delivQuery : "",
       // 既定はオフ（通常表示）: 壊れた値・欠落でアーカイブだけの画面から始めない。
       delivArchiveOnly: o.delivArchiveOnly === true,
-      // 既定は閉じている: 欠落・壊れた値でドロワーが開いた画面から始めない。
-      eventsOpen: o.eventsOpen === true,
+      // 既定は閉じている。旧保存の eventsOpen===true はイベントタブとして読む。
+      pane: o.pane === "notifications" || o.pane === "events" ? o.pane : o.eventsOpen === true ? "events" : "none",
       // 未知値・欠落・非文字列は板へ: 壊れた値で存在しない面を開こうとしない。
       view: o.view === "deliv" || o.view === "overview" || o.view === "graph" || o.view === "gantt" ? o.view : "board"
     };
@@ -3768,7 +3780,7 @@ function saveUi(s) {
       delivVerdict: s.delivVerdict,
       delivQuery: s.delivQuery,
       delivArchiveOnly: s.delivArchiveOnly,
-      eventsOpen: s.eventsOpen,
+      pane: s.pane,
       view: currentView(s)
     }));
   } catch {
@@ -4365,8 +4377,10 @@ async function loadGraph() {
   }
   render();
 }
+var lastSideTab = "notifications";
 function openPane(pane) {
   store.pane = store.pane === pane ? "none" : pane;
+  if (store.pane !== "none") lastSideTab = store.pane;
   saveUi(store);
   render();
 }
@@ -4488,7 +4502,7 @@ async function doDeleteAttachment(projectId, id) {
 var events = null;
 var eventsProject = null;
 function syncEvents() {
-  const want = (store.deliv || store.eventsOpen) && store.projectId ? store.projectId : null;
+  const want = (store.deliv || store.pane === "events") && store.projectId ? store.projectId : null;
   if (events && eventsProject === want) return;
   events?.close();
   events = null;
@@ -4611,8 +4625,15 @@ var view = mount(root, {
   onLoop: (action) => {
     void doLoop(action);
   },
-  onToggleEvents: () => {
-    store.eventsOpen = !store.eventsOpen;
+  onSideTab: (tab) => {
+    store.pane = tab;
+    lastSideTab = tab;
+    saveUi(store);
+    syncEvents();
+    render();
+  },
+  onToggleSide: () => {
+    store.pane = store.pane !== "none" ? "none" : lastSideTab;
     saveUi(store);
     syncEvents();
     render();

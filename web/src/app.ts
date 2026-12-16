@@ -10,7 +10,7 @@ import {
 } from './api.js';
 import {
   STALE_DAYS_DEFAULT, clampDelivW, clampDelivH, clampDelivThumb, createStore, applySnapshot, upsertCard, resetBoard, setProjects, setMeta, vanishCard,
-  revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, VERDICTS, currentView, type CardKey, type DelivMode, type DelivVerdict, type SavedView, type Store, type SearchHit,
+  revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, VERDICTS, currentView, type CardKey, type DelivMode, type DelivVerdict, type Pane, type SavedView, type Store, type SearchHit,
 } from './store.js';
 import { loopBarText, mount, renderView, showToast, type Verdict, type View } from './render.js';
 import { installKeys } from './keys.js';
@@ -33,7 +33,7 @@ store.delivFilter = savedUi.delivFilter;
 store.delivQuery = savedUi.delivQuery;
 store.delivVerdict = savedUi.delivVerdict;
 store.delivArchiveOnly = savedUi.delivArchiveOnly;
-store.eventsOpen = savedUi.eventsOpen;
+store.pane = savedUi.pane;
 store.delivMode = readDelivMode();
 store.delivThumbSize = readDelivThumbSize();
 const root = document.getElementById('app');
@@ -68,8 +68,8 @@ function saveProject(slug: string | null): void {
  * value means the default. A key the UI no longer has (the old side-panel toggles) is ignored
  * rather than migrated: nothing reads it, so it costs one stale field in storage and no code.
  */
-function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined; delivFilter: string; delivVerdict: DelivVerdict; delivQuery: string; delivArchiveOnly: boolean; eventsOpen: boolean; view: SavedView } {
-  const none = { view: 'board' as const, doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '', delivVerdict: 'all' as const, delivQuery: '', delivArchiveOnly: false, eventsOpen: false };
+function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined; delivFilter: string; delivVerdict: DelivVerdict; delivQuery: string; delivArchiveOnly: boolean; pane: Pane; view: SavedView } {
+  const none = { view: 'board' as const, doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '', delivVerdict: 'all' as const, delivQuery: '', delivArchiveOnly: false, pane: 'none' as const };
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
     if (!raw || typeof raw !== 'object') return none;
@@ -91,8 +91,8 @@ function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' |
       delivQuery: typeof o.delivQuery === 'string' ? o.delivQuery : '',
       // 既定はオフ（通常表示）: 壊れた値・欠落でアーカイブだけの画面から始めない。
       delivArchiveOnly: o.delivArchiveOnly === true,
-      // 既定は閉じている: 欠落・壊れた値でドロワーが開いた画面から始めない。
-      eventsOpen: o.eventsOpen === true,
+      // 既定は閉じている。旧保存の eventsOpen===true はイベントタブとして読む。
+      pane: o.pane === 'notifications' || o.pane === 'events' ? o.pane : o.eventsOpen === true ? 'events' : 'none',
       // 未知値・欠落・非文字列は板へ: 壊れた値で存在しない面を開こうとしない。
       view: o.view === 'deliv' || o.view === 'overview' || o.view === 'graph' || o.view === 'gantt' ? o.view : 'board',
     };
@@ -106,7 +106,7 @@ function saveUi(s: Store): void {
       delivW: clampDelivW(parseFloat(document.documentElement.style.getPropertyValue('--deliv-w') ?? '')),
       // 高さも同じ: 控えを別に持つと必ず片方だけ古くなる。未設定は undefined で JSON から落ちる。
       delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue('--deliv-h') ?? '')),
-      delivFilter: s.delivFilter, delivVerdict: s.delivVerdict, delivQuery: s.delivQuery, delivArchiveOnly: s.delivArchiveOnly, eventsOpen: s.eventsOpen,
+      delivFilter: s.delivFilter, delivVerdict: s.delivVerdict, delivQuery: s.delivQuery, delivArchiveOnly: s.delivArchiveOnly, pane: s.pane,
       view: currentView(s),
     }));
   } catch { /* private mode: the toggles just won't persist */ }
@@ -732,9 +732,12 @@ async function loadGraph(): Promise<void> {
   render();
 }
 
-/** One pane at a time: the deliverables panel and the overlay panes share the right edge. */
+let lastSideTab: 'notifications' | 'events' = 'notifications';
+
+/** One sidebar at the right edge; clicking the active tab's toggle closes it. */
 function openPane(pane: Store['pane']): void {
   store.pane = store.pane === pane ? 'none' : pane;
+  if (store.pane !== 'none') lastSideTab = store.pane;
   saveUi(store);
   render();
 }
@@ -847,7 +850,7 @@ let events: EventsHandle | null = null;
 let eventsProject: string | null = null;
 
 function syncEvents(): void {
-  const want = (store.deliv || store.eventsOpen) && store.projectId ? store.projectId : null;
+  const want = (store.deliv || store.pane === 'events') && store.projectId ? store.projectId : null;
   if (events && eventsProject === want) return;
   events?.close();
   events = null;
@@ -934,8 +937,15 @@ const view: View = mount(root, {
   },
   onEditColumn: (columnId, patch) => doEditColumn(columnId, patch),
   onLoop: action => { void doLoop(action); },
-  onToggleEvents: () => {
-    store.eventsOpen = !store.eventsOpen;
+  onSideTab: tab => {
+    store.pane = tab;
+    lastSideTab = tab;
+    saveUi(store);
+    syncEvents();
+    render();
+  },
+  onToggleSide: () => {
+    store.pane = store.pane !== 'none' ? 'none' : lastSideTab;
     saveUi(store);
     syncEvents();
     render();

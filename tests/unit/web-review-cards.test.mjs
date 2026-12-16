@@ -29,6 +29,6 @@ test("検索語あり: ラベル部分一致のみ（成果物紐付きだけで
   assert.deepEqual(ids(s), [2]);
 });
 
-test("eventsOpen の既定は false", () => {
-  assert.equal(createStore().eventsOpen, false);
+test("サイドバー pane の既定は none", () => {
+  assert.equal(createStore().pane, "none");
 });

@@ -41,10 +41,8 @@ export interface Store {
   timeline: TimelineEvent[];
   /** Focus mode: only "ready now" cards are shown. */
   focus: boolean;
-  /** Right-hand overlay pane; never two at once (opening one closes `panel`). */
+  /** Right-hand sidebar; never two tabs at once. Persisted. */
   pane: Pane;
-  /** イベントドロワー (right drawer). 通知ペインとは独立。Persisted. */
-  eventsOpen: boolean;
   /** Done column expanded past its newest few cards. Persisted: a long done list is the reason. */
   doneOpen: boolean;
   /** Days in DOING before a card is flagged as stalled; 0 turns the flag off. Persisted. */
@@ -105,7 +103,7 @@ export interface Store {
   vanishing: Set<CardKey>;
 }
 
-export type Pane = 'none' | 'notifications';
+export type Pane = 'none' | 'notifications' | 'events';
 /** 成果物タブ中列の表示モード。Persisted（kb-deliv-mode）。 */
 export type DelivMode = 'table' | 'thumb';
 /** レビュー盤の判定フィルタ。並び順には入らず、出すカード / 成果物を絞るだけ。 */
@@ -127,7 +125,7 @@ export function createStore(): Store {
     projectId: null, projectName: null, projects: [],
     columns: {}, columnOrder: [], cards: {},
     dependencies: [], deliverables: [], timeline: [], focus: false,
-    pane: 'none', eventsOpen: false, overview: false, overviewRows: [], graph: false, graphLayout: null,
+    pane: 'none', overview: false, overviewRows: [], graph: false, graphLayout: null,
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,
     delSort: 'new',

@@ -238,10 +238,13 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-seg.on.final{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
 .rv-seg.on.spin{background:var(--panel-2);border-color:var(--actor-line);color:var(--actor)}
 .rv-seg.on.abort{background:var(--sunken);border-color:var(--muted);color:var(--muted)}
+/* 表直下の並び順・アーカイブだけ ピルは表の折り返しマージンを持たない（.rv-mode 内と縦位置を揃える）。 */
+.rv-bar > .rv-seg{margin:0}
 /* 明示アーカイブの切り替え: 判定セグメントと紛れない小さなピル。 */
 .rv-arch{margin:2px 0 0 4px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--sunken);color:var(--muted);font-size:11px;cursor:pointer;vertical-align:middle}
 .rv-arch:hover{background:var(--btn-hover);color:var(--fg)}
 .rv-arch.on{border-color:var(--muted);color:var(--fg)}
+.rv-delr{color:var(--danger)}
 /* アーカイブ済みの目印: 表の行・サムネセル・モーダルで共有する小さなチップ。 */
 .rv-archchip{display:inline-block;flex:none;padding:1px 7px;border-radius:999px;border:1px solid var(--warn-line);background:var(--sunken);color:var(--warn-fg);font-size:10.5px;line-height:1.5;white-space:nowrap;vertical-align:middle}
 /* サムネはアーカイブ済みなら弱めて見せる（チップで識別は残る）。 */
@@ -393,6 +396,14 @@ div.gantt-row:hover,div.gantt-row:focus-visible{background:var(--card);border-co
 
 /* notification counts on the toolbar button */
 .notif{display:inline-flex;align-items:center;gap:4px}
+/* 通知とイベントを 1 つのサイドバーに統合した: 開閉は 1 行目の控えめなアイコンボタン 1 個。 */
+.sidebtn{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;background:transparent;border-color:transparent;color:var(--muted);font-size:14px;line-height:1}
+.sidebtn:hover{background:var(--btn-hover);color:var(--fg)}
+.sidebtn.on{background:var(--btn-hover);border-color:var(--line);color:var(--fg)}
+.side-tabs{display:inline-flex;gap:4px}
+.side-tab{padding:3px 10px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:12px;cursor:pointer}
+.side-tab:hover{background:var(--btn-hover);color:var(--fg)}
+.side-tab.on{background:var(--btn-hover);border-color:var(--accent);color:var(--fg);font-weight:600}
 .nb{font-size:11px;font-weight:700;border-radius:999px;padding:0 5px;line-height:1.5;font-variant-numeric:tabular-nums;border:1px solid transparent}
 .nb.danger{color:var(--danger-fg);background:var(--danger-line)}
 .nb.warn{color:var(--warn-bg);background:var(--warn)}
@@ -550,6 +561,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   /* 判定セグメントと並び順ボタンは指で押す面なので 44px。要修正 が 2 行に割れないよう nowrap。 */
   .rv-seg{min-height:44px;padding:0 12px;font-size:14px;white-space:nowrap}
   .rv-arch{min-height:38px;padding:0 12px;font-size:12px;white-space:nowrap}
+  .side-tab{min-height:44px;padding:0 12px}
   /* 左ペインの見出しは折り返す: 件数（通過 / 要修正 / 確定）は次の行に落として読み切る。 */
   .rv-h{flex-wrap:wrap}
   .rv-n{margin-left:0;flex-basis:100%;font-size:12px}
@@ -649,6 +661,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 .dvd-t{flex:1;min-width:0;margin:0;font-size:14px;overflow-wrap:anywhere}
 .dvd-x{flex:none;width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:var(--card-2);color:var(--fg);font-size:15px;line-height:1;cursor:pointer}
 .dvd-sec{display:flex;flex-direction:column;gap:4px;padding-top:8px;border-top:1px solid var(--line)}
+.dvd-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .dvd-lab{font-size:11px;color:var(--muted);letter-spacing:.04em}
 .dvd-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .dvd-row{display:flex;align-items:center;gap:6px;min-width:0;padding:4px 6px;border-radius:6px;background:var(--card-2);text-align:left;overflow-wrap:anywhere}

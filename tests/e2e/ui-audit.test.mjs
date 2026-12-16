@@ -123,7 +123,7 @@ test("閉じたダイアログは描かない: 土台の display:flex が dialog
 test("#70 全体タブ: 全体ボタンは1行目（全板の隣）、本体は画面下まで伸びる", () => {
   assert.match(render, /top\.append\(brand, pick, searchWrap, overviewBtn, el\('div', 'grow'\)/,
     "the cross-project switch joins 全板 in row one");
-  assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*graphBtn, ganttBtn, delivBtn, evBtn\)/,
+  assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*graphBtn, ganttBtn, delivBtn\)/,
     "the tools row keeps the rest, in the same order, without 全体");
   assert.ok(!/tools\.append\([^)]*overviewBtn/.test(render), "no second copy of 全体 in the tools row");
   assert.match(render, /toggle\(view\.overviewBtn, s\.overview\);/, "the .on toggle does not depend on the DOM position");

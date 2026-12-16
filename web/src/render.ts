@@ -11,7 +11,7 @@ import {
   acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed, staleDays,
   isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf, delivMatches,
   isArchivedDeliverable, archiveShown,
-  verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivVerdict, type Store, type Verdict,
+  verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivVerdict, type Pane, type Store, type Verdict,
 } from './store.js';
 export type { Verdict } from './store.js';
 
@@ -61,7 +61,7 @@ export interface Handlers {
   onToggleSearchAll(): void;
   onToggleGantt(): void;
   onGanttScale(scale: GanttScale): void;
-  onTogglePane(pane: 'notifications'): void;
+  onTogglePane(pane: Pane): void;
   onToggleOverview(): void;
   onToggleGraph(): void;
   /** Narrow the board to cards matching the search box (saved views with focus). */
@@ -71,8 +71,10 @@ export interface Handlers {
   onLoop(action: 'start' | 'stop' | 'tick'): void;
   /** 成果物タブ（Review Board）。板・全体・依存マップ・時間と同じく排他の表示面。 */
   onToggleDeliv(): void;
-  /** イベントドロワーの開閉。通知ペインとは独立。 */
-  onToggleEvents(): void;
+  /** サイドバーのタブ切替（通知 / イベント）。保存は呼び出し側。 */
+  onSideTab(tab: 'notifications' | 'events'): void;
+  /** サイドバー全体の開閉。閉じていたら最後に開いていたタブを開く。 */
+  onToggleSide(): void;
   /** 左列のラベル絞込。保存は呼び出し側（saveUi）。 */
   onDelivFilter(text: string): void;
   /** 成果物検索（#id / タイトル / ref / 種別 / 紐付け先カード名）。保存は呼び出し側（saveUi）。 */
@@ -143,7 +145,7 @@ export interface View {
   q: HTMLInputElement;
   qres: HTMLElement;
   searchAllBtn: HTMLButtonElement;
-  notifBtn: HTMLButtonElement;
+  sideBtn: HTMLButtonElement;
   /** One rolled-up count: three badges in a row read as three unrelated numbers. */
   notifBadge: HTMLElement;
   overviewBtn: HTMLButtonElement;
@@ -187,9 +189,11 @@ export interface View {
   locks: HTMLElement;
   locksText: HTMLElement;
   locksSig: string;
-  paneNotif: HTMLElement;
-  evPane: HTMLElement;
-  evBtn: HTMLButtonElement;
+  side: HTMLElement;
+  sideNotif: HTMLElement;
+  sideEvents: HTMLElement;
+  sideTabNotif: HTMLButtonElement;
+  sideTabEvents: HTMLButtonElement;
   evBody: HTMLElement;
   evSig: string;
   paneSig: { notif: string };
@@ -480,18 +484,14 @@ export function mount(root: HTMLElement, h: Handlers): View {
   delivBtn.type = 'button';
   delivBtn.title = '成果物の帯と Review Board（成果物・判定・コメント・イベント）';
   delivBtn.addEventListener('click', () => h.onToggleDeliv());
-  const evBtn = el('button', 'toggle', 'イベント');
-  evBtn.type = 'button';
-  evBtn.title = 'イベントを開閉';
-  evBtn.addEventListener('click', () => h.onToggleEvents());
-
-  // ---- notifications: per-level counts on the button itself
-  const notifBtn = el('button', 'toggle notif', '通知');
-  notifBtn.type = 'button';
-  notifBtn.title = '警告・通知を開く';
+  // ---- notifications + events: one quiet icon button, per-level counts inside it
   const notifBadge = el('span', 'nb');
-  notifBtn.append(notifBadge);
-  notifBtn.addEventListener('click', () => h.onTogglePane('notifications'));
+  const sideBtn = el('button', 'toggle sidebtn', '◫');
+  sideBtn.type = 'button';
+  sideBtn.title = '通知とイベント';
+  sideBtn.setAttribute('aria-label', '通知とイベント');
+  sideBtn.append(notifBadge);
+  sideBtn.addEventListener('click', () => h.onToggleSide());
 
   const status = el('div', 'status');
   // The status line moved into the tools drawer, so a slow fetch needs its own tell up here.
@@ -534,14 +534,14 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const sep = (): HTMLElement => el('span', 'sep');
   const tools = el('div', 'tools');
   tools.append(newForm, focusBtn, staleWrap, sep(),
-    graphBtn, ganttBtn, delivBtn, evBtn);
+    graphBtn, ganttBtn, delivBtn);
   // build/version は板の下に流す（ツールバーの右端だと狭い画面でラベルを食う）。
   const foot = el('div', 'foot');
   foot.append(status);
 
   // Theme and density are presentation, not project scope: they sit in the first row.
   // 全体 は全プロジェクト横断の表示なので、同じ横断の 全板 の隣（1 行目）に置く。
-  top.append(brand, pick, searchWrap, overviewBtn, el('div', 'grow'), spin, notifBtn, themeBtn, densityBtn, tools);
+  top.append(brand, pick, searchWrap, overviewBtn, el('div', 'grow'), spin, sideBtn, themeBtn, densityBtn, tools);
 
   // The drawers are parked below the header by --top-h. The header wraps, so its height is
   // observed instead of measured once per render pass.
@@ -724,35 +724,39 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const gantt = el('section', 'gantt');
   gantt.hidden = true;
 
-  // ---- right-hand panes (same look as the deliverables panel, one at a time)
-  const mkPane = (title: string, onClose: () => void) => {
-    const aside = el('aside', 'panel pane');
-    aside.hidden = true;
-    const head = el('div', 'panel-h');
-    const close = el('button', 'ic', '×');
-    close.type = 'button';
-    close.title = '閉じる';
-    close.addEventListener('click', onClose);
-    head.append(el('h2', undefined, title), close);
-    const body = el('div', 'panel-body');
-    aside.append(head, body);
-    return { aside, body };
-  };
-  const notifPane = mkPane('通知', () => h.onTogglePane('notifications'));
-  const evPane = mkPane('イベント', () => h.onToggleEvents());
+  // ---- right-hand sidebar: notifications and events share one drawer, switched by tabs
+  const side = el('aside', 'panel pane side');
+  side.hidden = true;
+  const sideHead = el('div', 'panel-h');
+  const sideTabs = el('div', 'side-tabs');
+  const sideTabNotif = el('button', 'side-tab on', '通知');
+  sideTabNotif.type = 'button';
+  sideTabNotif.addEventListener('click', () => h.onSideTab('notifications'));
+  const sideTabEvents = el('button', 'side-tab', 'イベント');
+  sideTabEvents.type = 'button';
+  sideTabEvents.addEventListener('click', () => h.onSideTab('events'));
+  sideTabs.append(sideTabNotif, sideTabEvents);
+  const sideClose = el('button', 'ic', '×');
+  sideClose.type = 'button';
+  sideClose.title = '閉じる';
+  sideClose.addEventListener('click', () => h.onToggleSide());
+  sideHead.append(sideTabs, sideClose);
+  const sideNotif = el('div', 'panel-body');
+  const sideEvents = el('div', 'panel-body');
   const evBody = el('div', 'rv-ev');
-  evPane.body.append(evBody);
+  sideEvents.append(evBody);
+  side.append(sideHead, sideNotif, sideEvents);
 
   root.append(top, errBar, loopBar, locksBar, empty, board, overview, graph, gantt, focus,
-    notifPane.aside, evPane.aside, deliv, toast, foot);
+    side, deliv, toast, foot);
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
     deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivArchiveBtn: delivArchive, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivSig: '',
-    q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
+    q, qres, searchAllBtn, sideBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
-    paneNotif: notifPane.aside, evPane: evPane.aside, evBtn, evBody, evSig: '',
+    side, sideNotif, sideEvents, sideTabNotif, sideTabEvents, evBody, evSig: '',
     paneSig: { notif: '' },
     cols: new Map(), cards: new Map(), focusRows: new Map(), projectSig: '', focusSig: '',
   };
@@ -1434,7 +1438,7 @@ function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   what.append(el('span', 'chip cid', '#' + d.id));
   const badge = versBadge(g);
   if (badge) what.append(badge);
-  what.append(archiveButton(view, d));
+  what.append(archiveButton(view, d), deleteButton(view, d));
   const stage = el('td', 'rv-stage');
   stage.append(el('span', 'chip', '未紐付け'), attachSelect(view, s, g.all));
   const verdict = el('td', 'rv-verdict');
@@ -1809,6 +1813,20 @@ function archiveButton(view: View, d: Deliverable): HTMLButtonElement {
   return b;
 }
 
+/** 成果物の削除ボタン: 確認してから既存の削除処理へ。dialog では閉じてから消す。 */
+function deleteButton(view: View, d: Deliverable, close?: () => void): HTMLButtonElement {
+  const b = el('button', 'rv-arch rv-delr', '削除');
+  b.type = 'button';
+  b.title = '成果物を削除する';
+  b.addEventListener('click', ev => {
+    ev.stopPropagation();
+    if (!window.confirm(`成果物 #${d.id} を削除する？`)) return;
+    close?.();
+    view.h.onDeleteDeliverable(d.projectId, d.id);
+  });
+  return b;
+}
+
 /** セグメント群 1 つ分を今の値へ（.on の付け替えだけ。ボタンは作り直さない）。 */
 function syncSegs(host: Element | null, active: Verdict | null): void {
   if (!host) return;
@@ -1896,7 +1914,7 @@ function eventRow(e: TimelineEvent): HTMLElement {
 
 /** イベントドロワー: timeline 全種（loop.tick だけ防御で除外）を新しい順に最大100件。 */
 function renderEvents(view: View, s: Store): void {
-  if (!s.eventsOpen) return;
+  if (s.pane !== 'events') return;
   const events = s.timeline
     .filter(e => e.kind !== 'loop.tick')
     .sort((a, b) => (a.at === b.at ? (b.seq ?? 0) - (a.seq ?? 0) : a.at < b.at ? 1 : -1))
@@ -2031,7 +2049,9 @@ function showDeliverableDialog(view: View, s: Store, d: Deliverable): void {
     el('div', 'dvd-row dvd-vd' + (vd ? ' ' + vd : ''), VERDICTS.find(v => v.label === vd)?.text ?? '未判定')));
   const archive = archiveButton(view, d);
   archive.addEventListener('click', () => dl.close());
-  box.append(dvdSection('アーカイブ', archive));
+  const acts = el('div', 'dvd-acts');
+  acts.append(archive, deleteButton(view, d, () => dl.close()));
+  box.append(dvdSection('アーカイブ', acts));
   const comment = card?.body ?? '';
   if (comment) box.append(el('div', 'dvd-body-text', comment));
   // 孤立は「カードコメント」が無いので、代わりに成果物コメントをここで書けるようにする（#75）。
@@ -2146,8 +2166,8 @@ function renderNotifBadges(view: View, s: Store): void {
   view.notifBadge.textContent = total ? String(total) : '';
   view.notifBadge.hidden = total === 0;
   const label = `通知 ${total} 件（危険 ${counts.danger} / 警告 ${counts.warn} / 情報 ${counts.info}）`;
-  view.notifBtn.title = total ? label : '通知はない';
-  view.notifBtn.setAttribute('aria-label', label);
+  view.sideBtn.title = total ? label : '通知はない';
+  view.sideBtn.setAttribute('aria-label', label);
 }
 
 /** `tick 3 · 次 12s` — the countdown is redrawn every second, so the text lives in one function. */
@@ -2180,20 +2200,15 @@ function renderLoop(view: View, s: Store): void {
   view.loopTick.disabled = loop.status !== 'running';
 }
 
-function paneBody(aside: HTMLElement): HTMLElement {
-  const body = aside.querySelector('.panel-body');
-  return body instanceof HTMLElement ? body : aside;
-}
-
 function renderNotifications(view: View, s: Store): void {
-  if (view.paneNotif.hidden) { view.paneSig.notif = ''; return; }
+  if (view.sideNotif.hidden) { view.paneSig.notif = ''; return; }
   const sig = [
     s.projectId,
     ...s.notifications.map(n => `${n.level}:${n.kind}:${n.cardId ?? ''}:${n.title}:${n.detail}`),
   ].join('\u0001');
   if (view.paneSig.notif === sig) return;
   view.paneSig.notif = sig;
-  const body = paneBody(view.paneNotif);
+  const body = view.sideNotif;
   body.textContent = '';
   if (!s.notifications.length) {
     body.append(el('div', 'p-empty', '通知はない'));
@@ -2623,8 +2638,9 @@ export function renderView(view: View, s: Store): void {
       onOpen: card => view.h.onOpen(cardKey(card.projectId, card.id)),
     });
   }
-  view.paneNotif.hidden = s.pane !== 'notifications' || !s.projectId;
-  view.evPane.hidden = !s.eventsOpen;
+  view.side.hidden = s.pane === 'none' || !s.projectId;
+  view.sideNotif.hidden = s.pane !== 'notifications';
+  view.sideEvents.hidden = s.pane !== 'events';
   renderEvents(view, s);
   renderNotifications(view, s);
   renderFocus(view, s);
@@ -2639,8 +2655,9 @@ export function renderView(view: View, s: Store): void {
   toggle(view.graphBtn, s.graph && !s.overview);
   toggle(view.ganttBtn, s.gantt && !s.overview && !s.graph);
   toggle(view.delivBtn, delivOn);
-  toggle(view.evBtn, s.eventsOpen);
   toggle(view.searchAllBtn, s.searchAll);
-  toggle(view.notifBtn, s.pane === 'notifications');
+  toggle(view.sideBtn, s.pane !== 'none');
+  toggle(view.sideTabNotif, s.pane === 'notifications');
+  toggle(view.sideTabEvents, s.pane === 'events');
   if (view.q.value !== s.q) view.q.value = s.q;
 }
