@@ -1343,7 +1343,8 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     const badge = versBadge(g);
     const meta = el('div', 'rv-tmeta');
     meta.append(el('span', 'chip cid dcid', '成果物#' + d.id));
-    cell.append(title, ...(name ? [name] : []), thumbButton(d, g.all, g.all.length - 1), ...(badge ? [badge] : []), meta, segs, attachSelect(view, s, g.all));
+    // カードセルと同じく孤立セルにもコメント欄を出す（#88: #75 では表の行とモーダルだけだった）。
+    cell.append(title, ...(name ? [name] : []), thumbButton(d, g.all, g.all.length - 1), ...(badge ? [badge] : []), meta, segs, attachSelect(view, s, g.all), delivCommentInput(view, d));
     view.delivThumbs.append(cell);
   }
 }

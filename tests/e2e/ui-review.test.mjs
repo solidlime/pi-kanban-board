@@ -352,7 +352,7 @@ test("サムネセルはカード番号とファイル名を出し、タイト�
   assert.match(render, /row\.title = name;/, "the full name survives the ellipsis in title");
   assert.match(render, /refRow\(linked\[0\]\?\.ref \|\| card\.ref \|\| ''\)/, "the cell names the deliverable it shows, else the card's ref");
   assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, bodyInput\(view, card, key\)\);/);
-  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, g\.all, g\.all\.length - 1\), \.\.\.\(badge \? \[badge\] : \[\]\), meta, segs, attachSelect\(view, s, g\.all\)\);/, "an orphan names its file too, and one cell stands for its versions (#52 added the meta row)");
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, g\.all, g\.all\.length - 1\), \.\.\.\(badge \? \[badge\] : \[\]\), meta, segs, attachSelect\(view, s, g\.all\), delivCommentInput\(view, d\)\);/, "an orphan names its file too, and one cell stands for its versions (#52 added the meta row, #88 the comment box)");
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*display:-webkit-box/);
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*webkit-line-clamp:2/);
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*overflow-wrap:anywhere/);
@@ -379,7 +379,7 @@ test("孤立成果物の判定は成果物自身の meta.verdict に乗り、カ
     "one segment builder serves card and orphan");
   assert.match(render, /segs\.append\(\.\.\.verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\);/,
     "the orphan cell aims the segments at the deliverable");
-  assert.match(render, /segs, attachSelect\(view, s, g\.all\)\);/, "the verdict sits above the attach select, which reaches every version");
+  assert.match(render, /segs, attachSelect\(view, s, g\.all\), delivCommentInput\(view, d\)\);/, "the verdict sits above the attach select, which reaches every version");
   assert.match(render, /onDeliverableVerdict\(deliverableId: number, verdict: Verdict \| null\): void;/,
     "the handler is declared on the Handlers type");
   assert.match(render, /withVerdict \? String\(d\.meta\?\.verdict \?\? ''\) : ''/,
@@ -742,12 +742,12 @@ test("#75 孤立成果物のコメントは meta.comment に保存する（孤�
   assert.match(render, /function delivCommentInput\(view: View, d: Deliverable\): HTMLInputElement \{[\s\S]{0,160}String\(d\.meta\?\.comment \?\? ''\)/,
     "the shown value is meta.comment");
   assert.match(render, /text => view\.h\.onDeliverableComment\(d\.id, text\)/, "and the save goes to the deliverable handler");
-  // 詳細の孤立行 + モーダル。サムネの孤立セルは対象外（意図的に足さない）。
+  // 詳細の孤立行 + モーダル + サムネの孤立セル（#88 でサムネにも付けた）。
   assert.match(render, /const cm = el\('td'\);\s*cm\.append\(delivCommentInput\(view, d\)\);/, "the orphan row gets the box");
   assert.match(render, /if \(!card\) box\.append\(dvdSection\('コメント', delivCommentInput\(view, d\)\)\);/, "so does the dialog when nothing is attached");
-  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\);[\s\S]{0,600}?attachSelect\(view, s, g\.all\)\);/,
-    "the thumb cell keeps its verdict only");
-  assert.doesNotMatch(render, /rv-tc orphan[\s\S]{0,900}delivCommentInput/, "no comment box on the orphan thumb");
+  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\);[\s\S]{0,600}?attachSelect\(view, s, g\.all\), delivCommentInput\(view, d\)\);/,
+    "the thumb cell keeps its verdict and gets the comment box too");
+  assert.match(render, /rv-tc orphan[\s\S]{0,900}delivCommentInput/, "the orphan thumb has a comment box");
   // 保存は同じ deliverable PATCH に meta を丸ごと差し替えて載せる。
   assert.match(app, /onDeliverableComment: \(deliverableId, comment\) => \{ void doDeliverableComment\(deliverableId, comment\); \},/);
   assert.match(app, /async function doDeliverableComment\(deliverableId: number, comment: string\): Promise<void> \{/);
