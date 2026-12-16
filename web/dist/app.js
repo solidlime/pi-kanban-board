@@ -1876,7 +1876,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
     const badge = versBadge(g);
     const meta = el3("div", "rv-tmeta");
     meta.append(el3("span", "chip cid dcid", "\u6210\u679C\u7269#" + d.id));
-    cell.append(title, ...name ? [name] : [], thumbButton(d, g.all, g.all.length - 1), ...badge ? [badge] : [], meta, segs, attachSelect(view2, s, g.all));
+    cell.append(title, ...name ? [name] : [], thumbButton(d, g.all, g.all.length - 1), ...badge ? [badge] : [], meta, segs, attachSelect(view2, s, g.all), delivCommentInput(view2, d));
     view2.delivThumbs.append(cell);
   }
 }
