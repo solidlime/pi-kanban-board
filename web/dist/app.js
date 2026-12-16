@@ -274,17 +274,8 @@ var VERDICTS = [
 var verdictIn = (values) => VERDICTS.find((v) => values.includes(v.label))?.label ?? null;
 var verdictOf = (card) => verdictIn(card.labels ?? []);
 var deliverableVerdictOf = (d) => verdictIn([String(d.meta?.verdict ?? "")]);
-var archiveReason = (v) => v === "final" || v === "abort" ? v : null;
-function isArchivedCard(card) {
-  const reason = archiveReason(verdictOf(card));
-  return { archived: reason !== null, reason };
-}
-function isArchivedDeliverable(d, cardsById) {
-  const own = archiveReason(deliverableVerdictOf(d));
-  if (own) return { archived: true, reason: own };
-  const card = d.cardId ? cardsById[cardKey(d.projectId, d.cardId)] : void 0;
-  const inherited = card ? archiveReason(verdictOf(card)) : null;
-  return { archived: inherited !== null, reason: inherited };
+function isArchivedDeliverable(d) {
+  return d.meta?.archived === true;
 }
 function archiveShown(archived, archiveOnly) {
   return archived === archiveOnly;
@@ -295,7 +286,7 @@ function verdictShown(v, pick2) {
 function reviewCards(s) {
   const q = s.delivFilter.trim().toLowerCase();
   const dir = s.delSort === "old" ? 1 : -1;
-  return Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => q ? l.toLowerCase().includes(q) : l.toLowerCase().startsWith("review:"))).filter((c) => verdictShown(verdictOf(c), s.delivVerdict)).filter((c) => archiveShown(isArchivedCard(c).archived, s.delivArchiveOnly)).sort((a, b) => (a.id - b.id) * dir);
+  return Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => q ? l.toLowerCase().includes(q) : l.toLowerCase().startsWith("review:"))).filter((c) => verdictShown(verdictOf(c), s.delivVerdict)).sort((a, b) => (a.id - b.id) * dir);
 }
 function delivMatches(d, cardTitle, q) {
   const needle = q.trim().toLowerCase();
@@ -1656,9 +1647,12 @@ function focusRow(key, h) {
 var rvPicked = null;
 var rvRows = /* @__PURE__ */ new Map();
 function delivShowsCard(s, card, q) {
+  const linked = previewFor(card, s.deliverables);
+  const newest = linked.reduce((a, d) => !a || d.id > a.id ? d : a, null);
+  if (!archiveShown(newest ? isArchivedDeliverable(newest) : false, s.delivArchiveOnly)) return false;
   if (!q) return true;
   if (card.title.toLowerCase().includes(q)) return true;
-  return previewFor(card, s.deliverables).some((d) => delivMatches(d, card.title, q));
+  return linked.some((d) => delivMatches(d, card.title, q));
 }
 function cardTitleOf(s, d) {
   return d.cardId ? s.cards[cardKey(d.projectId, d.cardId)]?.title ?? null : null;
@@ -1711,10 +1705,7 @@ function renderReview(view2, s) {
 }
 function cheapKeyOf(s, cards) {
   const withVerdict = s.delivVerdict !== "all";
-  const archived = [
-    Object.values(s.cards).filter((c) => isArchivedCard(c).archived).map((c) => c.id).sort((a, b) => a - b),
-    s.deliverables.filter((d) => isArchivedDeliverable(d, s.cards).archived).map((d) => d.id).sort((a, b) => a - b)
-  ];
+  const archived = s.deliverables.filter((d) => isArchivedDeliverable(d)).map((d) => d.id).sort((a, b) => a - b);
   return JSON.stringify([
     s.projectId,
     s.delivFilter,
@@ -1857,6 +1848,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
     const cell = el3("div", "rv-tc" + (rvPicked === key ? " picked" : ""));
     cell.dataset.key = key;
     const linked = previewFor(card, s.deliverables);
+    trimArchived(s, linked);
     if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
     else cell.append(cardRefThumb(card) ?? el3("div", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
     const title = titleButton(view2, card.title, s, linked[0]);
@@ -1924,7 +1916,7 @@ function orphanGroups(s) {
     groups.push({ newest: all[all.length - 1], all });
   }
   const q = s.delivQuery.trim().toLowerCase();
-  return groups.filter((g) => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict)).filter((g) => archiveShown(isArchivedDeliverable(g.newest, s.cards).archived, s.delivArchiveOnly)).filter((g) => !q || g.all.some((d) => delivMatches(d, cardTitleOf(s, d), q))).sort((a, b) => (a.newest.id - b.newest.id) * dir);
+  return groups.filter((g) => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict)).filter((g) => archiveShown(isArchivedDeliverable(g.newest), s.delivArchiveOnly)).filter((g) => !q || g.all.some((d) => delivMatches(d, cardTitleOf(s, d), q))).sort((a, b) => (a.newest.id - b.newest.id) * dir);
 }
 function versBadge(g) {
   return g.all.length > 1 ? el3("span", "chip rv-vers", "\u6700\u65B0 \xB7 \u5168" + g.all.length + "\u4EF6") : null;
@@ -1954,6 +1946,7 @@ function orphanRow(view2, s, g) {
   what.append(el3("span", "chip cid", "#" + d.id));
   const badge = versBadge(g);
   if (badge) what.append(badge);
+  what.append(archiveButton(view2, d));
   const stage = el3("td", "rv-stage");
   stage.append(el3("span", "chip", "\u672A\u7D10\u4ED8\u3051"), attachSelect(view2, s, g.all));
   const verdict = el3("td", "rv-verdict");
@@ -1999,6 +1992,12 @@ function previewFor(card, deliverables) {
   const v = (labelValue(card, "run:") ?? card.title).toLowerCase();
   const hit = v ? deliverables.find((d) => d.ref.toLowerCase().includes(v) || d.title.toLowerCase().includes(v)) : void 0;
   return hit ? [hit] : [];
+}
+function trimArchived(s, list) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (!archiveShown(isArchivedDeliverable(list[i]), s.delivArchiveOnly)) list.splice(i, 1);
+  }
+  return list;
 }
 function cardRefThumb(card) {
   const ref = (card.ref ?? "").trim();
@@ -2186,6 +2185,7 @@ function thumbButton(d, list, index, oneClick = false) {
 function delivCell(s, card) {
   const td = el3("td", "rv-deliv");
   const linked = previewFor(card, s.deliverables);
+  trimArchived(s, linked);
   if (!linked.length) {
     td.append(cardRefThumb(card) ?? el3("span", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
     return td;
@@ -2195,7 +2195,9 @@ function delivCell(s, card) {
 }
 function whatCell(view2, s, card) {
   const td = el3("td", "rv-what");
-  td.append(titleButton(view2, card.title, s, previewFor(card, s.deliverables)[0]));
+  const linked = previewFor(card, s.deliverables);
+  trimArchived(s, linked);
+  td.append(titleButton(view2, card.title, s, linked[0]));
   const run = labelValue(card, "run:");
   if (run) td.append(el3("span", "chip run", run));
   return td;
@@ -2219,6 +2221,17 @@ function verdictSegs(active, pick2) {
     b.addEventListener("click", () => pick2(b.classList.contains("on") ? null : v.label));
     return b;
   });
+}
+function archiveButton(view2, d) {
+  const on = isArchivedDeliverable(d);
+  const b = el3("button", "rv-arch" + (on ? " on" : ""), on ? "\u623B\u3059" : "\u30A2\u30FC\u30AB\u30A4\u30D6");
+  b.type = "button";
+  b.title = on ? "\u30A2\u30FC\u30AB\u30A4\u30D6\u304B\u3089\u623B\u3059" : "\u4E00\u89A7\u304B\u3089\u30A2\u30FC\u30AB\u30A4\u30D6\u3059\u308B";
+  b.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    view2.h.onDeliverableArchive(d.id, !on);
+  });
+  return b;
 }
 function syncSegs(host, active) {
   if (!host) return;
@@ -2408,6 +2421,9 @@ function showDeliverableDialog(view2, s, d) {
     "\u5224\u5B9A",
     el3("div", "dvd-row dvd-vd" + (vd ? " " + vd : ""), VERDICTS.find((v) => v.label === vd)?.text ?? "\u672A\u5224\u5B9A")
   ));
+  const archive = archiveButton(view2, d);
+  archive.addEventListener("click", () => dl.close());
+  box.append(dvdSection("\u30A2\u30FC\u30AB\u30A4\u30D6", archive));
   const comment = card?.body ?? "";
   if (comment) box.append(el3("div", "dvd-body-text", comment));
   if (!card) box.append(dvdSection("\u30B3\u30E1\u30F3\u30C8", delivCommentInput(view2, d)));
@@ -4135,6 +4151,19 @@ async function doDeliverableComment(deliverableId, comment) {
   }
   await loadBoard();
 }
+async function doDeliverableArchive(deliverableId, archived) {
+  const project = store.projectId;
+  const d = store.deliverables.find((x) => x.id === deliverableId);
+  if (!project || !d) return;
+  try {
+    await updateDeliverable(project, deliverableId, { meta: { ...d.meta ?? {}, archived } });
+    store.error = null;
+  } catch (e) {
+    store.error = describe(e);
+    showToast(view, describe(e));
+  }
+  await loadBoard();
+}
 async function doAddDeliverable(title, cardId) {
   const project = store.projectId;
   if (!project) {
@@ -4600,6 +4629,9 @@ var view = mount(root, {
   },
   onDeliverableComment: (deliverableId, comment) => {
     void doDeliverableComment(deliverableId, comment);
+  },
+  onDeliverableArchive: (deliverableId, archived) => {
+    void doDeliverableArchive(deliverableId, archived);
   },
   onToggleFocusQuery: (on) => {
     store.qFocus = on;

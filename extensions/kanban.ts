@@ -128,7 +128,7 @@ type Card = {
 	mine?: boolean;
 };
 /** #82: 成果物は card ではない（col を持たない納品物）。id 空間は card と別。 */
-export type Deliv = { id: number; text: string; img?: string; at: number };
+export type Deliv = { id: number; text: string; img?: string; at: number; archived?: boolean };
 type Board = { cards: Card[]; nextId: number; deliverables: Deliv[]; delivNextId: number };
 // Automatic loop modes, keyed by (scope, session). The legacy flat doingLoop/autoPick
 // are the DEFAULT for any (scope, sid) with no explicit entry; keep them on every write.
@@ -7219,7 +7219,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 		label: "Deliverables",
 		description:
 			"Output you want the user to see: a screenshot, a report, a video, a file. Shown in the belt under the board, not in a column - do not create a TODO card for output.\n" +
-			"Actions: add posts one (text); list shows them; edit rewrites the text; remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots); ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
+			"Actions: add posts one (text, optional archived); list shows them; edit rewrites the text or toggles archived; remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots); ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
 			"A deliverable is a deliv row, not a card: it has no column, no owner and no phase. ids are the deliv space, so #3 here and card #3 are different things.\n" +
 			"scope picks the board: project (default, this repo) or global (read-only aggregate; writes are refused, and a global listing shows the id as <slug>/<id> because ids repeat per board)." +
 			"Posting standard: ref is required - attach a real, previewable file (image, video webm/mp4, md, html, pdf); a text-only post gives the user nothing to open.\n" +
@@ -7246,6 +7246,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 				Type.Number({ description: "Deliverable id (deliv space - not a card id; the same number can exist as a card). Required by edit/remove/img/ref." }),
 			),
 			text: Type.Optional(Type.String({ description: "What the deliverable is. Required by add; edit replaces it (empty is an error)." })),
+			archived: Type.Optional(Type.Boolean({ description: "Archive (true) or restore (false) the deliverable. Used by add/edit." })),
 			image: Type.Optional(
 				Type.String({ description: "Local path for img (copied into media/) or ref (stored as file:<path>, not copied; /api/ref serves it back only under the serve roots, ~/workspace by default). Absolute or ~/ prefixed." }),
 			),
@@ -7292,7 +7293,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 					// sequence; db.ts raises deliv_next_id to max(id)+1 inside its lock anyway.
 					let delivered = null as Deliv | null;
 					persistError = persist((fb) => {
-						const deliverable: Deliv = { id: fb.delivNextId, text, at: Date.now() };
+						const deliverable: Deliv = { id: fb.delivNextId, text, at: Date.now(), ...(params.archived === undefined ? {} : { archived: params.archived }) };
 						fb.deliverables.push(deliverable);
 						fb.delivNextId += 1;
 						delivered = deliverable;
@@ -7304,12 +7305,13 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 				case "edit": {
 					if (params.id === undefined) return fail("edit requires id");
 					const text = (params.text ?? "").trim();
-					if (text.length === 0) return fail("edit requires a non-empty text");
+					if (text.length === 0 && params.archived === undefined) return fail("edit requires a non-empty text");
 					let edited = null as Deliv | null;
 					persistError = persist((fb) => {
 						const deliverable = fb.deliverables.find((d) => d.id === params.id);
 						if (deliverable === undefined) return false;
-						deliverable.text = text; // at/img stay: a rewording is not a new row
+						if (text.length > 0) deliverable.text = text; // at/img stay: a rewording is not a new row
+						if (params.archived !== undefined) deliverable.archived = params.archived;
 						edited = deliverable;
 					});
 					if (edited === null) return fail(`no deliverable with id ${params.id} in the ${scope} board`);

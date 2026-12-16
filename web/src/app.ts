@@ -529,6 +529,21 @@ async function doDeliverableComment(deliverableId: number, comment: string): Pro
   await loadBoard();
 }
 
+/** 成果物の明示アーカイブ（meta.archived）を切り替える。 */
+async function doDeliverableArchive(deliverableId: number, archived: boolean): Promise<void> {
+  const project = store.projectId;
+  const d = store.deliverables.find(x => x.id === deliverableId);
+  if (!project || !d) return;
+  try {
+    await updateDeliverable(project, deliverableId, { meta: { ...(d.meta ?? {}), archived } });
+    store.error = null;
+  } catch (e) {
+    store.error = describe(e);
+    showToast(view, describe(e));
+  }
+  await loadBoard();
+}
+
 async function doAddDeliverable(title: string, cardId: number | null): Promise<boolean> {
   const project = store.projectId;
   if (!project) { showToast(view, 'プロジェクトを選んでください'); return false; }
@@ -950,6 +965,7 @@ const view: View = mount(root, {
   onAttachDeliverable: (deliverableIds, cardId) => { void doAttachDeliverable(deliverableIds, cardId); },
   onDeliverableVerdict: (deliverableId, verdict) => { void doDeliverableVerdict(deliverableId, verdict); },
   onDeliverableComment: (deliverableId, comment) => { void doDeliverableComment(deliverableId, comment); },
+  onDeliverableArchive: (deliverableId, archived) => { void doDeliverableArchive(deliverableId, archived); },
   onToggleFocusQuery: on => { store.qFocus = on; render(); },
 });
 

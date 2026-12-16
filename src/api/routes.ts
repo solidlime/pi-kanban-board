@@ -663,8 +663,9 @@ async function postDeliverable(ctx: Ctx): Promise<void> {
   const title = assertTitle(body.title);
   const kind = optText(body.kind, "kind", 32);
   const cardId = body.cardId === undefined || body.cardId === null ? null : assertId(Number(body.cardId), "cardId");
+  const meta = body.meta === undefined ? undefined : assertMeta(body.meta);
   const deliverable = createDeliverable(db, {
-    projectId: project.projectId, title, ref: optText(body.ref, "ref"), kind: kind || "note", cardId,
+    projectId: project.projectId, title, ref: optText(body.ref, "ref"), kind: kind || "note", cardId, meta,
   }, ACTOR);
   sendJson(ctx, 201, ok({ deliverable }));
 }

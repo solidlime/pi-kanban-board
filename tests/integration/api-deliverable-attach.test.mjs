@@ -97,3 +97,19 @@ test("card: 旧判定ラベル hold は読み込みで落ち、判定でない�
   const read = board.data.cards.find(c => c.id === card.data.card.id);
   assert.deepEqual(read.labels, ["review:qa", "retake"], "読み戻しでも同じ");
 });
+
+
+// #85: 明示アーカイブ。POST でも meta.archived を受け付け、PATCH で付け外しできる。
+test("deliverable: POST/PATCH meta の archived を保存して戻せる", async (t) => {
+  const { call } = await startTestServer(t, "kb-arch-");
+  assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
+  const made = await call("POST", "/api/deliverables", {
+    project: "att", title: "clip.mp4", ref: "/tmp/clip.mp4", meta: { archived: true },
+  });
+  assert.equal(made.status, 201);
+  assert.equal(made.data.deliverable.meta.archived, true, "POST の meta.archived が落ちる");
+  const id = made.data.deliverable.id;
+  const off = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { archived: false } });
+  assert.equal(off.status, 200);
+  assert.equal(off.data.deliverable.meta.archived, false);
+});

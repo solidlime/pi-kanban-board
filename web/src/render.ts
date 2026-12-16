@@ -10,7 +10,7 @@ import { deliverableItems, kindOf, meanLuma, mediaBox, posterCandidates, sharedV
 import {
   acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed, staleDays,
   isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf, delivMatches,
-  isArchivedCard, isArchivedDeliverable, archiveShown,
+  isArchivedDeliverable, archiveShown,
   verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivVerdict, type Store, type Verdict,
 } from './store.js';
 export type { Verdict } from './store.js';
@@ -90,6 +90,8 @@ export interface Handlers {
   onDeliverableVerdict(deliverableId: number, verdict: Verdict | null): void;
   /** 孤立成果物のコメント: 同じくカードではなく成果物自身の meta.comment に書く（#75）。 */
   onDeliverableComment(deliverableId: number, comment: string): void;
+  /** 成果物の明示アーカイブ（meta.archived）を切り替える。 */
+  onDeliverableArchive(deliverableId: number, archived: boolean): void;
 }
 
 interface ColView {
@@ -1084,9 +1086,13 @@ let rvRows = new Map<CardKey, HTMLElement>();
 
 /** 検索語がカード 1 枚に当たるか: カードのタイトル、または表に並ぶ成果物のどれか。 */
 function delivShowsCard(s: Store, card: Card, q: string): boolean {
+  // アーカイブは代表（最新版）のフラグで見る: 孤立グループと同じ規則（#85）。
+  const linked = previewFor(card, s.deliverables);
+  const newest = linked.reduce<Deliverable | null>((a, d) => (!a || d.id > a.id ? d : a), null);
+  if (!archiveShown(newest ? isArchivedDeliverable(newest) : false, s.delivArchiveOnly)) return false;
   if (!q) return true;
   if (card.title.toLowerCase().includes(q)) return true;
-  return previewFor(card, s.deliverables).some(d => delivMatches(d, card.title, q));
+  return linked.some(d => delivMatches(d, card.title, q));
 }
 
 /** 紐付け先カードのタイトル（検索の当たり判定用）。紐付けが無い・カードが消えたら null。 */
@@ -1165,12 +1171,9 @@ function renderReview(view: View, s: Store): void {
  */
 export function cheapKeyOf(s: Store, cards: Card[]): string {
   const withVerdict = s.delivVerdict !== 'all';
-  // アーカイブ集合（カード id / 成果物 id の一覧）: 行が入れ替わる final/abort 変更だけ拾い、
-  // pass⇄retake のような集合が変わらない判定変更は syncReview のままにする。
-  const archived = [
-    Object.values(s.cards).filter(c => isArchivedCard(c).archived).map(c => c.id).sort((a, b) => a - b),
-    s.deliverables.filter(d => isArchivedDeliverable(d, s.cards).archived).map(d => d.id).sort((a, b) => a - b),
-  ];
+  // アーカイブ集合（成果物 id の一覧）: 明示アーカイブの変化だけ拾う。判定変更では集合が変わらず
+  // syncReview のまま（#76）。
+  const archived = s.deliverables.filter(d => isArchivedDeliverable(d)).map(d => d.id).sort((a, b) => a - b);
   return JSON.stringify([
     s.projectId, s.delivFilter, s.delSort, s.delivVerdict, s.delivMode, s.delivQuery, s.delivArchiveOnly,
     archived,
@@ -1307,6 +1310,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     const cell = el('div', 'rv-tc' + (rvPicked === key ? ' picked' : ''));
     cell.dataset.key = key;
     const linked = previewFor(card, s.deliverables);
+    trimArchived(s, linked);
     // 表の 1 枚目と同じく、出すのは先頭 1 件だけ（残りはビューアで送れる）。
     if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
     else cell.append(cardRefThumb(card) ?? el('div', 'rv-dim', '成果物なし'));
@@ -1392,7 +1396,7 @@ export function orphanGroups(s: Store): OrphanGroup[] {
   const q = s.delivQuery.trim().toLowerCase();
   return groups.filter(g => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict))
     // アーカイブは代表（最新版）の判定で見る: 古い版だけ final でも通常表示のまま。
-    .filter(g => archiveShown(isArchivedDeliverable(g.newest, s.cards).archived, s.delivArchiveOnly))
+    .filter(g => archiveShown(isArchivedDeliverable(g.newest), s.delivArchiveOnly))
     // 検索は版グループ単位: どの版が当たっても、束の代表（最新）を 1 行だけ出す。
     .filter(g => !q || g.all.some(d => delivMatches(d, cardTitleOf(s, d), q)))
     .sort((a, b) => (a.newest.id - b.newest.id) * dir);
@@ -1437,6 +1441,7 @@ function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   what.append(el('span', 'chip cid', '#' + d.id));
   const badge = versBadge(g);
   if (badge) what.append(badge);
+  what.append(archiveButton(view, d));
   const stage = el('td', 'rv-stage');
   stage.append(el('span', 'chip', '未紐付け'), attachSelect(view, s, g.all));
   const verdict = el('td', 'rv-verdict');
@@ -1499,6 +1504,14 @@ function previewFor(card: Card, deliverables: Deliverable[]): Deliverable[] {
   const v = (labelValue(card, 'run:') ?? card.title).toLowerCase();
   const hit = v ? deliverables.find(d => d.ref.toLowerCase().includes(v) || d.title.toLowerCase().includes(v)) : undefined;
   return hit ? [hit] : [];
+}
+
+/** 表示側のアーカイブ絞り込み: オフは通常だけ、オンはアーカイブだけ。 */
+function trimArchived(s: Store, list: Deliverable[]): Deliverable[] {
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (!archiveShown(isArchivedDeliverable(list[i]), s.delivArchiveOnly)) list.splice(i, 1);
+  }
+  return list;
 }
 
 /**
@@ -1729,6 +1742,7 @@ function thumbButton(d: Deliverable, list: readonly Deliverable[], index: number
 function delivCell(s: Store, card: Card): HTMLElement {
   const td = el('td', 'rv-deliv');
   const linked = previewFor(card, s.deliverables);
+  trimArchived(s, linked);
   // 紐付けも run: の一致も無いときだけ、カード自身の ref を表紙にする。
   if (!linked.length) { td.append(cardRefThumb(card) ?? el('span', 'rv-dim', '成果物なし')); return td; }
   for (const [i, d] of linked.entries()) td.append(thumbButton(d, linked, i, true));
@@ -1738,7 +1752,9 @@ function delivCell(s: Store, card: Card): HTMLElement {
 function whatCell(view: View, s: Store, card: Card): HTMLElement {
   const td = el('td', 'rv-what');
   // カード行が指すのは、この行の表紙になっている成果物（無ければ押す先なし = 素の div）。
-  td.append(titleButton(view, card.title, s, previewFor(card, s.deliverables)[0]));
+  const linked = previewFor(card, s.deliverables);
+  trimArchived(s, linked);
+  td.append(titleButton(view, card.title, s, linked[0]));
   const run = labelValue(card, 'run:');
   if (run) td.append(el('span', 'chip run', run));
   return td;
@@ -1773,6 +1789,19 @@ function verdictSegs(active: Verdict | null, pick: (v: Verdict | null) => void):
     b.addEventListener('click', () => pick(b.classList.contains('on') ? null : v.label));
     return b;
   });
+}
+
+/** 明示アーカイブの切り替えボタン: 判定セグメントと紛れない小さなピル。 */
+function archiveButton(view: View, d: Deliverable): HTMLButtonElement {
+  const on = isArchivedDeliverable(d);
+  const b = el('button', 'rv-arch' + (on ? ' on' : ''), on ? '戻す' : 'アーカイブ');
+  b.type = 'button';
+  b.title = on ? 'アーカイブから戻す' : '一覧からアーカイブする';
+  b.addEventListener('click', ev => {
+    ev.stopPropagation();
+    view.h.onDeliverableArchive(d.id, !on);
+  });
+  return b;
 }
 
 /** セグメント群 1 つ分を今の値へ（.on の付け替えだけ。ボタンは作り直さない）。 */
@@ -1992,6 +2021,9 @@ function showDeliverableDialog(view: View, s: Store, d: Deliverable): void {
   const vd = card ? verdictOf(card) : deliverableVerdictOf(d);
   box.append(dvdSection('判定',
     el('div', 'dvd-row dvd-vd' + (vd ? ' ' + vd : ''), VERDICTS.find(v => v.label === vd)?.text ?? '未判定')));
+  const archive = archiveButton(view, d);
+  archive.addEventListener('click', () => dl.close());
+  box.append(dvdSection('アーカイブ', archive));
   const comment = card?.body ?? '';
   if (comment) box.append(el('div', 'dvd-body-text', comment));
   // 孤立は「カードコメント」が無いので、代わりに成果物コメントをここで書けるようにする（#75）。

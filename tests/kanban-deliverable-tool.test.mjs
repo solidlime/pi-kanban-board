@@ -219,6 +219,26 @@ await check("remove: 無い id は 404 相当で、他を消さない", async ()
 	assert.equal(existsSync(`${MEDIA}/shared.png`), true);
 });
 
+// --- 5.5. 明示アーカイブ（#85） ------------------------------------------------
+await check("archived: add で付け、edit で外し、text 編集では保持される", async () => {
+	const added = await run({ action: "add", text: "archived.pdf", archived: true });
+	assert.notEqual(added.isError, true, textOf(added));
+	const b = readBoardAt(BOARD);
+	const d = b.deliverables.find((x) => x.text === "archived.pdf");
+	assert.equal(d.archived, true, "add の archived が保存されない");
+	const id = d.id;
+	const off = await run({ action: "edit", id, archived: false });
+	assert.notEqual(off.isError, true, textOf(off));
+	const after = readBoardAt(BOARD).deliverables.find((x) => x.id === id);
+	assert.equal(after.archived, false, "edit で archived を外せない");
+	assert.equal(after.text, "archived.pdf", "archived だけの edit で text が消えた");
+	const on = await run({ action: "edit", id, text: "renamed.pdf", archived: true });
+	assert.notEqual(on.isError, true, textOf(on));
+	const both = readBoardAt(BOARD).deliverables.find((x) => x.id === id);
+	assert.equal(both.text, "renamed.pdf");
+	assert.equal(both.archived, true);
+});
+
 // --- 6. ツール本体の最小限の説明（初見で出力用と分かる） -----------------------
 await check("#90 の流儀: deliverable の description は 4 ブロック + 全パラメータに description", () => {
 	const desc = tools.deliverable.description;

@@ -69,7 +69,7 @@ test("レビュー盤: 判定の有無は並びに影響しない（回帰）", 
   // 真ん中に判定を入れる: 同じカード集合のまま1枚だけ書き換える
   const one = [plain[0], { ...plain[1], labels: ["review:qa", "pass"] }, plain[2]];
   assert.deepEqual(ids(board(one)), before);
-  // 全員判定済みでも混在でも、並びは id の順のまま（final/abort はアーカイブなので pass で見る）
+  // 全員判定済みでも混在でも、並びは id の順のまま（判定はアーカイブに影響しない）
   assert.deepEqual(ids(board(plain.map(c => ({ ...c, labels: ["review:qa", "pass"] })))), before);
   assert.deepEqual(ids(board(one, { delSort: "old" })), [1, 2, 3]);
 });

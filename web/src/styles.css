@@ -236,6 +236,10 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-seg.on.retake{background:var(--danger-bg);border-color:var(--danger-deep);color:var(--danger-fg)}
 .rv-seg.on.final{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
 .rv-seg.on.abort{background:var(--sunken);border-color:var(--muted);color:var(--muted)}
+/* 明示アーカイブの切り替え: 判定セグメントと紛れない小さなピル。 */
+.rv-arch{margin:2px 0 0 4px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--sunken);color:var(--muted);font-size:11px;cursor:pointer;vertical-align:middle}
+.rv-arch:hover{background:var(--btn-hover);color:var(--fg)}
+.rv-arch.on{border-color:var(--muted);color:var(--fg)}
 .rv-body{width:100%;min-width:120px;font-size:12px}
 .rv-upd{white-space:nowrap;font-size:11.5px;color:var(--muted)}
 .rv-upd .cid{margin-right:6px}
@@ -539,6 +543,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .v-open{min-height:36px}
   /* 判定セグメントと並び順ボタンは指で押す面なので 44px。要修正 が 2 行に割れないよう nowrap。 */
   .rv-seg{min-height:44px;padding:0 12px;font-size:14px;white-space:nowrap}
+  .rv-arch{min-height:38px;padding:0 12px;font-size:12px;white-space:nowrap}
   /* 左ペインの見出しは折り返す: 件数（通過 / 要修正 / 確定）は次の行に落として読み切る。 */
   .rv-h{flex-wrap:wrap}
   .rv-n{margin-left:0;flex-basis:100%;font-size:12px}

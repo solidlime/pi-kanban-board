@@ -57,7 +57,7 @@ export type Card = {
  * #82: a deliverable is output, not work: it has no col, no phase, no owner. Its own table
  * so a card rewrite (writeBoard) can never touch it.
  */
-export type Deliv = { id: number; text: string; img?: string; at: number };
+export type Deliv = { id: number; text: string; img?: string; at: number; archived?: boolean };
 
 export type Board = { cards: Card[]; nextId: number; deliverables: Deliv[]; delivNextId: number };
 
@@ -197,7 +197,7 @@ const SCHEMA = [
 	// are different namespaces (a #3 card and a #3 deliverable are not the same thing).
 	"CREATE TABLE IF NOT EXISTS deliv (",
 	"  scope TEXT NOT NULL, sid TEXT NOT NULL, id INTEGER NOT NULL, ord INTEGER NOT NULL,",
-	"  text TEXT NOT NULL, img TEXT, at INTEGER NOT NULL,",
+	"  text TEXT NOT NULL, img TEXT, at INTEGER NOT NULL, archived INTEGER,",
 	"  PRIMARY KEY (scope, sid, id)",
 	");",
 "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);",
@@ -340,6 +340,8 @@ export function openKanbanDb(file: string): KanbanDb {
 		const version = Number((db.prepare("PRAGMA user_version").get() as Row).user_version);
 		const missing = CARD_COLUMNS.filter((c) => !card.has(c));
 		if (!board.has("deliv_next_id")) missing.push("board.deliv_next_id");
+		const deliv = new Set((db.prepare("PRAGMA table_info(deliv)").all() as Row[]).map((r) => String(r.name)));
+		if (!deliv.has("archived")) missing.push("deliv.archived");
 		if (version < 2) missing.push("user_version " + version);
 		return missing.length;
 	};
@@ -365,6 +367,10 @@ export function openKanbanDb(file: string): KanbanDb {
 				(db.prepare("PRAGMA table_info(board)").all() as Row[]).map((r) => String(r.name)),
 			);
 			if (!boardCols.has("deliv_next_id")) db.exec("ALTER TABLE board ADD COLUMN deliv_next_id INTEGER NOT NULL DEFAULT 1");
+			const delivCols = new Set(
+				(db.prepare("PRAGMA table_info(deliv)").all() as Row[]).map((r) => String(r.name)),
+			);
+			if (!delivCols.has("archived")) db.exec("ALTER TABLE deliv ADD COLUMN archived INTEGER");
 			// shortcut: ALTER は列名で判定する。型変更が必要になったらテーブル再作成に切り替える。
 			db.exec("PRAGMA user_version = 2");
 			db.exec("COMMIT");
@@ -404,14 +410,14 @@ export function openKanbanDb(file: string): KanbanDb {
 	// #82: deliverables are rewritten wholesale, the same way card_dep is: a removed row must
 	// not survive the next read.
 	const selectDelivs = db.prepare(
-		"SELECT id, text, img, at FROM deliv WHERE scope = ? AND sid = ? COLLATE NOCASE ORDER BY ord",
+		"SELECT id, text, img, at, archived FROM deliv WHERE scope = ? AND sid = ? COLLATE NOCASE ORDER BY ord",
 	);
 	const selectProjectDelivs = db.prepare(
-		"SELECT sid, id, text, img, at FROM deliv WHERE scope = 'project' ORDER BY sid, ord",
+		"SELECT sid, id, text, img, at, archived FROM deliv WHERE scope = 'project' ORDER BY sid, ord",
 	);
 	const deleteAllDelivs = db.prepare("DELETE FROM deliv WHERE scope = ? AND sid = ? COLLATE NOCASE");
 	const insertDeliv = db.prepare(
-		"INSERT OR REPLACE INTO deliv (scope, sid, id, ord, text, img, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		"INSERT OR REPLACE INTO deliv (scope, sid, id, ord, text, img, at, archived) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 	);
 	const deleteStaleCards = db.prepare(
 		"DELETE FROM card WHERE scope = ? AND sid = ? COLLATE NOCASE AND id NOT IN (SELECT value FROM json_each(?))",
@@ -459,6 +465,8 @@ export function openKanbanDb(file: string): KanbanDb {
 		const d: Deliv = { id: Number(r.id), text: String(r.text), at: Number(r.at) };
 		const img = optionalText(r.img);
 		if (img !== undefined) d.img = img;
+		const archived = optionalNumber(r.archived);
+		if (archived !== undefined) d.archived = archived === 1;
 		return d;
 	};
 
@@ -466,7 +474,7 @@ export function openKanbanDb(file: string): KanbanDb {
 		deleteAllDelivs.run(scope, sid);
 		for (let i = 0; i < rows.length; i++) {
 			const d = rows[i];
-			insertDeliv.run(scope, sid, d.id, i, d.text ?? "", d.img ?? null, d.at);
+			insertDeliv.run(scope, sid, d.id, i, d.text ?? "", d.img ?? null, d.at, d.archived === undefined ? null : d.archived ? 1 : 0);
 		}
 	};
 

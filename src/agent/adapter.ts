@@ -14,7 +14,7 @@ import { detectState, initHomeIfNeeded, kanbanHome, openHomeDatabase, readToken,
 import { schemaVersion } from "../persistence/migrations.js";
 import {
   createAttachment, createCard, createDeliverable, createProject, deleteCard, deleteDeliverable, digestInput,
-  getCard, getLoop, getProject, getProjectBySlug, listCards, listColumns, listDeliverables, listProjects, moveCard, peekNextId,
+  getCard, getDeliverable, getLoop, getProject, getProjectBySlug, listCards, listColumns, listDeliverables, listProjects, moveCard, peekNextId,
   saveLoop, updateCard, updateDeliverable, type UpdateCardPatch,
 } from "../persistence/repos.js";
 import type { RunningServer } from "../api/start.js";
@@ -67,6 +67,7 @@ export interface DeliverableArgs {
   ref?: string;
   image?: string;
   cardId?: number;
+  archived?: boolean;
 }
 
 export interface Result {
@@ -697,13 +698,19 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
       const d = createDeliverable(db, {
         projectId, title: text, ref: ref.path,
         cardId: args.cardId === undefined ? null : args.cardId,
+        meta: args.archived === undefined ? undefined : { archived: args.archived },
       }, actor);
       return { ok: true, text: `added deliverable #${d.id} (project ${projectId})`, details: listed() };
     }
     case "edit": {
       if (args.id === undefined) return { ok: false, text: "edit requires id", details: listed() };
-      if (text === "") return { ok: false, text: "edit requires a non-empty text", details: listed() };
-      const d = updateDeliverable(db, projectId, args.id, { title: text }, actor);
+      if (text === "" && args.archived === undefined) return { ok: false, text: "edit requires a non-empty text", details: listed() };
+      const cur = getDeliverable(db, projectId, args.id);
+      if (!cur) return { ok: false, text: `no deliverable with id ${args.id} in ${projectId}`, details: listed() };
+      const patch: { title?: string; meta?: Record<string, unknown> } = {};
+      if (text !== "") patch.title = text;
+      if (args.archived !== undefined) patch.meta = { ...(cur.meta ?? {}), archived: args.archived };
+      const d = updateDeliverable(db, projectId, args.id, patch, actor);
       return { ok: true, text: `edited deliverable #${d.id} (project ${projectId})`, details: listed() };
     }
     case "remove": {

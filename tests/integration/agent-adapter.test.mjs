@@ -400,7 +400,7 @@ test("extension: tools register `kanban` then `deliverable`, plus the /kanban co
   const kanbanProps = Object.keys(tools[0].parameters.properties).sort();
   assert.deepEqual(kanbanProps, ["action", "blocked", "col", "commit", "handover", "id", "image", "labels", "nextFireAt", "priority", "project", "scope", "session", "text"]);
   const delivProps = Object.keys(tools[1].parameters.properties).sort();
-  assert.deepEqual(delivProps, ["action", "cardId", "id", "image", "project", "ref", "scope", "text", "title"]);
+  assert.deepEqual(delivProps, ["action", "archived", "cardId", "id", "image", "project", "ref", "scope", "text", "title"]);
 
   // the schema's action/scope/col values must be the ones src/agent/compat.ts declares
   const compat = await import("../../src/agent/compat.ts");

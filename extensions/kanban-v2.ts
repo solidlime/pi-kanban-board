@@ -245,7 +245,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 		label: "Deliverables",
 		description:
 			"Output you want the user to see: a screenshot, a report, a video, a file. Shown in the belt under the board, not in a column - do not create a TODO card for output.\n" +
-			"Actions: add posts one (text, optional ref/cardId); list shows them; edit rewrites the text; remove deletes it; ref stores a local path in place (not copied); img copies a local image into the media store and attaches it. ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
+			"Actions: add posts one (text, optional ref/cardId/archived); list shows them; edit rewrites the text or toggles archived; remove deletes it; ref stores a local path in place (not copied); img copies a local image into the media store and attaches it. ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
 			"An HTML deliverable can embed a sibling deliverable by relative path - <img src=\"shot.png\"> - resolved against the page's own URL; a subdirectory (\"img/shot.png\") is not resolved, the bare file name is the whole reference.\n" +
 			"A deliverable is a row, not a card: no column, no owner, no phase. Ids are the deliverable space, so #3 here and card #3 are different things.\n" +
 			"scope: project (default, this repo — or project=<slug>) or global (read-only aggregate; ids repeat per board, so a global listing names the board with each id)." +
@@ -275,6 +275,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 			ref: Type.Optional(Type.String({ description: "Local path stored on the row in place (not copied). Relative paths are resolved against the session cwd. Used by add and ref. Also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) to use that attachment as-is." })),
 			image: Type.Optional(Type.String({ description: "Local path for img (v1 alias of ref). img copies it into the media store." })),
 			cardId: Type.Optional(Type.Number({ description: "Card this deliverable came from (same board). Optional." })),
+			archived: Type.Optional(Type.Boolean({ description: "Archive (true) or restore (false) the deliverable in meta.archived. Archived rows are hidden unless the archive-only toggle is on. Used by add/edit." })),
 			project: Type.Optional(Type.String({ description: "Board slug to act on instead of the cwd's." })),
 		}),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {

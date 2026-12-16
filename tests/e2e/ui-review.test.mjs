@@ -484,7 +484,7 @@ test("成果物タイトルを押すと成果物ダイアログが開く（表�
   assert.match(render, /const open = el\('button', 'rv-title rv-topen', text\);/, "a real button: keyboard reachable");
   assert.match(render, /open\.addEventListener\('click', \(\) => showDeliverableDialog\(view, s, d\)\);/, "closed over the deliverable, not the card");
   assert.match(render, /delivCell\(s, card\), whatCell\(view, s, card\)/, "the table row passes the store down");
-  assert.match(render, /td\.append\(titleButton\(view, card\.title, s, previewFor\(card, s\.deliverables\)\[0\]\)\);/, "a card row opens its representative deliverable");
+  assert.match(render, /td\.append\(titleButton\(view, card\.title, s, linked\[0\]\)\);/, "a card row opens its representative deliverable");
   assert.match(render, /what\.append\(titleButton\(view, d\.title, s, d\)\);/, "an orphan row opens its own deliverable");
   assert.match(render, /const title = titleButton\(view, card\.title, s, linked\[0\]\);/, "the thumb card cell shares the part");
   assert.match(render, /const title = titleButton\(view, d\.title, s, d\);/, "so does the thumb orphan cell");
@@ -658,8 +658,8 @@ test("#59 成果物検索は rv-bar にあり、番号・タイトル・ref・�
     "the query is part of the redraw signature");
   assert.match(render, /const cards = reviewCards\(s\)\.filter\(c => delivShowsCard\(s, c, q\)\);/,
     "the left list and the table share one filtered set");
-  assert.match(render, /function delivShowsCard\(s: Store, card: Card, q: string\): boolean \{[\s\S]{0,260}?previewFor\(card, s\.deliverables\)\.some\(d => delivMatches\(d, card\.title, q\)\)/,
-    "a card shows when its title or one of its deliverables matches");
+  assert.match(render, /function delivShowsCard\(s: Store, card: Card, q: string\): boolean \{[\s\S]{0,400}?archiveShown\(newest \? isArchivedDeliverable\(newest\) : false, s\.delivArchiveOnly\)[\s\S]{0,200}?linked\.some\(d => delivMatches\(d, card\.title, q\)\)/,
+    "a card shows when its newest deliverable is not archived (or archive-only is on) and its title or one of its deliverables matches");
   assert.match(render, /\.filter\(g => !q \|\| g\.all\.some\(d => delivMatches\(d, cardTitleOf\(s, d\), q\)\)\)/,
     "an orphan bundle shows when any of its versions matches");
   assert.match(render, /if \(s\.delivQuery\.trim\(\)\) return '検索語に合う成果物が無い'/, "the empty state names the search");
@@ -820,17 +820,10 @@ test("#76 安いキーの値: 判定/コメントでは変わらず、判定フ�
   const src = grab("cheapKeyOf").replace(/: Store|: Card\[\]|: string/g, "");
   const labels = ["pass", "retake", "final", "abort"];
   const verdictOfCard = c => (c.labels ?? []).find(l => labels.includes(l)) ?? null;
-  const archivedVerdict = v => (v === "final" || v === "abort" ? v : null);
-  const keyOf = new Function("verdictOf", "VERDICTS", "isArchivedCard", "isArchivedDeliverable", src + "\nreturn cheapKeyOf;")(
+  const keyOf = new Function("verdictOf", "VERDICTS", "isArchivedDeliverable", src + "\nreturn cheapKeyOf;")(
     verdictOfCard,
     labels.map(label => ({ label, text: label })),
-    c => { const reason = archivedVerdict(verdictOfCard(c)); return { archived: reason !== null, reason }; },
-    (d, cards) => {
-      const own = archivedVerdict(d.meta?.verdict ?? null);
-      const card = d.cardId ? cards[d.projectId + "#" + d.cardId] : undefined;
-      const inherited = card ? archivedVerdict(verdictOfCard(card)) : null;
-      return { archived: (own ?? inherited) !== null, reason: own ?? inherited };
-    },
+    d => d.meta?.archived === true,
   );
   const base = {
     projectId: "p", delivFilter: "", delSort: "new", delivVerdict: "all",
@@ -845,10 +838,13 @@ test("#76 安いキーの値: 判定/コメントでは変わらず、判定フ�
   const d2 = { ...d, meta: { verdict: "retake", comment: "y" } };
   assert.equal(keyOf({ ...base, deliverables: [d] }, []), keyOf({ ...base, deliverables: [d2] }, []),
     "the orphan verdict and comment are synced, not rebuilt while the archive set is unchanged");
-  // アーカイブ集合が変わる final への変更は、行が入れ替わるのでキーに乗る（#77）。
-  const d3 = { ...d, meta: { verdict: "final", comment: "z" } };
+  // 明示アーカイブ（meta.archived）の変化は行が入れ替わるのでキーに乗る（#85）。
+  const d3 = { ...d, meta: { ...d.meta, archived: true } };
   assert.notEqual(keyOf({ ...base, deliverables: [d] }, []), keyOf({ ...base, deliverables: [d3] }, []),
-    "an archive change rebuilds the rows");
+    "an explicit archive change rebuilds the rows");
+  const dFinal = { ...d, meta: { verdict: "final", comment: "z" } };
+  assert.equal(keyOf({ ...base, deliverables: [d] }, []), keyOf({ ...base, deliverables: [dFinal] }, []),
+    "verdict changes alone do not alter the archive set");
 
   // 判定フィルタが判定を見る時は、行が入退場するのでキーに乗る。
   assert.notEqual(keyOf({ ...base, delivVerdict: "judged" }, [card]), keyOf({ ...base, delivVerdict: "judged" }, [judged]),
