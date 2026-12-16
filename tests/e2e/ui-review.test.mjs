@@ -43,7 +43,7 @@ test("SSE はタブが開いている間だけ張り、2回切れたら1度だ�
   assert.match(app, /onToggleDeliv: \(\) => \{[\s\S]{0,400}syncEvents\(\);/, "the toggle resubscribes");
 });
 
-test("判定は4つのラベルの排他: 押し直すと4つとも外れる", () => {
+test("判定は5つのラベルの排他: 押し直すと5つとも外れる", () => {
   assert.match(app, /const VERDICT_LABELS: readonly string\[\] = VERDICTS\.map\(v => v\.label\);/, "the list comes from the one truth in store.ts");
   assert.match(app, /filter\(l => !VERDICT_LABELS\.includes\(l\)\)/, "old verdicts are dropped before the new one");
   assert.match(app, /if \(label\) labels\.push\(label\);/, "null = cleared, so nothing is pushed back");
@@ -52,17 +52,18 @@ test("判定は4つのラベルの排他: 押し直すと4つとも外れる", (
   assert.match(render, /aria-pressed/, "the chosen verdict is announced, not just coloured");
 });
 
-test("判定ワードは 通過 / 要修正 / 確定 / 中止 の順（旧 合格 / リテイク / 保留 は残さない）", () => {
-  assert.match(store, /export type Verdict = 'pass' \| 'retake' \| 'final' \| 'abort';/, "保存値は 4 つで固定");
-  assert.match(store, /\{ label: 'pass', text: '通過' \},[\s\S]{0,80}\{ label: 'retake', text: '要修正' \},[\s\S]{0,80}\{ label: 'final', text: '確定' \},[\s\S]{0,80}\{ label: 'abort', text: '中止' \},/,
-    "表示順は 通過 → 要修正 → 確定 → 中止");
+test("判定ワードは 通過 / 要修正 / 確定 / 別カード / 中止 の順（旧 合格 / リテイク / 保留 は残さない）", () => {
+  assert.match(store, /export type Verdict = 'pass' \| 'retake' \| 'final' \| 'spin' \| 'abort';/, "保存値は 5 つで固定");
+  assert.match(store, /\{ label: 'pass', text: '通過' \},[\s\S]{0,80}\{ label: 'retake', text: '要修正' \},[\s\S]{0,80}\{ label: 'final', text: '確定' \},[\s\S]{0,80}\{ label: 'spin', text: '別カード' \},[\s\S]{0,80}\{ label: 'abort', text: '中止' \},/,
+    "表示順は 通過 → 要修正 → 確定 → 別カード → 中止");
 
-  assert.match(render, /' · 通過 ' \+ tally\.pass \+ ' \/ 要修正 ' \+ tally\.retake \+ ' \/ 確定 ' \+ tally\.final \+ ' \/ 中止 ' \+ tally\.abort/,
-    "左ペインの件数も同じ 4 語");
+  assert.match(render, /' · 通過 ' \+ tally\.pass \+ ' \/ 要修正 ' \+ tally\.retake \+ ' \/ 確定 ' \+ tally\.final \+ ' \/ 別カード ' \+ tally\.spin \+ ' \/ 中止 ' \+ tally\.abort/,
+    "左ペインの件数も同じ 5 語");
   for (const old of ['合格', 'リテイク', '保留']) assert.ok(!render.includes(old), `旧ワード ${old} は残さない`);
   assert.match(css, /\.rv-seg\.on\.final\{/, "確定 の色分けを足す");
   assert.match(css, /\.rv-dot\.final\{/);
   assert.match(css, /\.rv-dot\.abort\{background:var\(--muted\)\}/, "中止 の点は控えめに");
+  assert.match(css, /\.rv-dot\.spin\{background:var\(--actor\)\}/, "別カード の点はアクセント系で区別する");
   assert.ok(!/\.rv-seg\.on\.hold\{/.test(css), "旧 hold の色分けは消す");
 });
 
@@ -74,6 +75,7 @@ test("選択中の判定は判定ごとに背景・枠・文字を出し分け�
     pass: ["--ok-bg", "--ok-deep", "--ok"],
     retake: ["--danger-bg", "--danger-deep", "--danger-fg"],
     final: ["--accent-bg", "--accent-line", "--accent"],
+    spin: ["--panel-2", "--actor-line", "--actor"],
     abort: ["--sunken", "--muted", "--muted"],
   };
   for (const [v, [bg, border, color]] of Object.entries(tint)) {
@@ -84,6 +86,20 @@ test("選択中の判定は判定ごとに背景・枠・文字を出し分け�
     assert.ok(rule.includes(`border-color:var(${border})`), `${v} の枠は ${border}`);
     assert.ok(rule.includes(`color:var(${color})`), `${v} の文字は ${color}`);
   }
+});
+
+test("#93 別カード(spin): 判定セグメントは5個、押すと verdict:spin が保存され色が付く", () => {
+  assert.match(render, /function verdictSegs\(active: Verdict \| null, pick: \(v: Verdict \| null\) => void\): HTMLButtonElement\[\] \{\s*return VERDICTS\.map\(/,
+    "5 セグメントは store の VERDICTS から作る（写しを持たない）");
+  assert.match(render, /b\.addEventListener\('click', \(\) => pick\(b\.classList\.contains\('on'\) \? null : v\.label\)\);/,
+    "押した値がそのまま pick に渡る（spin も同じ経路）");
+  assert.match(render, /b\.classList\.toggle\(l\.label, on && l\.label === v\.label\);/, "spin も class でハイライトされる");
+  assert.match(css, /\.rv-seg\.on\.spin\{[^}]*color:var\(--actor\)/, "spin の選択色");
+  assert.match(css, /\.dvd-vd\.spin\{color:var\(--actor\)\}/, "spin のダイアログ表示色");
+  assert.match(app, /const VERDICT_LABELS: readonly string\[\] = VERDICTS\.map\(v => v\.label\);/, "カードの保存は VERDICTS から作ったラベル一覧で排他");
+  assert.match(app, /if \(label\) labels\.push\(label\);/, "spin もラベルとして保存される");
+  assert.match(app, /await updateDeliverable\(project, deliverableId, \{ meta: \{ \.\.\.\(d\.meta \?\? \{\}\), verdict \} \}\);/,
+    "孤立成果物は meta.verdict=spin に保存される");
 });
 
 test("モバイル ≤900px: 判定セグメントは 44px のタップ高さで、要修正 が折り返さない", () => {

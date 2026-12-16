@@ -701,6 +701,7 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
     }
     const pending: Deliverable[] = [];
     const retake: Deliverable[] = [];
+    const spin: Deliverable[] = [];
     const finalWait: Deliverable[] = [];
     let pass = 0;
     let archivedCount = 0;
@@ -710,10 +711,11 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
       if (v === "abort") continue;
       if (v === null) pending.push(d);
       else if (v === "retake") retake.push(d);
+      else if (v === "spin") spin.push(d);
       else if (v === "final") finalWait.push(d);
       else pass += 1;
     }
-    const header = `[project ${projectId}] ${all.length} deliverables（判定待ち ${pending.length} / 要修正 ${retake.length} / アーカイブ待ち ${finalWait.length} / 通過 ${pass} / アーカイブ済み ${archivedCount}）`;
+    const header = `[project ${projectId}] ${all.length} deliverables（判定待ち ${pending.length} / 要修正 ${retake.length} / 別カード ${spin.length} / アーカイブ待ち ${finalWait.length} / 通過 ${pass} / アーカイブ済み ${archivedCount}）`;
     const sections: string[] = [];
     if (pending.length > 0) {
       sections.push([`判定待ち ${pending.length}件（全件）:`, ...pending.map((d) => deliverableLine(d))].join("\n"));
@@ -725,6 +727,15 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
         `要修正 ${retake.length}件（${cut ? `新しい${limit}件` : "全件"}）:`,
         ...shown.map((d) => deliverableLine(d)),
         ...(cut ? [`（他に${retake.length - shown.length}件）`] : []),
+      ].join("\n"));
+    }
+    if (spin.length > 0) {
+      const cut = spin.length > limit;
+      const shown = cut ? spin.slice(0, limit) : spin;
+      sections.push([
+        `別カード ${spin.length}件（${cut ? `新しい${limit}件` : "全件"}）:`,
+        ...shown.map((d) => deliverableLine(d)),
+        ...(cut ? [`（他に${spin.length - shown.length}件）`] : []),
       ].join("\n"));
     }
     if (finalWait.length > 0) {
@@ -749,7 +760,7 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
     return getCard(db, projectId, raw) ? raw : `card #${raw} not found in ${projectId}`;
   };
   if (args.verdict !== undefined && args.verdict !== "" && !isVerdict(args.verdict)) {
-    return { ok: false, text: "verdict must be pass, retake, final, abort or empty string", details: listed() };
+    return { ok: false, text: "verdict must be pass, retake, final, spin, abort or empty string", details: listed() };
   }
   const setMeta = (base: Record<string, unknown>): Record<string, unknown> => {
     const m = { ...base };

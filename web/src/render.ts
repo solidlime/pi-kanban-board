@@ -1218,12 +1218,12 @@ function syncReview(view: View, s: Store, cards: Card[]): void {
 
 /** 件数と判定の内訳。判定が動けばここだけが変わる。 */
 function paintCount(view: View, s: Store, cards: Card[], filter: string): void {
-  const tally: Record<Verdict, number> = { pass: 0, retake: 0, final: 0, abort: 0 };
+  const tally: Record<Verdict, number> = { pass: 0, retake: 0, final: 0, spin: 0, abort: 0 };
   for (const c of cards) { const v = verdictOf(c); if (v) tally[v] += 1; }
   // 件数は絞ったあとの実数: 判定フィルタ中に「review: ラベル N 件」と言うと嘘になる。
   const scope = s.delivVerdict === 'all' ? (filter ? '' : 'review: ラベル') : s.delivVerdict === 'judged' ? '判定済' : '未判定';
   view.delivCount.textContent = (scope ? scope + ' ' : '') + cards.length + ' 件'
-    + (s.delivVerdict === 'all' ? ' · 通過 ' + tally.pass + ' / 要修正 ' + tally.retake + ' / 確定 ' + tally.final + ' / 中止 ' + tally.abort : '');
+    + (s.delivVerdict === 'all' ? ' · 通過 ' + tally.pass + ' / 要修正 ' + tally.retake + ' / 確定 ' + tally.final + ' / 別カード ' + tally.spin + ' / 中止 ' + tally.abort : '');
 }
 
 function renderReviewCards(view: View, s: Store, cards: Card[], filter: string): void {
@@ -1801,7 +1801,7 @@ function syncSegs(host: Element | null, active: Verdict | null): void {
   VERDICTS.forEach((v, i) => { const b = segs[i]; if (b) paintSeg(b, v, active === v.label); });
 }
 
-/** 左リストの点: 判定の有無を class 1 個（none か 4 値）で表す。 */
+/** 左リストの点: 判定の有無を class 1 個（none か 5 値）で表す。 */
 function paintDot(dot: Element, v: Verdict | null): void {
   for (const l of VERDICTS) dot.classList.remove(l.label);
   dot.classList.toggle('none', !v);

@@ -78,17 +78,17 @@ test("deliverable: PATCH meta で判定を保存し、読み戻せる / 非オ�
   }
 });
 
-// 判定ワードの入れ替え（合格/リテイク/保留 → 通過/要修正/確定）: 保存値は 3 語だけを受け、
+// 判定ワードの入れ替え（合格/リテイク/保留 → 通過/要修正/確定/別カード/中止）: 現行の 5 語だけを受け、
 // 旧 'hold'（保留）は読み込みで未判定に戻る。行は書き換えない。
-test("deliverable: 判定は pass / retake / final だけを受け、旧 hold（保留）は未判定に戻る", async (t) => {
+test("deliverable: 判定は現行の 5 語だけを受け、旧 hold（保留）は未判定に戻る", async (t) => {
   const { call, home } = await startTestServer(t, "kb-verdict-words-");
   assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
   const id = (await seedOrphan(home, "att", "clip.mp4", { ref: "/tmp/clip.mp4" })).id;
 
-  for (const v of ["pass", "retake", "final"]) {
+  for (const v of ["pass", "retake", "final", "spin"]) {
     const set = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: v } });
     assert.equal(set.status, 200);
-    assert.equal(set.data.deliverable.meta.verdict, v, `${v} は新 3 語なので保存される`);
+    assert.equal(set.data.deliverable.meta.verdict, v, `${v} は現行の語なので保存される`);
   }
 
   const legacy = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "hold" } });

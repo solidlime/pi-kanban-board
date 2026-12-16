@@ -203,6 +203,7 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-dot.pass{background:var(--ok)}
 .rv-dot.retake{background:var(--danger)}
 .rv-dot.final{background:var(--accent)}
+.rv-dot.spin{background:var(--actor)}
 .rv-dot.abort{background:var(--muted)}
 .rv-empty{padding:10px;border:1px dashed var(--line);border-radius:8px;color:var(--muted);font-size:12px}
 .rv-empty-cell{padding:14px 10px;color:var(--muted);font-size:12px}
@@ -235,6 +236,7 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-seg.on.pass{background:var(--ok-bg);border-color:var(--ok-deep);color:var(--ok)}
 .rv-seg.on.retake{background:var(--danger-bg);border-color:var(--danger-deep);color:var(--danger-fg)}
 .rv-seg.on.final{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+.rv-seg.on.spin{background:var(--panel-2);border-color:var(--actor-line);color:var(--actor)}
 .rv-seg.on.abort{background:var(--sunken);border-color:var(--muted);color:var(--muted)}
 /* 明示アーカイブの切り替え: 判定セグメントと紛れない小さなピル。 */
 .rv-arch{margin:2px 0 0 4px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--sunken);color:var(--muted);font-size:11px;cursor:pointer;vertical-align:middle}
@@ -659,6 +661,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 .dvd-prev.no{aspect-ratio:auto;height:64px;cursor:pointer;color:var(--muted);font-size:12px}
 .dvd-vd{font-weight:600;background:none;padding:0}
 .dvd-vd.pass{color:var(--ok)}
+.dvd-vd.spin{color:var(--actor)}
 .dvd-body-text{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted)}
 .dvd-ev{max-height:none}
 

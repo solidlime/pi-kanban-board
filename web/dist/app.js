@@ -277,6 +277,7 @@ var VERDICTS = [
   { label: "pass", text: "\u901A\u904E" },
   { label: "retake", text: "\u8981\u4FEE\u6B63" },
   { label: "final", text: "\u78BA\u5B9A" },
+  { label: "spin", text: "\u5225\u30AB\u30FC\u30C9" },
   { label: "abort", text: "\u4E2D\u6B62" }
 ];
 var verdictIn = (values) => VERDICTS.find((v) => values.includes(v.label))?.label ?? null;
@@ -1769,13 +1770,13 @@ function syncReview(view2, s, cards) {
   }
 }
 function paintCount(view2, s, cards, filter) {
-  const tally = { pass: 0, retake: 0, final: 0, abort: 0 };
+  const tally = { pass: 0, retake: 0, final: 0, spin: 0, abort: 0 };
   for (const c of cards) {
     const v = verdictOf(c);
     if (v) tally[v] += 1;
   }
   const scope = s.delivVerdict === "all" ? filter ? "" : "review: \u30E9\u30D9\u30EB" : s.delivVerdict === "judged" ? "\u5224\u5B9A\u6E08" : "\u672A\u5224\u5B9A";
-  view2.delivCount.textContent = (scope ? scope + " " : "") + cards.length + " \u4EF6" + (s.delivVerdict === "all" ? " \xB7 \u901A\u904E " + tally.pass + " / \u8981\u4FEE\u6B63 " + tally.retake + " / \u78BA\u5B9A " + tally.final + " / \u4E2D\u6B62 " + tally.abort : "");
+  view2.delivCount.textContent = (scope ? scope + " " : "") + cards.length + " \u4EF6" + (s.delivVerdict === "all" ? " \xB7 \u901A\u904E " + tally.pass + " / \u8981\u4FEE\u6B63 " + tally.retake + " / \u78BA\u5B9A " + tally.final + " / \u5225\u30AB\u30FC\u30C9 " + tally.spin + " / \u4E2D\u6B62 " + tally.abort : "");
 }
 function renderReviewCards(view2, s, cards, filter) {
   paintCount(view2, s, cards, filter);

@@ -887,6 +887,9 @@ a.chip:hover {
 .rv-dot.final {
   background: var(--accent);
 }
+.rv-dot.spin {
+  background: var(--actor);
+}
 .rv-dot.abort {
   background: var(--muted);
 }
@@ -1050,6 +1053,11 @@ a.chip:hover {
   background: var(--accent-bg);
   border-color: var(--accent-line);
   color: var(--accent);
+}
+.rv-seg.on.spin {
+  background: var(--panel-2);
+  border-color: var(--actor-line);
+  color: var(--actor);
 }
 .rv-seg.on.abort {
   background: var(--sunken);
@@ -2864,6 +2872,9 @@ button.chip {
 }
 .dvd-vd.pass {
   color: var(--ok);
+}
+.dvd-vd.spin {
+  color: var(--actor);
 }
 .dvd-body-text {
   white-space: pre-wrap;

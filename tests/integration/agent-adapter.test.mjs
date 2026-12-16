@@ -537,6 +537,7 @@ test("extension: tools register `kanban` then `deliverable`, plus the /kanban co
   assert.deepEqual(constsOf(tools[1].parameters.properties.action), [...compat.DELIVERABLE_ACTIONS].sort());
   assert.deepEqual(constsOf(tools[0].parameters.properties.scope), [...compat.SCOPES].sort());
   assert.deepEqual(constsOf(tools[0].parameters.properties.col), [...compat.COLS].sort());
+  assert.ok(constsOf(tools[1].parameters.properties.verdict).includes("spin"), "verdict schema accepts spin");
 
   // /kanban on a v1-only subcommand must answer, not create a card named "take"
   const notices = [];
@@ -752,7 +753,7 @@ test("#90 deliverable list: grouped by verdict/archive, limit 0 flat, invalid li
   await set(25, { archived: true });
 
   const row = (id, suffix = "") => `#${id} item-${id} card:#1${suffix}`;
-  const header = "[project deliv-list-window] 25 deliverables（判定待ち 8 / 要修正 3 / アーカイブ待ち 11 / 通過 1 / アーカイブ済み 2）";
+  const header = "[project deliv-list-window] 25 deliverables（判定待ち 8 / 要修正 3 / 別カード 0 / アーカイブ待ち 11 / 通過 1 / アーカイブ済み 2）";
   const def = await A.executeDeliverable({ action: "list", project: p }, env);
   assert.equal(def.ok, true, def.text);
   const parts = def.text.split("\n\n");
@@ -812,4 +813,38 @@ test("#90 deliverable list: grouped by verdict/archive, limit 0 flat, invalid li
     assert.equal(r.ok, false, `limit=${bad} が通る`);
     assert.match(r.text, /limit/);
   }
+});
+
+test("#93 deliverable list: spin is its own bucket with the retake truncation rules", async () => {
+  const p = "deliv-list-spin";
+  const card = await A.executeKanban({ action: "add", project: p, text: "spin card" }, env);
+  const cardId = card.details.cards.find((c) => c.title === "spin card").id;
+  for (let i = 1; i <= 5; i += 1) {
+    const out = await A.executeDeliverable({ action: "add", project: p, text: `spin-${i}`, cardId }, env);
+    assert.equal(out.ok, true, out.text);
+  }
+  for (const id of [2, 3, 4, 5]) {
+    const out = await A.executeDeliverable({ action: "edit", project: p, id, verdict: "spin" }, env);
+    assert.equal(out.ok, true, out.text);
+  }
+  const row = (id) => `#${id} spin-${id} card:#${cardId} verdict:spin`;
+  const def = await A.executeDeliverable({ action: "list", project: p }, env);
+  assert.equal(def.ok, true, def.text);
+  const parts = def.text.split("\n\n");
+  assert.equal(parts[0], `[project ${p}] 5 deliverables（判定待ち 1 / 要修正 0 / 別カード 4 / アーカイブ待ち 0 / 通過 0 / アーカイブ済み 0）`);
+  assert.equal(parts[1], ["判定待ち 1件（全件）:", `#1 spin-1 card:#${cardId}`].join("\n"));
+  assert.equal(parts[2], ["別カード 4件（全件）:", ...[5, 4, 3, 2].map(row)].join("\n"));
+
+  const two = await A.executeDeliverable({ action: "list", project: p, limit: 2 }, env);
+  assert.equal(two.ok, true, two.text);
+  assert.deepEqual(two.text.split("\n\n")[2].split("\n"), [
+    "別カード 4件（新しい2件）:",
+    row(5),
+    row(4),
+    "（他に2件）",
+  ]);
+
+  const bad = await A.executeDeliverable({ action: "edit", project: p, id: 1, verdict: "hold" }, env);
+  assert.equal(bad.ok, false, "旧 hold が通ってしまう");
+  assert.match(bad.text, /verdict must be pass, retake, final, spin, abort or empty string/);
 });

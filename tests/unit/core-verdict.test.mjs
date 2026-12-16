@@ -1,4 +1,4 @@
-// 判定（verdict）の保存値は pass / retake / final / abort の 4 つ。表示は 通過 / 要修正 / 確定 / 中止。
+// 判定（verdict）の保存値は pass / retake / final / spin / abort の 5 つ。表示は 通過 / 要修正 / 確定 / 別カード / 中止。
 // 旧 'hold'（保留）は新 3 語に後継が無い（確定は「完成」で別物）ので、読み込み時に落として
 // 未判定へ戻す。行そのものは書き換えない。
 import "./_load.mjs";
@@ -7,8 +7,9 @@ import assert from "node:assert/strict";
 
 const { VERDICTS, isVerdict, isDroppedVerdict, normalizeVerdictMeta } = await import("../../src/core/verdict.ts");
 
-test("判定の保存値は pass / retake / final / abort の 4 つだけ", () => {
-  assert.deepEqual([...VERDICTS], ["pass", "retake", "final", "abort"]);
+test("判定の保存値は pass / retake / final / spin / abort の 5 つだけ", () => {
+  assert.deepEqual([...VERDICTS], ["pass", "retake", "final", "spin", "abort"]);
+  assert.equal(isVerdict("spin"), true, "別カード(spin) は現行の値");
   assert.equal(isVerdict("pass"), true);
   assert.equal(isVerdict("final"), true);
   assert.equal(isVerdict("abort"), true, "中止 は現行の値");
@@ -33,11 +34,14 @@ test("カードのラベルから落とすのは旧判定ラベルだけ", () =>
   assert.equal(isDroppedVerdict("review:qa"), false, "判定でないラベルは触らない");
 });
 
-test("verdictOfLabels: ラベルから判定を読む（優先順位 pass > retake > final > abort）", async () => {
+test("verdictOfLabels: ラベルから判定を読む（優先順位 pass > retake > final > spin > abort）", async () => {
   const { verdictOfLabels } = await import("../../src/core/verdict.ts");
   assert.equal(verdictOfLabels(["pass"]), "pass");
   assert.equal(verdictOfLabels(["review:qa", "retake"]), "retake");
   assert.equal(verdictOfLabels(["abort", "final"]), "final", "final は abort より優先");
+  assert.equal(verdictOfLabels(["spin"]), "spin");
+  assert.equal(verdictOfLabels(["abort", "spin"]), "spin", "spin は abort より優先");
+  assert.equal(verdictOfLabels(["spin", "final"]), "final", "final は spin より優先");
   assert.equal(verdictOfLabels(["abort", "retake", "pass"]), "pass");
   assert.equal(verdictOfLabels([]), null);
   assert.equal(verdictOfLabels(null), null);

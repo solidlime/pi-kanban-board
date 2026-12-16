@@ -102,11 +102,15 @@ test("verdictShown: all は素通し、judged/unjudged は判定の有無で分�
 // —— 判定の語彙に「中止（abort）」が加わった。表示順は配列順＝複数ラベル時の優先順位。
 const { verdictOf, deliverableVerdictOf, VERDICTS } = await import("../../web/src/store.ts");
 
-test("判定は 通過 → 要修正 → 確定 → 中止 の 4 語で、中止 も読める", () => {
-  assert.deepEqual(VERDICTS.map(v => v.text), ["通過", "要修正", "確定", "中止"]);
-  assert.deepEqual(VERDICTS.map(v => v.label), ["pass", "retake", "final", "abort"]);
+test("判定は 通過 → 要修正 → 確定 → 別カード → 中止 の 5 語で、中止 も読める", () => {
+  assert.deepEqual(VERDICTS.map(v => v.text), ["通過", "要修正", "確定", "別カード", "中止"]);
+  assert.deepEqual(VERDICTS.map(v => v.label), ["pass", "retake", "final", "spin", "abort"]);
   assert.equal(verdictOf(card(1, ["review:qa", "abort"])), "abort");
   assert.equal(deliverableVerdictOf({ meta: { verdict: "abort" } }), "abort");
   assert.equal(verdictOf(card(1, ["abort", "pass"])), "pass", "2 つ付いていたら配列の先の方を採る");
   assert.equal(verdictOf(card(1, ["abort", "final"])), "final", "中止 は確定 より後（末尾）");
+  assert.equal(verdictOf(card(1, ["spin"])), "spin", "別カード も読める");
+  assert.equal(deliverableVerdictOf({ meta: { verdict: "spin" } }), "spin");
+  assert.equal(verdictOf(card(1, ["abort", "spin"])), "spin", "別カード は中止 より先");
+  assert.equal(verdictOf(card(1, ["spin", "final"])), "final", "確定 は別カード より先");
 });

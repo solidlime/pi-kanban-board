@@ -1,8 +1,8 @@
 /**
  * 判定（verdict）の保存値。表示語は web/src/store.ts の VERDICTS ——
- * pass=通過 / retake=要修正 / final=確定 / abort=中止。
+ * pass=通過 / retake=要修正 / final=確定 / spin=別カード / abort=中止。
  */
-export const VERDICTS = ["pass", "retake", "final", "abort"] as const;
+export const VERDICTS = ["pass", "retake", "final", "spin", "abort"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
 /** 廃止した旧値。'hold' は旧「保留」で、確定（完成・最終）とは意味が違うので後継が無い。 */
@@ -20,7 +20,7 @@ export function normalizeVerdictMeta(meta: Record<string, unknown>): Record<stri
   return meta;
 }
 
-/** カードのラベルから判定を読む。優先順位は VERDICTS の並び（pass > retake > final > abort）。 */
+/** カードのラベルから判定を読む。優先順位は VERDICTS の並び（pass > retake > final > spin > abort）。 */
 export function verdictOfLabels(labels: readonly string[] | null | undefined): Verdict | null {
   return VERDICTS.find(v => labels?.includes(v)) ?? null;
 }

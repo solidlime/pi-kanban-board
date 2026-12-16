@@ -245,7 +245,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 		label: "Deliverables",
 		description:
 			"Output you want the user to see: a screenshot, a report, a video, a file. Shown in the belt under the board, not in a column - do not create a TODO card for output.\n" +
-			"Actions: add posts one (text, cardId, optional ref/archived/verdict/comment); list is grouped: 判定待ち (all), 要修正 and アーカイブ待ち (newest 10 each), 通過/アーカイブ済み counts only, abort omitted; limit:0 lists everything flat (rows end with verdict:<value>/arch labels when set); edit rewrites the text or sets cardId (reparent only), archived, verdict (pass/retake/final/abort, empty string clears), comment (empty string clears); remove deletes it; ref stores a local path in place (not copied); img copies a local image into the media store and attaches it. ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
+			"Actions: add posts one (text, cardId, optional ref/archived/verdict/comment); list is grouped: 判定待ち (all), 要修正, 別カード(spin) and アーカイブ待ち (newest 10 each), 通過/アーカイブ済み counts only, abort omitted; limit:0 lists everything flat (rows end with verdict:<value>/arch labels when set); edit rewrites the text or sets cardId (reparent only), archived, verdict (pass/retake/final/spin/abort, empty string clears), comment (empty string clears); remove deletes it; ref stores a local path in place (not copied); img copies a local image into the media store and attaches it. ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
 			"add requires cardId (same board); edit cannot detach (0 or empty is refused); existing unlinked deliverables remain.\n" +
 			"An HTML deliverable can embed a sibling deliverable by relative path - <img src=\"shot.png\"> - resolved against the page's own URL; a subdirectory (\"img/shot.png\") is not resolved, the bare file name is the whole reference.\n" +
 			"A deliverable is a row, not a card: no column, no owner, no phase. Ids are the deliverable space, so #3 here and card #3 are different things.\n" +
@@ -280,7 +280,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 			image: Type.Optional(Type.String({ description: "Local path for img (v1 alias of ref). img copies it into the media store." })),
 			cardId: Type.Optional(Type.Number({ description: "Card this deliverable came from (same board). Required by add; edit changes the link (reparent) but cannot detach (0 is refused)." })),
 			archived: Type.Optional(Type.Boolean({ description: "Archive (true) or restore (false) the deliverable in meta.archived. Archived rows are hidden unless the archive-only toggle is on. Used by add/edit." })),
-			verdict: Type.Optional(Type.Union([Type.Literal("pass"), Type.Literal("retake"), Type.Literal("final"), Type.Literal("abort"), Type.Literal("")], { description: "Verdict stored in meta.verdict: pass, retake, final or abort; empty string clears it. Used by add/edit." })),
+			verdict: Type.Optional(Type.Union([Type.Literal("pass"), Type.Literal("retake"), Type.Literal("final"), Type.Literal("spin"), Type.Literal("abort"), Type.Literal("")], { description: "Verdict stored in meta.verdict: pass, retake, final, spin or abort; empty string clears it. Used by add/edit." })),
 			comment: Type.Optional(Type.String({ description: "Comment stored in meta.comment; empty string clears it. Used by add/edit." })),
 			project: Type.Optional(Type.String({ description: "Board slug to act on instead of the cwd's." })),
 		}),
