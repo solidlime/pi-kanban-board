@@ -1303,6 +1303,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     // 表の 1 枚目と同じく、出すのは先頭 1 件だけ（残りはビューアで送れる）。
     if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
     else cell.append(cardRefThumb(card) ?? el('div', 'rv-dim', '成果物なし'));
+    if (archivedLinked(linked)) { cell.classList.add('archived'); cell.append(archivedChip()); }
     const title = titleButton(view, card.title, s, linked[0]);
     const name = refRow(linked[0]?.ref || card.ref || '');
     const meta = el('div', 'rv-tmeta');
@@ -1322,8 +1323,9 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
   // フィルタにも関係なく末尾へ出す。版違いは 1 セルに束ね、出すのは最新 1 件だけ。
   for (const g of orphanGroups(s)) {
     const d = g.newest;
-    const cell = el('div', 'rv-tc orphan');
+    const cell = el('div', 'rv-tc orphan' + (isArchivedDeliverable(d) ? ' archived' : ''));
     cell.dataset.did = String(d.id);
+    if (isArchivedDeliverable(d)) cell.append(archivedChip());
     const title = titleButton(view, d.title, s, d);
     const name = refRow(d.ref);
     // 紐付けの有無に関わらず判定は書ける: 対象がカードではなく成果物自身なので、meta に持たせる。
@@ -1426,6 +1428,7 @@ function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   deliv.append(thumbButton(d, g.all, g.all.length - 1, true));
   const what = el('td', 'rv-what');
   what.append(titleButton(view, d.title, s, d));
+  if (isArchivedDeliverable(d)) what.append(archivedChip());
   const name = refRow(d.ref);
   if (name) what.append(name);
   what.append(el('span', 'chip cid', '#' + d.id));
@@ -1745,6 +1748,7 @@ function whatCell(view: View, s: Store, card: Card): HTMLElement {
   const linked = previewFor(card, s.deliverables);
   trimArchived(s, linked);
   td.append(titleButton(view, card.title, s, linked[0]));
+  if (archivedLinked(linked)) td.append(archivedChip());
   const run = labelValue(card, 'run:');
   if (run) td.append(el('span', 'chip run', run));
   return td;
@@ -1779,6 +1783,17 @@ function verdictSegs(active: Verdict | null, pick: (v: Verdict | null) => void):
     b.addEventListener('click', () => pick(b.classList.contains('on') ? null : v.label));
     return b;
   });
+}
+
+/** アーカイブ済みの目印: 表の行・サムネセル・モーダルの 3 箇所で同じチップを使う。 */
+function archivedChip(): HTMLElement {
+  return el('span', 'rv-archchip', 'アーカイブ済み');
+}
+
+/** 紐付く成果物の代表（最新版 = id 最大）がアーカイブ済みか。孤児グループの newest と同じ規則。 */
+function archivedLinked(list: Deliverable[]): boolean {
+  if (!list.length) return false;
+  return isArchivedDeliverable(list.reduce((a, b) => (b.id > a.id ? b : a)));
 }
 
 /** 明示アーカイブの切り替えボタン: 判定セグメントと紛れない小さなピル。 */
@@ -1980,6 +1995,7 @@ function showDeliverableDialog(view: View, s: Store, d: Deliverable): void {
 
   const chips = el('div', 'dvd-chips');
   chips.append(el('span', 'chip kind', d.kind), el('span', 'chip cid dcid', '成果物#' + d.id));
+  if (isArchivedDeliverable(d)) chips.append(archivedChip());
   box.append(dvdSection('ファイル', refRow(d.ref) ?? el('div', 'dvd-file', d.ref), chips,
     el('div', 'dvd-at', '追加 ' + atText(d.createdAt))));
   // プレビューはファイル欄の直下: 何を見ているかを、紐付けや版より先に出す（#58）。

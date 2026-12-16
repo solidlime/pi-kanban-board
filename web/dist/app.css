@@ -1083,6 +1083,22 @@ a.chip:hover {
   border-color: var(--muted);
   color: var(--fg);
 }
+.rv-archchip {
+  display: inline-block;
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--warn-line);
+  background: var(--sunken);
+  color: var(--warn-fg);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.rv-tc.archived {
+  opacity: 0.6;
+}
 .rv-body {
   width: 100%;
   min-width: 120px;

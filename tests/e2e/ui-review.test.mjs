@@ -921,3 +921,31 @@ test("イベントドロワーは loop.tick を出さず、card 以外も出し�
   // entityId に '#' が無いイベント（loop 等）は cid を出さない。
   assert.match(render, /if \(e\.entityId\.includes\('#'\)\) \{[\s\S]{0,120}el\('span', 'cid'/);
 });
+
+// #95: アーカイブ済みの成果物は、表の行・サムネセル・モーダルの 3 箇所で見分けがつく。
+test("#95 アーカイブ済みはチップと弱めのサムネで識別できる", () => {
+  assert.match(render, /function archivedChip\(\): HTMLElement \{\s*return el\('span', 'rv-archchip', 'アーカイブ済み'\);\s*\}/,
+    "one chip builder for all three places");
+  // 表: 孤立行は代表（最新）がアーカイブ済みなら出す。
+  assert.match(render, /const what = el\('td', 'rv-what'\);\s*what\.append\(titleButton\(view, d\.title, s, d\)\);\s*if \(isArchivedDeliverable\(d\)\) what\.append\(archivedChip\(\)\);/,
+    "the orphan row shows the chip next to the title");
+  // 表: カード行は linked の最新がアーカイブ済みなら出す。
+  assert.match(render, /td\.append\(titleButton\(view, card\.title, s, linked\[0\]\)\);\s*if \(archivedLinked\(linked\)\) td\.append\(archivedChip\(\)\);/,
+    "the card row checks the newest linked deliverable");
+  // サムネ: カードセルと孤立セルの両方が archived class + バッジを持つ。
+  assert.match(render, /if \(archivedLinked\(linked\)\) \{ cell\.classList\.add\('archived'\); cell\.append\(archivedChip\(\)\); \}/,
+    "the card thumb cell carries the archived class and badge");
+  assert.match(render, /function archivedLinked\(list: Deliverable\[\]\): boolean \{[\s\S]{0,120}?reduce\(\(a, b\) => \(b\.id > a\.id \? b : a\)\)\);/,
+    "the shared check uses the newest linked deliverable");
+  assert.match(render, /const cell = el\('div', 'rv-tc orphan' \+ \(isArchivedDeliverable\(d\) \? ' archived' : ''\)\);/,
+    "the orphan thumb cell carries the archived class");
+  assert.match(render, /if \(isArchivedDeliverable\(d\)\) cell\.append\(archivedChip\(\)\);/,
+    "the orphan thumb cell shows the badge");
+  // モーダル: ファイル欄のチップに、アーカイブ済みなら 1 枚足す。
+  assert.match(render, /chips\.append\(el\('span', 'chip kind', d\.kind\), el\('span', 'chip cid dcid', '成果物#' \+ d\.id\)\);\s*if \(isArchivedDeliverable\(d\)\) chips\.append\(archivedChip\(\)\);/,
+    "the dialog shows the chip only when archived");
+  // CSS: チップはトークンだけで色付け、archived セルは opacity で弱める。
+  assert.match(css, /\.rv-archchip\{[^}]*var\(--[a-z-]+\)[^}]*\}/,
+    "the chip uses theme tokens only");
+  assert.match(css, /\.rv-tc\.archived\{opacity:0\.6\}/, "archived thumbnails are dimmed");
+});

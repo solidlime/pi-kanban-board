@@ -1851,6 +1851,10 @@ function renderReviewThumbs(view2, s, cards, filter) {
     trimArchived(s, linked);
     if (linked.length) cell.append(thumbButton(linked[0], linked, 0));
     else cell.append(cardRefThumb(card) ?? el3("div", "rv-dim", "\u6210\u679C\u7269\u306A\u3057"));
+    if (archivedLinked(linked)) {
+      cell.classList.add("archived");
+      cell.append(archivedChip());
+    }
     const title = titleButton(view2, card.title, s, linked[0]);
     const name = refRow(linked[0]?.ref || card.ref || "");
     const meta = el3("div", "rv-tmeta");
@@ -1867,8 +1871,9 @@ function renderReviewThumbs(view2, s, cards, filter) {
   }
   for (const g of orphanGroups(s)) {
     const d = g.newest;
-    const cell = el3("div", "rv-tc orphan");
+    const cell = el3("div", "rv-tc orphan" + (isArchivedDeliverable(d) ? " archived" : ""));
     cell.dataset.did = String(d.id);
+    if (isArchivedDeliverable(d)) cell.append(archivedChip());
     const title = titleButton(view2, d.title, s, d);
     const name = refRow(d.ref);
     const segs = el3("div", "rv-verdict");
@@ -1941,6 +1946,7 @@ function orphanRow(view2, s, g) {
   deliv.append(thumbButton(d, g.all, g.all.length - 1, true));
   const what = el3("td", "rv-what");
   what.append(titleButton(view2, d.title, s, d));
+  if (isArchivedDeliverable(d)) what.append(archivedChip());
   const name = refRow(d.ref);
   if (name) what.append(name);
   what.append(el3("span", "chip cid", "#" + d.id));
@@ -2198,6 +2204,7 @@ function whatCell(view2, s, card) {
   const linked = previewFor(card, s.deliverables);
   trimArchived(s, linked);
   td.append(titleButton(view2, card.title, s, linked[0]));
+  if (archivedLinked(linked)) td.append(archivedChip());
   const run = labelValue(card, "run:");
   if (run) td.append(el3("span", "chip run", run));
   return td;
@@ -2221,6 +2228,13 @@ function verdictSegs(active, pick2) {
     b.addEventListener("click", () => pick2(b.classList.contains("on") ? null : v.label));
     return b;
   });
+}
+function archivedChip() {
+  return el3("span", "rv-archchip", "\u30A2\u30FC\u30AB\u30A4\u30D6\u6E08\u307F");
+}
+function archivedLinked(list) {
+  if (!list.length) return false;
+  return isArchivedDeliverable(list.reduce((a, b) => b.id > a.id ? b : a));
 }
 function archiveButton(view2, d) {
   const on = isArchivedDeliverable(d);
@@ -2388,6 +2402,7 @@ function showDeliverableDialog(view2, s, d) {
   box.append(head);
   const chips = el3("div", "dvd-chips");
   chips.append(el3("span", "chip kind", d.kind), el3("span", "chip cid dcid", "\u6210\u679C\u7269#" + d.id));
+  if (isArchivedDeliverable(d)) chips.append(archivedChip());
   box.append(dvdSection(
     "\u30D5\u30A1\u30A4\u30EB",
     refRow(d.ref) ?? el3("div", "dvd-file", d.ref),
@@ -4627,6 +4642,7 @@ var view = mount(root, {
   },
   onDelivVerdict: (v) => {
     store.delivVerdict = v;
+    if (v === "all") store.delivArchiveOnly = false;
     saveUi(store);
     render();
   },

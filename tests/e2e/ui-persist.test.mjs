@@ -305,8 +305,8 @@ test("判定フィルタは保存され、復元され、未知の値はすべ�
   assert.match(app, /delivVerdict: o\.delivVerdict === 'judged' \|\| o\.delivVerdict === 'unjudged' \? o\.delivVerdict : 'all',/,
     "a foreign value falls back to all");
   assert.match(app, /store\.delivVerdict = savedUi\.delivVerdict;/, "restored at boot");
-  assert.match(app, /onDelivVerdict: v => \{\s*store\.delivVerdict = v;\s*saveUi\(store\);\s*render\(\);\s*\},/,
-    "set, save, redraw — the same order as the sort toggle");
+  assert.match(app, /onDelivVerdict: v => \{\s*store\.delivVerdict = v;\s*if \(v === 'all'\) store\.delivArchiveOnly = false;\s*saveUi\(store\);\s*render\(\);\s*\},/,
+    "set, save, redraw — and すべて clears the archive-only filter (#95)");
   assert.match(store, /deliv: false, delivFilter: '', delivVerdict: 'all',/, "a fresh store shows everything");
 });
 

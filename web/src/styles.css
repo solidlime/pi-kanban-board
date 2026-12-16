@@ -242,6 +242,10 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-arch{margin:2px 0 0 4px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--sunken);color:var(--muted);font-size:11px;cursor:pointer;vertical-align:middle}
 .rv-arch:hover{background:var(--btn-hover);color:var(--fg)}
 .rv-arch.on{border-color:var(--muted);color:var(--fg)}
+/* アーカイブ済みの目印: 表の行・サムネセル・モーダルで共有する小さなチップ。 */
+.rv-archchip{display:inline-block;flex:none;padding:1px 7px;border-radius:999px;border:1px solid var(--warn-line);background:var(--sunken);color:var(--warn-fg);font-size:10.5px;line-height:1.5;white-space:nowrap;vertical-align:middle}
+/* サムネはアーカイブ済みなら弱めて見せる（チップで識別は残る）。 */
+.rv-tc.archived{opacity:0.6}
 .rv-body{width:100%;min-width:120px;font-size:12px}
 .rv-upd{white-space:nowrap;font-size:11.5px;color:var(--muted)}
 .rv-upd .cid{margin-right:6px}

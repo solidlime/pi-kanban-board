@@ -962,6 +962,7 @@ const view: View = mount(root, {
   },
   onDelivVerdict: v => {
     store.delivVerdict = v;
+    if (v === 'all') store.delivArchiveOnly = false;
     saveUi(store);
     render();
   },
