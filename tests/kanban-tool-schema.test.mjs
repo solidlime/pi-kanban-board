@@ -99,3 +99,29 @@ test("#30 add の quick-add は estimate であり priority ではないと説�
 	const block = v2.slice(start, v2.indexOf("async execute(", start));
 	assert.match(block, /!N — which is ESTIMATE, not priority/, "text パラメータが !N の罠を書いていない");
 });
+
+// #84: 機能追加に説明文を追従させる（v1 / v2 の登録箇所すべて）。
+test("#84 deliverable の説明に添付 src を ref に渡せることを書く", () => {
+	const v2 = readFileSync(fileURLToPath(new URL("../extensions/kanban-v2.ts", import.meta.url)), "utf8");
+	for (const [name, src] of [["v1", SOURCE], ["v2", v2]]) {
+		const start = src.indexOf('name: "deliverable"');
+		assert.ok(start > 0, `${name} に deliverable ツールが無い`);
+		const block = src.slice(start, src.indexOf("async execute(", start));
+		assert.ok(block.includes("/api/attachments/"), `${name} の deliverable 説明に添付 src の案内が無い`);
+	}
+});
+
+test("#84 kanban の blocked にカード側フィールド名 blockedReason を注記する", () => {
+	const v2 = readFileSync(fileURLToPath(new URL("../extensions/kanban-v2.ts", import.meta.url)), "utf8");
+	const v2Start = v2.indexOf("parameters: Type.Object({");
+	const v2Params = v2.slice(v2Start, v2.indexOf("async execute(", v2Start));
+	const v2DescStart = v2.indexOf('label: "Kanban board (v2)"');
+	const v2Desc = v2.slice(v2DescStart, v2Start);
+	for (const [name, text] of [["v1", DESC + PARAMS], ["v2", v2Desc + v2Params]]) {
+		assert.ok(text.includes("blockedReason"), `${name} の kanban 説明/blocked 引数に blockedReason が無い`);
+	}
+});
+
+test("#84 v1 kanban の説明文に edit の handover を含める", () => {
+	assert.match(DESC, /edit rewrites[^;]*handover/, "v1 の edit 対象フィールド一覧に handover が無い");
+});

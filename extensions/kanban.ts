@@ -6880,8 +6880,8 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 		// #96: one fact per clause, <=900 chars. Attachment details live on `image`.
 		description:
 			"Shared kanban board for this project: columns todo / doing / done, persisted in ~/.pi/kanban, shown in the GUI. Holds what you owe — one card per promise; done only when it actually works.\n" +
-			"Actions: list reads; add creates; move sets col; edit rewrites text/project/session/commit/labels (column, owner stay); remove deletes; check self-tests board/media/modes; resume clears a doing-loop halt (GUI cannot); url returns the token link; img copies into media/; ref keeps file:<path>; /api/ref serves it under the serve roots only.\n" +
-			"A deliverable is not a card: it is a deliv row (deliverable tool) in the belt under the board. No column is called deliverable. Priority/loop switches are /kanban subcommands, not tool actions.\n" +
+			"Actions: list reads; add creates; move sets col; edit rewrites text/project/session/commit/labels/handover (column, owner stay); remove deletes; check self-tests board/media/modes; resume clears a doing-loop halt (GUI cannot); url returns token link; img copies into media/; ref keeps file:<path>; /api/ref serves it under the serve roots only.\n" +
+			"A deliverable is not a card: it is a deliv row (deliverable tool) in the belt under the board. No column is called deliverable. Priority/loop switches are /kanban subcommands, not actions.\n" +
 			"scope picks the board: project (default — this repo, shared by every session in it) or global (read-only aggregate). Ids are per board. There is no per-session board (#17).",
 		parameters: Type.Object({
 			action: Type.Union([
@@ -6921,7 +6921,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 			// nextFireAt takes ISO 8601 or +90m/+3h/+1d; it is resolved to absolute
 			// before saving. "" clears either field.
 			nextFireAt: Type.Optional(Type.String({ description: "ISO 8601 or +90m/+3h/+1d; resolved to absolute before saving. \"\" clears it." })),
-			blocked: Type.Optional(Type.String({ description: "Free-text reason the card is blocked. \"\" clears it." })),
+			blocked: Type.Optional(Type.String({ description: "Free-text reason the card is blocked. Card field name is blockedReason (tool arg is blocked). \"\" clears it." })),
 			// A slug, normalized on write ([A-Za-z0-9._-], case kept, max 24 chars). "" clears it.
 			project: Type.Optional(
 				Type.String({ description: "Optional project slug ([A-Za-z0-9._-], max 24 chars, case kept). \"\" clears it. Never affects the loop." }),
@@ -6935,7 +6935,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 			// img: a local image path. Absolute, or ~/ prefixed. Copied, not referenced.
 			// ref: a local path (image/video/html/anything). Absolute, or ~/ prefixed. Referenced, not copied.
 			image: Type.Optional(
-				Type.String({ description: "Local path for img (copied into media/) or ref (stored as file:<path>, not copied; /api/ref serves it back only under the serve roots, ~/workspace by default). Absolute or ~/ prefixed. On the card: images and video show as thumbnails, .html opens in a sandboxed iframe (a three.js page works, it loads its CDN modules itself), md/pdf/txt preview as text or pdf." }),
+				Type.String({ description: "Local path for img (copied into media/) or ref (stored as file:<path>, not copied; /api/ref serves it back only under the serve roots, ~/workspace by default; an uploaded attachment src /api/attachments/<slug>/<id> is also accepted as ref). Absolute or ~/ prefixed. On the card: images and video show as thumbnails, .html opens in a sandboxed iframe (a three.js page works, it loads its CDN modules itself), md/pdf/txt preview as text or pdf." }),
 			),
 		}),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -7219,7 +7219,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 		label: "Deliverables",
 		description:
 			"Output you want the user to see: a screenshot, a report, a video, a file. Shown in the belt under the board, not in a column - do not create a TODO card for output.\n" +
-			"Actions: add posts one (text); list shows them; edit rewrites the text; remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots).\n" +
+			"Actions: add posts one (text); list shows them; edit rewrites the text; remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots); ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
 			"A deliverable is a deliv row, not a card: it has no column, no owner and no phase. ids are the deliv space, so #3 here and card #3 are different things.\n" +
 			"scope picks the board: project (default, this repo) or global (read-only aggregate; writes are refused, and a global listing shows the id as <slug>/<id> because ids repeat per board)." +
 			"Posting standard: ref is required - attach a real, previewable file (image, video webm/mp4, md, html, pdf); a text-only post gives the user nothing to open.\n" +

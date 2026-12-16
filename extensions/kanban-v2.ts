@@ -214,7 +214,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 				Type.String({ description: "ISO 8601 or +90m/+3h/+1d. v2 has no fire-at loop, so it is stored as the card's due DATE (the time part is dropped). \"\" clears it." }),
 			),
 			blocked: Type.Optional(
-				Type.Union([Type.String(), Type.Boolean()], { description: "Reason the card is blocked (true = \"blocked\", false or \"\" clears it)." }),
+				Type.Union([Type.String(), Type.Boolean()], { description: "Reason the card is blocked (card field name: blockedReason; tool arg: blocked). true = \"blocked\", false or \"\" clears it." }),
 			),
 			project: Type.Optional(
 				Type.String({ description: "Board slug to act on instead of the cwd's (a-z 0-9 . _ -, lowercased). Not a tag on the card: in v2 the project IS the board." }),
@@ -245,7 +245,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 		label: "Deliverables",
 		description:
 			"Output you want the user to see: a screenshot, a report, a video, a file. Shown in the belt under the board, not in a column - do not create a TODO card for output.\n" +
-			"Actions: add posts one (text, optional ref/cardId); list shows them; edit rewrites the text; remove deletes it; ref stores a local path in place (not copied); img copies a local image into the media store and attaches it.\n" +
+			"Actions: add posts one (text, optional ref/cardId); list shows them; edit rewrites the text; remove deletes it; ref stores a local path in place (not copied); img copies a local image into the media store and attaches it. ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
 			"An HTML deliverable can embed a sibling deliverable by relative path - <img src=\"shot.png\"> - resolved against the page's own URL; a subdirectory (\"img/shot.png\") is not resolved, the bare file name is the whole reference.\n" +
 			"A deliverable is a row, not a card: no column, no owner, no phase. Ids are the deliverable space, so #3 here and card #3 are different things.\n" +
 			"scope: project (default, this repo — or project=<slug>) or global (read-only aggregate; ids repeat per board, so a global listing names the board with each id)." +
@@ -272,7 +272,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 			id: Type.Optional(Type.Number({ description: "Deliverable id (deliverable space — not a card id; the same number can exist as a card). Required by edit/remove/ref/img." })),
 			text: Type.Optional(Type.String({ description: "What the deliverable is. Required by add; edit replaces it (empty is an error)." })),
 			title: Type.Optional(Type.String({ description: "Alias of text (v2 tool-contract spelling)." })),
-			ref: Type.Optional(Type.String({ description: "Local path stored on the row in place (not copied). Relative paths are resolved against the session cwd. Used by add and ref." })),
+			ref: Type.Optional(Type.String({ description: "Local path stored on the row in place (not copied). Relative paths are resolved against the session cwd. Used by add and ref. Also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) to use that attachment as-is." })),
 			image: Type.Optional(Type.String({ description: "Local path for img (v1 alias of ref). img copies it into the media store." })),
 			cardId: Type.Optional(Type.Number({ description: "Card this deliverable came from (same board). Optional." })),
 			project: Type.Optional(Type.String({ description: "Board slug to act on instead of the cwd's." })),
