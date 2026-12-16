@@ -111,6 +111,24 @@ test("#84 deliverable の説明に添付 src を ref に渡せることを書く
 	}
 });
 
+// #86: deliverable edit の拡張（cardId / verdict / comment）を v1 / v2 の説明に載せる。
+test("#86 deliverable の説明と引数に cardId・verdict・comment を書く", () => {
+	const v2 = readFileSync(fileURLToPath(new URL("../extensions/kanban-v2.ts", import.meta.url)), "utf8");
+	for (const [name, src] of [["v1", SOURCE], ["v2", v2]]) {
+		const start = src.indexOf('name: "deliverable"');
+		assert.ok(start > 0, name + " に deliverable ツールが無い");
+		const block = src.slice(start, src.indexOf("async execute(", start));
+		for (const marker of ["cardId", "verdict", "comment"]) {
+			assert.ok(block.includes(marker), name + " の deliverable 説明に " + marker + " が無い");
+		}
+		assert.match(block, /0 clears/, name + " に cardId=0 解除の説明が無い");
+		assert.match(block, /empty string clears/, name + " に空文字で解除する説明が無い");
+		for (const v of ["pass", "retake", "final", "abort"]) {
+			assert.ok(block.includes(v), name + " の verdict 説明に " + v + " が無い");
+		}
+	}
+});
+
 test("#84 kanban の blocked にカード側フィールド名 blockedReason を注記する", () => {
 	const v2 = readFileSync(fileURLToPath(new URL("../extensions/kanban-v2.ts", import.meta.url)), "utf8");
 	const v2Start = v2.indexOf("parameters: Type.Object({");

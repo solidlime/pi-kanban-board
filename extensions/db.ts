@@ -57,7 +57,10 @@ export type Card = {
  * #82: a deliverable is output, not work: it has no col, no phase, no owner. Its own table
  * so a card rewrite (writeBoard) can never touch it.
  */
-export type Deliv = { id: number; text: string; img?: string; at: number; archived?: boolean };
+export type Deliv = {
+	id: number; text: string; img?: string; at: number; archived?: boolean;
+	cardId?: number; meta?: Record<string, unknown>;
+};
 
 export type Board = { cards: Card[]; nextId: number; deliverables: Deliv[]; delivNextId: number };
 
@@ -197,7 +200,7 @@ const SCHEMA = [
 	// are different namespaces (a #3 card and a #3 deliverable are not the same thing).
 	"CREATE TABLE IF NOT EXISTS deliv (",
 	"  scope TEXT NOT NULL, sid TEXT NOT NULL, id INTEGER NOT NULL, ord INTEGER NOT NULL,",
-	"  text TEXT NOT NULL, img TEXT, at INTEGER NOT NULL, archived INTEGER,",
+	"  text TEXT NOT NULL, img TEXT, at INTEGER NOT NULL, archived INTEGER, card_id INTEGER, meta_json TEXT,",
 	"  PRIMARY KEY (scope, sid, id)",
 	");",
 "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);",
@@ -342,6 +345,8 @@ export function openKanbanDb(file: string): KanbanDb {
 		if (!board.has("deliv_next_id")) missing.push("board.deliv_next_id");
 		const deliv = new Set((db.prepare("PRAGMA table_info(deliv)").all() as Row[]).map((r) => String(r.name)));
 		if (!deliv.has("archived")) missing.push("deliv.archived");
+		if (!deliv.has("card_id")) missing.push("deliv.card_id");
+		if (!deliv.has("meta_json")) missing.push("deliv.meta_json");
 		if (version < 2) missing.push("user_version " + version);
 		return missing.length;
 	};
@@ -371,6 +376,8 @@ export function openKanbanDb(file: string): KanbanDb {
 				(db.prepare("PRAGMA table_info(deliv)").all() as Row[]).map((r) => String(r.name)),
 			);
 			if (!delivCols.has("archived")) db.exec("ALTER TABLE deliv ADD COLUMN archived INTEGER");
+			if (!delivCols.has("card_id")) db.exec("ALTER TABLE deliv ADD COLUMN card_id INTEGER");
+			if (!delivCols.has("meta_json")) db.exec("ALTER TABLE deliv ADD COLUMN meta_json TEXT");
 			// shortcut: ALTER は列名で判定する。型変更が必要になったらテーブル再作成に切り替える。
 			db.exec("PRAGMA user_version = 2");
 			db.exec("COMMIT");
@@ -410,14 +417,14 @@ export function openKanbanDb(file: string): KanbanDb {
 	// #82: deliverables are rewritten wholesale, the same way card_dep is: a removed row must
 	// not survive the next read.
 	const selectDelivs = db.prepare(
-		"SELECT id, text, img, at, archived FROM deliv WHERE scope = ? AND sid = ? COLLATE NOCASE ORDER BY ord",
+		"SELECT id, text, img, at, archived, card_id, meta_json FROM deliv WHERE scope = ? AND sid = ? COLLATE NOCASE ORDER BY ord",
 	);
 	const selectProjectDelivs = db.prepare(
-		"SELECT sid, id, text, img, at, archived FROM deliv WHERE scope = 'project' ORDER BY sid, ord",
+		"SELECT sid, id, text, img, at, archived, card_id, meta_json FROM deliv WHERE scope = 'project' ORDER BY sid, ord",
 	);
 	const deleteAllDelivs = db.prepare("DELETE FROM deliv WHERE scope = ? AND sid = ? COLLATE NOCASE");
 	const insertDeliv = db.prepare(
-		"INSERT OR REPLACE INTO deliv (scope, sid, id, ord, text, img, at, archived) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		"INSERT OR REPLACE INTO deliv (scope, sid, id, ord, text, img, at, archived, card_id, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	);
 	const deleteStaleCards = db.prepare(
 		"DELETE FROM card WHERE scope = ? AND sid = ? COLLATE NOCASE AND id NOT IN (SELECT value FROM json_each(?))",
@@ -467,6 +474,15 @@ export function openKanbanDb(file: string): KanbanDb {
 		if (img !== undefined) d.img = img;
 		const archived = optionalNumber(r.archived);
 		if (archived !== undefined) d.archived = archived === 1;
+		const cardId = optionalNumber(r.card_id);
+		if (cardId !== undefined) d.cardId = cardId;
+		const metaRaw = optionalText(r.meta_json);
+		if (metaRaw !== undefined) {
+			try {
+				const parsed: unknown = JSON.parse(metaRaw);
+				if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) d.meta = parsed as Record<string, unknown>;
+			} catch { /* corrupt meta is treated as absent */ }
+		}
 		return d;
 	};
 
@@ -474,7 +490,7 @@ export function openKanbanDb(file: string): KanbanDb {
 		deleteAllDelivs.run(scope, sid);
 		for (let i = 0; i < rows.length; i++) {
 			const d = rows[i];
-			insertDeliv.run(scope, sid, d.id, i, d.text ?? "", d.img ?? null, d.at, d.archived === undefined ? null : d.archived ? 1 : 0);
+			insertDeliv.run(scope, sid, d.id, i, d.text ?? "", d.img ?? null, d.at, d.archived === undefined ? null : d.archived ? 1 : 0, d.cardId ?? null, d.meta === undefined ? null : JSON.stringify(d.meta));
 		}
 	};
 

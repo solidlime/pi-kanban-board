@@ -128,7 +128,10 @@ type Card = {
 	mine?: boolean;
 };
 /** #82: 成果物は card ではない（col を持たない納品物）。id 空間は card と別。 */
-export type Deliv = { id: number; text: string; img?: string; at: number; archived?: boolean };
+export type Deliv = {
+	id: number; text: string; img?: string; at: number; archived?: boolean;
+	cardId?: number; meta?: Record<string, unknown>;
+};
 type Board = { cards: Card[]; nextId: number; deliverables: Deliv[]; delivNextId: number };
 // Automatic loop modes, keyed by (scope, session). The legacy flat doingLoop/autoPick
 // are the DEFAULT for any (scope, sid) with no explicit entry; keep them on every write.
@@ -849,6 +852,7 @@ export function parseBlocks(raw: string | null): number[] | null {
 
 /** #22: the whole vocabulary. Internal value = the word the human reads, so no map. */
 export const LABELS = ["bug", "feature", "chore", "調査"] as const;
+const DELIV_VERDICTS: readonly string[] = ["pass", "retake", "final", "abort"];
 export type Label = (typeof LABELS)[number];
 const LABEL_SET = new Set<string>(LABELS);
 
@@ -7219,7 +7223,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 		label: "Deliverables",
 		description:
 			"Output you want the user to see: a screenshot, a report, a video, a file. Shown in the belt under the board, not in a column - do not create a TODO card for output.\n" +
-			"Actions: add posts one (text, optional archived); list shows them; edit rewrites the text or toggles archived; remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots); ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
+			"Actions: add posts one (text, optional cardId/archived/verdict/comment); list shows them; edit rewrites the text or sets cardId (0 clears the card link), archived, verdict (pass/retake/final/abort, empty string clears), comment (empty string clears); remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots); ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
 			"A deliverable is a deliv row, not a card: it has no column, no owner and no phase. ids are the deliv space, so #3 here and card #3 are different things.\n" +
 			"scope picks the board: project (default, this repo) or global (read-only aggregate; writes are refused, and a global listing shows the id as <slug>/<id> because ids repeat per board)." +
 			"Posting standard: ref is required - attach a real, previewable file (image, video webm/mp4, md, html, pdf); a text-only post gives the user nothing to open.\n" +
@@ -7247,6 +7251,9 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 			),
 			text: Type.Optional(Type.String({ description: "What the deliverable is. Required by add; edit replaces it (empty is an error)." })),
 			archived: Type.Optional(Type.Boolean({ description: "Archive (true) or restore (false) the deliverable. Used by add/edit." })),
+			cardId: Type.Optional(Type.Number({ description: "Card this deliverable belongs to (same board). edit changes the link; 0 clears it (detaches). Used by add/edit." })),
+			verdict: Type.Optional(Type.Union([Type.Literal("pass"), Type.Literal("retake"), Type.Literal("final"), Type.Literal("abort"), Type.Literal("")], { description: "Verdict stored in meta.verdict: pass, retake, final or abort; empty string clears it. Used by add/edit." })),
+			comment: Type.Optional(Type.String({ description: "Comment stored in meta.comment; empty string clears it. Used by add/edit." })),
 			image: Type.Optional(
 				Type.String({ description: "Local path for img (copied into media/) or ref (stored as file:<path>, not copied; /api/ref serves it back only under the serve roots, ~/workspace by default). Absolute or ~/ prefixed." }),
 			),
@@ -7283,21 +7290,42 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 			const fail = (text: string) => ({ ...done(text), isError: true });
 			// Same back door as the kanban tool: an in-process write is invisible to the HTTP gate.
 			if (scope === "global" && params.action !== "list") return fail("global board is read-only");
+			const delivMeta = (base: Record<string, unknown>): Record<string, unknown> => {
+				const m = { ...base };
+				if (params.verdict !== undefined) { if (params.verdict === "") delete m.verdict; else m.verdict = params.verdict; }
+				if (params.comment !== undefined) { if (params.comment === "") delete m.comment; else m.comment = params.comment; }
+				return m;
+			};
 
 			let message = "";
 			switch (params.action) {
 				case "add": {
 					const text = (params.text ?? "").trim();
 					if (text.length === 0) return fail("add requires a non-empty text");
+					const cid = params.cardId;
+					if (cid !== undefined && (!Number.isInteger(cid) || cid < 0)) return fail("cardId must be a non-negative integer (0 clears)");
+					if (params.verdict !== undefined && params.verdict !== "" && !DELIV_VERDICTS.includes(params.verdict)) return fail("verdict must be pass, retake, final, abort or empty string");
 					// `at` is part of the row (the band sorts on it). The id is the board's own deliv
 					// sequence; db.ts raises deliv_next_id to max(id)+1 inside its lock anyway.
 					let delivered = null as Deliv | null;
+					let err: string | null = null;
 					persistError = persist((fb) => {
-						const deliverable: Deliv = { id: fb.delivNextId, text, at: Date.now(), ...(params.archived === undefined ? {} : { archived: params.archived }) };
+						if (cid !== undefined && cid > 0 && !fb.cards.some((c) => c.id === cid)) {
+							err = `card #${cid} not found in ${scope}`;
+							return false;
+						}
+						const meta = delivMeta({});
+						const deliverable: Deliv = {
+							id: fb.delivNextId, text, at: Date.now(),
+							...(params.archived === undefined ? {} : { archived: params.archived }),
+							...(cid !== undefined && cid > 0 ? { cardId: cid } : {}),
+							...(Object.keys(meta).length > 0 ? { meta } : {}),
+						};
 						fb.deliverables.push(deliverable);
 						fb.delivNextId += 1;
 						delivered = deliverable;
 					});
+					if (err !== null) return fail(err);
 					if (delivered === null) return fail(persistError ?? "add failed");
 					message = `added ${text} to deliverable #${delivered.id} (${scope})`;
 					break;
@@ -7305,15 +7333,30 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 				case "edit": {
 					if (params.id === undefined) return fail("edit requires id");
 					const text = (params.text ?? "").trim();
-					if (text.length === 0 && params.archived === undefined) return fail("edit requires a non-empty text");
+					const cid = params.cardId;
+					if (cid !== undefined && (!Number.isInteger(cid) || cid < 0)) return fail("cardId must be a non-negative integer (0 clears)");
+					if (params.verdict !== undefined && params.verdict !== "" && !DELIV_VERDICTS.includes(params.verdict)) return fail("verdict must be pass, retake, final, abort or empty string");
+					const touched = params.archived !== undefined || cid !== undefined || params.verdict !== undefined || params.comment !== undefined;
+					if (text.length === 0 && !touched) return fail("edit requires a non-empty text");
 					let edited = null as Deliv | null;
+					let err: string | null = null;
 					persistError = persist((fb) => {
 						const deliverable = fb.deliverables.find((d) => d.id === params.id);
 						if (deliverable === undefined) return false;
+						if (cid !== undefined && cid > 0 && !fb.cards.some((c) => c.id === cid)) {
+							err = `card #${cid} not found in ${scope}`;
+							return false;
+						}
 						if (text.length > 0) deliverable.text = text; // at/img stay: a rewording is not a new row
 						if (params.archived !== undefined) deliverable.archived = params.archived;
+						if (cid !== undefined) { if (cid === 0) delete deliverable.cardId; else deliverable.cardId = cid; }
+						if (params.verdict !== undefined || params.comment !== undefined) {
+							const meta = delivMeta(deliverable.meta ?? {});
+							if (Object.keys(meta).length === 0) delete deliverable.meta; else deliverable.meta = meta;
+						}
 						edited = deliverable;
 					});
+					if (err !== null) return fail(err);
 					if (edited === null) return fail(`no deliverable with id ${params.id} in the ${scope} board`);
 					message = `edited deliverable #${edited.id} (${scope})`;
 					break;

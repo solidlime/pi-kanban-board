@@ -306,6 +306,67 @@ test("deliverable ref: a relative path lands in the db absolute, a missing file 
   assert.equal((await A.executeDeliverable({ action: "remove", id: stored.id }, env)).ok, true);
 });
 
+test("deliverable edit: cardId reparent/clear, verdict/comment set and clear, missing card refused", async () => {
+  // #86: a deliverable edit can move the link, set its own verdict/comment, and clear each.
+  const p = "deliv-edit";
+  const c1 = await A.executeKanban({ action: "add", project: p, text: "card one" }, env);
+  const c2 = await A.executeKanban({ action: "add", project: p, text: "card two" }, env);
+  const id1 = c1.details.cards.find((c) => c.title === "card one").id;
+  const id2 = c2.details.cards.find((c) => c.title === "card two").id;
+
+  const added = await A.executeDeliverable({
+    action: "add", project: p, text: "with meta", cardId: id1, verdict: "pass", comment: "first memo",
+  }, env);
+  assert.equal(added.ok, true, added.text);
+  let d = added.details.deliverables.find((x) => x.title === "with meta");
+  assert.ok(d, "add の成果物が一覧に無い");
+  assert.equal(d.cardId, id1, "add の cardId が保存されない");
+  assert.equal(d.meta?.verdict, "pass", "add の verdict が meta.verdict に入らない");
+  assert.equal(d.meta?.comment, "first memo", "add の comment が meta.comment に入らない");
+
+  const badAdd = await A.executeDeliverable({ action: "add", project: p, text: "ghost", cardId: 9999 }, env);
+  assert.equal(badAdd.ok, false, "存在しないカードへの add が通ってしまう");
+  assert.match(badAdd.text, /card/);
+
+  const reparent = await A.executeDeliverable({ action: "edit", project: p, id: d.id, cardId: id2 }, env);
+  assert.equal(reparent.ok, true, reparent.text);
+  d = (await A.executeDeliverable({ action: "list", project: p }, env)).details.deliverables.find((x) => x.id === d.id);
+  assert.equal(d.cardId, id2, "edit で紐付けが付け替わらない");
+  assert.equal(d.meta?.verdict, "pass", "紐付け変更で meta.verdict が消えた");
+  assert.equal(d.meta?.comment, "first memo", "紐付け変更で meta.comment が消えた");
+
+  const missing = await A.executeDeliverable({ action: "edit", project: p, id: d.id, cardId: 9999 }, env);
+  assert.equal(missing.ok, false, "存在しないカードへの付け替えが通ってしまう");
+  assert.match(missing.text, /card/);
+  d = (await A.executeDeliverable({ action: "list", project: p }, env)).details.deliverables.find((x) => x.id === d.id);
+  assert.equal(d.cardId, id2, "拒否した edit が紐付けを変えた");
+
+  const cleared = await A.executeDeliverable({ action: "edit", project: p, id: d.id, cardId: 0 }, env);
+  assert.equal(cleared.ok, true, cleared.text);
+  d = (await A.executeDeliverable({ action: "list", project: p }, env)).details.deliverables.find((x) => x.id === d.id);
+  assert.equal(d.cardId ?? null, null, "cardId=0 で紐付けが外れない");
+
+  const vclear = await A.executeDeliverable({ action: "edit", project: p, id: d.id, verdict: "" }, env);
+  assert.equal(vclear.ok, true, vclear.text);
+  d = (await A.executeDeliverable({ action: "list", project: p }, env)).details.deliverables.find((x) => x.id === d.id);
+  assert.equal(d.meta?.verdict, undefined, "空 verdict で meta.verdict が消えない");
+  assert.equal(d.meta?.comment, "first memo", "verdict だけの edit で comment が消えた");
+
+  const cchange = await A.executeDeliverable({ action: "edit", project: p, id: d.id, comment: "second" }, env);
+  assert.equal(cchange.ok, true, cchange.text);
+  d = (await A.executeDeliverable({ action: "list", project: p }, env)).details.deliverables.find((x) => x.id === d.id);
+  assert.equal(d.meta?.comment, "second", "comment の更新が入らない");
+
+  const cclear = await A.executeDeliverable({ action: "edit", project: p, id: d.id, comment: "" }, env);
+  assert.equal(cclear.ok, true, cclear.text);
+  d = (await A.executeDeliverable({ action: "list", project: p }, env)).details.deliverables.find((x) => x.id === d.id);
+  assert.equal(d.meta?.comment, undefined, "空 comment で meta.comment が消えない");
+
+  const invalid = await A.executeDeliverable({ action: "edit", project: p, id: d.id, verdict: "hold" }, env);
+  assert.equal(invalid.ok, false, "未知の verdict が通ってしまう");
+  assert.match(invalid.text, /verdict/);
+});
+
 test("injection: bounded, board-scoped, and it never carries the token", async () => {
   const text = await A.refreshInjection(cwd);
   assert.ok(text !== null);
@@ -400,7 +461,7 @@ test("extension: tools register `kanban` then `deliverable`, plus the /kanban co
   const kanbanProps = Object.keys(tools[0].parameters.properties).sort();
   assert.deepEqual(kanbanProps, ["action", "blocked", "col", "commit", "handover", "id", "image", "labels", "nextFireAt", "priority", "project", "scope", "session", "text"]);
   const delivProps = Object.keys(tools[1].parameters.properties).sort();
-  assert.deepEqual(delivProps, ["action", "archived", "cardId", "id", "image", "project", "ref", "scope", "text", "title"]);
+  assert.deepEqual(delivProps, ["action", "archived", "cardId", "comment", "id", "image", "project", "ref", "scope", "text", "title", "verdict"]);
 
   // the schema's action/scope/col values must be the ones src/agent/compat.ts declares
   const compat = await import("../../src/agent/compat.ts");

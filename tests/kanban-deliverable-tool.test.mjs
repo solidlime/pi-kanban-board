@@ -239,6 +239,43 @@ await check("archived: add で付け、edit で外し、text 編集では保持�
 	assert.equal(both.archived, true);
 });
 
+// --- 5.6. 編集拡張: cardId / verdict / comment（#86） --------------------------
+await check("#86 v1 edit/add: cardId 付け替え・0で解除・不在カード拒否、verdict/comment の設定と空で削除", async () => {
+	const cardId = readBoardAt(BOARD).cards[0].id;
+	const added = await run({ action: "add", text: "meta.pdf", cardId, verdict: "pass", comment: "memo" });
+	assert.notEqual(added.isError, true, textOf(added));
+	let d = readBoardAt(BOARD).deliverables.find((x) => x.text === "meta.pdf");
+	assert.equal(d.cardId, cardId, "add の cardId が保存されない");
+	assert.equal(d.meta?.verdict, "pass", "add の verdict が meta.verdict に入らない");
+	assert.equal(d.meta?.comment, "memo", "add の comment が meta.comment に入らない");
+
+	const missingAdd = await run({ action: "add", text: "ghost.pdf", cardId: 9999 });
+	assert.equal(missingAdd.isError, true, "存在しないカードへの add が通る");
+	const missingEdit = await run({ action: "edit", id: d.id, cardId: 9999 });
+	assert.equal(missingEdit.isError, true, "存在しないカードへの edit が通る");
+	assert.match(textOf(missingEdit), /card/);
+	assert.equal(readBoardAt(BOARD).deliverables.find((x) => x.id === d.id).cardId, cardId, "拒否した edit が紐付けを変えた");
+
+	const off = await run({ action: "edit", id: d.id, cardId: 0 });
+	assert.notEqual(off.isError, true, textOf(off));
+	d = readBoardAt(BOARD).deliverables.find((x) => x.id === d.id);
+	assert.equal(d.cardId, undefined, "cardId=0 で紐付けが外れない");
+
+	const vclear = await run({ action: "edit", id: d.id, verdict: "" });
+	assert.notEqual(vclear.isError, true, textOf(vclear));
+	d = readBoardAt(BOARD).deliverables.find((x) => x.id === d.id);
+	assert.equal(d.meta?.verdict, undefined, "空 verdict で meta.verdict が消えない");
+	assert.equal(d.meta?.comment, "memo", "verdict だけの edit で comment が消えた");
+
+	const cclear = await run({ action: "edit", id: d.id, comment: "" });
+	assert.notEqual(cclear.isError, true, textOf(cclear));
+	d = readBoardAt(BOARD).deliverables.find((x) => x.id === d.id);
+	assert.equal(d.meta?.comment, undefined, "空 comment で meta.comment が消えない");
+
+	const invalid = await run({ action: "edit", id: d.id, verdict: "hold" });
+	assert.equal(invalid.isError, true, "未知の verdict が通る");
+});
+
 // --- 6. ツール本体の最小限の説明（初見で出力用と分かる） -----------------------
 await check("#90 の流儀: deliverable の description は 4 ブロック + 全パラメータに description", () => {
 	const desc = tools.deliverable.description;

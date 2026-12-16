@@ -28,6 +28,7 @@ import { MAX_ATTACHMENT_BYTES, safeAttachmentName } from "../core/attachment.js"
 import { startLoop } from "../core/loop.js";
 import { buildDigest, parseSince } from "../core/digest.js";
 import { storeBlob } from "../media.js";
+import { isVerdict, type Verdict } from "../core/verdict.js";
 
 export type Scope = "project" | "global";
 
@@ -68,6 +69,8 @@ export interface DeliverableArgs {
   image?: string;
   cardId?: number;
   archived?: boolean;
+  verdict?: Verdict | "";
+  comment?: string;
 }
 
 export interface Result {
@@ -687,29 +690,51 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
   if (!getProjectBySlug(db, projectId)) createProject(db, { slug: projectId, name: projectId }, actor);
 
   const text = (args.text ?? args.title ?? "").trim();
+  const cardIdArg = (raw: number): number | null | string => {
+    if (!Number.isInteger(raw) || raw < 0) return "cardId must be a non-negative integer (0 clears)";
+    if (raw === 0) return null;
+    return getCard(db, projectId, raw) ? raw : `card #${raw} not found in ${projectId}`;
+  };
+  if (args.verdict !== undefined && args.verdict !== "" && !isVerdict(args.verdict)) {
+    return { ok: false, text: "verdict must be pass, retake, final, abort or empty string", details: listed() };
+  }
+  const setMeta = (base: Record<string, unknown>): Record<string, unknown> => {
+    const m = { ...base };
+    if (args.archived !== undefined) m.archived = args.archived;
+    if (args.verdict !== undefined) { if (args.verdict === "") delete m.verdict; else m.verdict = args.verdict; }
+    if (args.comment !== undefined) { if (args.comment === "") delete m.comment; else m.comment = args.comment; }
+    return m;
+  };
+  const metaTouched = args.archived !== undefined || args.verdict !== undefined || args.comment !== undefined;
 
   switch (args.action) {
     case "add": {
       if (text === "") return { ok: false, text: "add requires a non-empty text", details: listed() };
+      const cardId = args.cardId === undefined ? null : cardIdArg(args.cardId);
+      if (typeof cardId === "string") return { ok: false, text: cardId, details: listed() };
       // A ref is served by the kanban server, another process with no idea of this session's cwd —
       // so it must be stored absolute. Relative means "relative to env.cwd", like img.
       const ref = refAbsolutized(env, args.ref ?? args.image ?? "");
       if (!ref.ok) return { ok: false, text: ref.text, details: listed() };
       const d = createDeliverable(db, {
-        projectId, title: text, ref: ref.path,
-        cardId: args.cardId === undefined ? null : args.cardId,
-        meta: args.archived === undefined ? undefined : { archived: args.archived },
+        projectId, title: text, ref: ref.path, cardId,
+        meta: metaTouched ? setMeta({}) : undefined,
       }, actor);
       return { ok: true, text: `added deliverable #${d.id} (project ${projectId})`, details: listed() };
     }
     case "edit": {
       if (args.id === undefined) return { ok: false, text: "edit requires id", details: listed() };
-      if (text === "" && args.archived === undefined) return { ok: false, text: "edit requires a non-empty text", details: listed() };
+      const cardId = args.cardId === undefined ? undefined : cardIdArg(args.cardId);
+      if (typeof cardId === "string") return { ok: false, text: cardId, details: listed() };
+      if (text === "" && args.archived === undefined && cardId === undefined && !metaTouched) {
+        return { ok: false, text: "edit requires a non-empty text", details: listed() };
+      }
       const cur = getDeliverable(db, projectId, args.id);
       if (!cur) return { ok: false, text: `no deliverable with id ${args.id} in ${projectId}`, details: listed() };
-      const patch: { title?: string; meta?: Record<string, unknown> } = {};
+      const patch: { title?: string; cardId?: number | null; meta?: Record<string, unknown> } = {};
       if (text !== "") patch.title = text;
-      if (args.archived !== undefined) patch.meta = { ...(cur.meta ?? {}), archived: args.archived };
+      if (cardId !== undefined) patch.cardId = cardId;
+      if (metaTouched) patch.meta = setMeta(cur.meta ?? {});
       const d = updateDeliverable(db, projectId, args.id, patch, actor);
       return { ok: true, text: `edited deliverable #${d.id} (project ${projectId})`, details: listed() };
     }
