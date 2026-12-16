@@ -95,16 +95,14 @@ test("成果物タブはツールバー 1 行が唯一の操作列で、タブ�
   assert.match(render, /if \(s\.focus \|\| s\.graph \|\| s\.overview \|\| s\.gantt \|\| s\.deliv\) view\.board\.hidden = true;/);
 });
 
-test("ツールバーの追加欄は描き直しで消えない", () => {
-  // The toolbar is built once, in mount(): rebuilding it on every poll would throw away a half-typed title.
-  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap\);/,
+test("ツールバーは描き直しで検索欄を消さず、成果物の追加欄は廃止されている", () => {
+  // The toolbar is built once, in mount(): rebuilding it on every poll would throw away a half-typed query.
+  assert.doesNotMatch(render, /delivAddForm|onAddDeliverable|成果物を追加/, "rv-bar の追加欄は廃止（カード詳細の証跡添付に一本化）");
+  assert.match(render, /rvBar\.append\(delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap\);/,
     "the bar row is built once, in mount()");
   assert.doesNotMatch(render, /rvBar\.textContent = ''/, "a render must never clear the bar");
-  assert.doesNotMatch(render, /delivAddForm\.textContent = ''/, "nor the add form");
   assert.match(render, /view\.delivSort\.textContent = s\.delSort === 'old' \? '旧→新' : '新→旧';/,
     "only the sort label and the mode marks change");
-  assert.match(render, /if \(!title\) return;[\s\S]{0,120}if \(ok\) delivAddInput\.value = '';/,
-    "the box is emptied on a successful add, never by a redraw");
 });
 
 test("サムネのグリッドは列数を固定せず、幅に応じて列を決める", () => {

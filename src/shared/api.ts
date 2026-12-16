@@ -40,7 +40,7 @@ export type RemoveDependencyRes = ApiEnvelope<{ removed: Dependency }>;
 
 // Deliverables
 export type GetDeliverables = ApiEnvelope<{ deliverables: Deliverable[] }>;
-export type CreateDeliverableReq = { project: string; title: string; ref?: string; kind?: string; cardId?: number | null; meta?: Record<string, unknown> };
+export type CreateDeliverableReq = { project: string; title: string; ref?: string; kind?: string; cardId: number; meta?: Record<string, unknown> };
 export type CreateDeliverableRes = ApiEnvelope<{ deliverable: Deliverable }>;
 export type DeleteDeliverableRes = ApiEnvelope<{ deleted: { projectId: string; id: number } }>;
 

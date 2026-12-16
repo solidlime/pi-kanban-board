@@ -4,18 +4,28 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./_ts-hooks.mjs";
 import { startTestServer } from "../helpers/server.mjs";
+import path from "node:path";
 
-test("deliverable: PATCH cardId で紐付け、cardId= で引ける / 存在しないカードは 404", async (t) => {
-  const { call } = await startTestServer(t, "kb-attach-");
+// 既存の孤立成果物（card_id NULL）を fixture にするときだけ repos 直書きでシードする。
+async function seedOrphan(home, projectId, title, extra = {}) {
+  const { openDb, closeDb } = await import("../../src/persistence/db.ts");
+  const { DB_FILE } = await import("../../src/shared/constants.ts");
+  const { createDeliverable } = await import("../../src/persistence/repos.ts");
+  const db = openDb(path.join(home, DB_FILE));
+  try { return createDeliverable(db, { projectId, title, ...extra }, "test"); }
+  finally { closeDb(db); }
+}
+
+test("deliverable: 孤立を PATCH cardId で紐付けできる / 解除は 400 / 存在しないカードは 404", async (t) => {
+  const { call, home } = await startTestServer(t, "kb-attach-");
   assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
   const card = await call("POST", "/api/cards", { project: "att", title: "受け皿" });
   assert.equal(card.status, 201);
   const cardId = card.data.card.id;
 
-  const made = await call("POST", "/api/deliverables", { project: "att", title: "clip.mp4", ref: "/tmp/clip.mp4" });
-  assert.equal(made.status, 201);
-  const id = made.data.deliverable.id;
-  assert.equal(made.data.deliverable.cardId, null, "cardId 無しの deliverable が出発点");
+  const made = await seedOrphan(home, "att", "clip.mp4", { ref: "/tmp/clip.mp4" });
+  const id = made.id;
+  assert.equal(made.cardId, null, "既存の孤立成果物が出発点");
 
   const patched = await call("PATCH", `/api/deliverables/att/${id}`, { cardId });
   assert.equal(patched.status, 200);
@@ -31,17 +41,20 @@ test("deliverable: PATCH cardId で紐付け、cardId= で引ける / 存在し�
   assert.equal(unknown.status, 404);
   assert.equal(unknown.json.error.code, "NOT_FOUND");
 
-  const detached = await call("PATCH", `/api/deliverables/att/${id}`, { cardId: null });
-  assert.equal(detached.status, 200);
-  assert.equal(detached.data.deliverable.cardId, null, "null は紐付けを外す");
+  for (const v of [null, 0]) {
+    const detached = await call("PATCH", `/api/deliverables/att/${id}`, { cardId: v });
+    assert.equal(detached.status, 400, `cardId=${v} で解除できてしまう`);
+    assert.equal(detached.json.error.code, "BAD_REQUEST");
+  }
+  const still = await call("GET", `/api/deliverables?project=att&cardId=${cardId}`);
+  assert.deepEqual(still.data.deliverables.map(d => d.id), [id], "拒否後も紐付けが残る");
 });
 
 // #49: 紐付けの無い成果物は、自分の meta.verdict に判定を持つ（カードのラベルとは別）。
 test("deliverable: PATCH meta で判定を保存し、読み戻せる / 非オブジェクトの meta は 400", async (t) => {
-  const { call } = await startTestServer(t, "kb-verdict-");
+  const { call, home } = await startTestServer(t, "kb-verdict-");
   assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
-  const made = await call("POST", "/api/deliverables", { project: "att", title: "clip.mp4", ref: "/tmp/clip.mp4" });
-  const id = made.data.deliverable.id;
+  const id = (await seedOrphan(home, "att", "clip.mp4", { ref: "/tmp/clip.mp4" })).id;
 
   const set = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "pass", note: "keep" } });
   assert.equal(set.status, 200);
@@ -68,10 +81,9 @@ test("deliverable: PATCH meta で判定を保存し、読み戻せる / 非オ�
 // 判定ワードの入れ替え（合格/リテイク/保留 → 通過/要修正/確定）: 保存値は 3 語だけを受け、
 // 旧 'hold'（保留）は読み込みで未判定に戻る。行は書き換えない。
 test("deliverable: 判定は pass / retake / final だけを受け、旧 hold（保留）は未判定に戻る", async (t) => {
-  const { call } = await startTestServer(t, "kb-verdict-words-");
+  const { call, home } = await startTestServer(t, "kb-verdict-words-");
   assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
-  const made = await call("POST", "/api/deliverables", { project: "att", title: "clip.mp4", ref: "/tmp/clip.mp4" });
-  const id = made.data.deliverable.id;
+  const id = (await seedOrphan(home, "att", "clip.mp4", { ref: "/tmp/clip.mp4" })).id;
 
   for (const v of ["pass", "retake", "final"]) {
     const set = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: v } });
@@ -103,8 +115,9 @@ test("card: 旧判定ラベル hold は読み込みで落ち、判定でない�
 test("deliverable: POST/PATCH meta の archived を保存して戻せる", async (t) => {
   const { call } = await startTestServer(t, "kb-arch-");
   assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
+  const card = await call("POST", "/api/cards", { project: "att", title: "arch" });
   const made = await call("POST", "/api/deliverables", {
-    project: "att", title: "clip.mp4", ref: "/tmp/clip.mp4", meta: { archived: true },
+    project: "att", title: "clip.mp4", ref: "/tmp/clip.mp4", cardId: card.data.card.id, meta: { archived: true },
   });
   assert.equal(made.status, 201);
   assert.equal(made.data.deliverable.meta.archived, true, "POST の meta.archived が落ちる");
@@ -130,4 +143,33 @@ test("deliverable: POST clears the linked card verdict", async (t) => {
   const ev = timeline.data.events.find((e) => e.entityType === "card" && e.kind === "card.updated" && e.entityId.endsWith("#" + cardId));
   assert.ok(ev, "card.updated event recorded");
   assert.deepEqual(ev.payload.patches, ["labels"]);
+});
+
+test("deliverable: POST は cardId 必須（未指定・0以下・不存在は 400）", async (t) => {
+  const { call } = await startTestServer(t, "kb-reqcard-");
+  assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
+  for (const body of [
+    { project: "att", title: "no card" },
+    { project: "att", title: "zero", cardId: 0 },
+    { project: "att", title: "negative", cardId: -1 },
+    { project: "att", title: "ghost", cardId: 9999 },
+  ]) {
+    const res = await call("POST", "/api/deliverables", body);
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.equal(res.json.error.code, "BAD_REQUEST");
+  }
+  const listed = await call("GET", "/api/deliverables?project=att");
+  assert.deepEqual(listed.data.deliverables, [], "拒否した POST は行残しにしない");
+});
+
+test("deliverable: 既存の孤立成果物は PATCH で判定/コメント/アーカイブできる", async (t) => {
+  const { call, home } = await startTestServer(t, "kb-orphan-meta-");
+  assert.equal((await call("POST", "/api/projects", { slug: "att" })).status, 201);
+  const id = (await seedOrphan(home, "att", "old.mp4", { ref: "/tmp/old.mp4" })).id;
+  const set = await call("PATCH", `/api/deliverables/att/${id}`, {
+    meta: { verdict: "final", comment: "kept", archived: true },
+  });
+  assert.equal(set.status, 200);
+  assert.deepEqual(set.data.deliverable.meta, { verdict: "final", comment: "kept", archived: true });
+  assert.equal(set.data.deliverable.cardId, null, "孤立のまま判定等だけ更新");
 });

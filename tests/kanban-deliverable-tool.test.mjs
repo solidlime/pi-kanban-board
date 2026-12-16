@@ -87,14 +87,23 @@ async function check(name, fn) {
 }
 
 // --- 1. add は deliv 行を作り、card は増えない ---------------------------------
-await check("add: deliv 行が 1 本でき、card は 0 枚のまま", async () => {
-	const r = await run({ action: "add", text: "report.pdf" });
+await check("add: cardId が無ければ拒否する", async () => {
+	const r = await run({ action: "add", text: "no-card.pdf" });
+	assert.equal(r.isError, true, textOf(r));
+	assert.match(textOf(r), /cardId/);
+});
+
+await check("add: カードを増やさず deliv 行が 1 本できる（cardId 必須）", async () => {
+	const c = await tools.kanban.execute("c", { action: "add", scope: "project", text: "work I owe" }, undefined, undefined, ctx);
+	assert.notEqual(c.isError, true, textOf(c));
+	const r = await run({ action: "add", text: "report.pdf", cardId: 1 });
 	assert.notEqual(r.isError, true, textOf(r));
 	assert.match(textOf(r), /deliverable #1/, textOf(r));
 	const b = readBoardAt(BOARD);
 	assert.equal(b.deliverables.length, 1, JSON.stringify(b.deliverables));
-	assert.equal(b.cards.length, 0, `card が増えている: ${JSON.stringify(b.cards)}`);
+	assert.equal(b.cards.length, 1, `card が増えている: ${JSON.stringify(b.cards)}`);
 	assert.equal(b.deliverables[0].text, "report.pdf");
+	assert.equal(b.deliverables[0].cardId, 1);
 	assert.equal(typeof b.deliverables[0].at, "number", "at が入っていない（band が並べられない）");
 });
 
@@ -117,9 +126,7 @@ await check("edit: 空 text は書かない", async () => {
 
 // --- 3. id 空間の罠: 同番号の card があっても deliv 側にだけ付く -----------------
 // ここが今回の核心。attachImage(b, delivId, …) を流用すると card #1 に静かに付いていた。
-await check("card #1 を先に作る（deliv #1 と同番号）", async () => {
-	const r = await tools.kanban.execute("c", { action: "add", scope: "project", text: "work I owe" }, undefined, undefined, ctx);
-	assert.notEqual(r.isError, true, textOf(r));
+await check("card #1 が既にある（deliv #1 と同番号）", async () => {
 	const b = readBoardAt(BOARD);
 	assert.equal(b.cards.length, 1);
 	assert.equal(b.cards[0].id, 1);
@@ -221,7 +228,7 @@ await check("remove: 無い id は 404 相当で、他を消さない", async ()
 
 // --- 5.5. 明示アーカイブ（#85） ------------------------------------------------
 await check("archived: add で付け、edit で外し、text 編集では保持される", async () => {
-	const added = await run({ action: "add", text: "archived.pdf", archived: true });
+	const added = await run({ action: "add", text: "archived.pdf", cardId: 1, archived: true });
 	assert.notEqual(added.isError, true, textOf(added));
 	const b = readBoardAt(BOARD);
 	const d = b.deliverables.find((x) => x.text === "archived.pdf");
@@ -256,10 +263,19 @@ await check("#86 v1 edit/add: cardId 付け替え・0で解除・不在カード
 	assert.match(textOf(missingEdit), /card/);
 	assert.equal(readBoardAt(BOARD).deliverables.find((x) => x.id === d.id).cardId, cardId, "拒否した edit が紐付けを変えた");
 
-	const off = await run({ action: "edit", id: d.id, cardId: 0 });
-	assert.notEqual(off.isError, true, textOf(off));
+	const c2 = await tools.kanban.execute("c", { action: "add", scope: "project", text: "second card" }, undefined, undefined, ctx);
+	assert.notEqual(c2.isError, true, textOf(c2));
+	const c2id = readBoardAt(BOARD).cards.find((c) => c.text === "second card").id;
+	const moved = await run({ action: "edit", id: d.id, cardId: c2id });
+	assert.notEqual(moved.isError, true, textOf(moved));
 	d = readBoardAt(BOARD).deliverables.find((x) => x.id === d.id);
-	assert.equal(d.cardId, undefined, "cardId=0 で紐付けが外れない");
+	assert.equal(d.cardId, c2id, "付け替えができない");
+
+	const off = await run({ action: "edit", id: d.id, cardId: 0 });
+	assert.equal(off.isError, true, "cardId=0 で紐付けが外れてしまう");
+	assert.match(textOf(off), /cardId/);
+	d = readBoardAt(BOARD).deliverables.find((x) => x.id === d.id);
+	assert.equal(d.cardId, c2id, "拒否した edit が紐付けを変えた");
 
 	const vclear = await run({ action: "edit", id: d.id, verdict: "" });
 	assert.notEqual(vclear.isError, true, textOf(vclear));

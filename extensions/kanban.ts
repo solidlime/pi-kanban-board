@@ -7223,7 +7223,8 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 		label: "Deliverables",
 		description:
 			"Output you want the user to see: a screenshot, a report, a video, a file. Shown in the belt under the board, not in a column - do not create a TODO card for output.\n" +
-			"Actions: add posts one (text, optional cardId/archived/verdict/comment); list shows them; edit rewrites the text or sets cardId (0 clears the card link), archived, verdict (pass/retake/final/abort, empty string clears), comment (empty string clears); remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots); ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
+			"Actions: add posts one (text, cardId, optional archived/verdict/comment); list shows them; edit rewrites the text or sets cardId (reparent only), archived, verdict (pass/retake/final/abort, empty string clears), comment (empty string clears); remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots); ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
+			"add requires cardId (same board); edit cannot detach (0 or empty is refused); existing unlinked deliverables remain.\n" +
 			"A deliverable is a deliv row, not a card: it has no column, no owner and no phase. ids are the deliv space, so #3 here and card #3 are different things.\n" +
 			"Adding or reparenting a deliverable resets that card's verdict to unjudged." +
 			"scope picks the board: project (default, this repo) or global (read-only aggregate; writes are refused, and a global listing shows the id as <slug>/<id> because ids repeat per board)." +
@@ -7252,7 +7253,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 			),
 			text: Type.Optional(Type.String({ description: "What the deliverable is. Required by add; edit replaces it (empty is an error)." })),
 			archived: Type.Optional(Type.Boolean({ description: "Archive (true) or restore (false) the deliverable. Used by add/edit." })),
-			cardId: Type.Optional(Type.Number({ description: "Card this deliverable belongs to (same board). edit changes the link; 0 clears it (detaches). Used by add/edit." })),
+			cardId: Type.Optional(Type.Number({ description: "Card this deliverable belongs to (same board). Required by add; edit changes the link (reparent) but cannot detach (0 is refused)." })),
 			verdict: Type.Optional(Type.Union([Type.Literal("pass"), Type.Literal("retake"), Type.Literal("final"), Type.Literal("abort"), Type.Literal("")], { description: "Verdict stored in meta.verdict: pass, retake, final or abort; empty string clears it. Used by add/edit." })),
 			comment: Type.Optional(Type.String({ description: "Comment stored in meta.comment; empty string clears it. Used by add/edit." })),
 			image: Type.Optional(
@@ -7304,14 +7305,15 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 					const text = (params.text ?? "").trim();
 					if (text.length === 0) return fail("add requires a non-empty text");
 					const cid = params.cardId;
-					if (cid !== undefined && (!Number.isInteger(cid) || cid < 0)) return fail("cardId must be a non-negative integer (0 clears)");
+					if (cid === undefined) return fail("add requires cardId (same board)");
+					if (!Number.isInteger(cid) || cid < 1) return fail("cardId must be an integer >= 1 (0 cannot detach)");
 					if (params.verdict !== undefined && params.verdict !== "" && !DELIV_VERDICTS.includes(params.verdict)) return fail("verdict must be pass, retake, final, abort or empty string");
 					// `at` is part of the row (the band sorts on it). The id is the board's own deliv
 					// sequence; db.ts raises deliv_next_id to max(id)+1 inside its lock anyway.
 					let delivered = null as Deliv | null;
 					let err: string | null = null;
 					persistError = persist((fb) => {
-						if (cid !== undefined && cid > 0 && !fb.cards.some((c) => c.id === cid)) {
+						if (!fb.cards.some((c) => c.id === cid)) {
 							err = `card #${cid} not found in ${scope}`;
 							return false;
 						}
@@ -7319,7 +7321,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 						const deliverable: Deliv = {
 							id: fb.delivNextId, text, at: Date.now(),
 							...(params.archived === undefined ? {} : { archived: params.archived }),
-							...(cid !== undefined && cid > 0 ? { cardId: cid } : {}),
+							cardId: cid,
 							...(Object.keys(meta).length > 0 ? { meta } : {}),
 						};
 						fb.deliverables.push(deliverable);
@@ -7335,7 +7337,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 					if (params.id === undefined) return fail("edit requires id");
 					const text = (params.text ?? "").trim();
 					const cid = params.cardId;
-					if (cid !== undefined && (!Number.isInteger(cid) || cid < 0)) return fail("cardId must be a non-negative integer (0 clears)");
+					if (cid !== undefined && (!Number.isInteger(cid) || cid < 1)) return fail("cardId must be an integer >= 1 (0 cannot detach)");
 					if (params.verdict !== undefined && params.verdict !== "" && !DELIV_VERDICTS.includes(params.verdict)) return fail("verdict must be pass, retake, final, abort or empty string");
 					const touched = params.archived !== undefined || cid !== undefined || params.verdict !== undefined || params.comment !== undefined;
 					if (text.length === 0 && !touched) return fail("edit requires a non-empty text");
@@ -7344,13 +7346,13 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 					persistError = persist((fb) => {
 						const deliverable = fb.deliverables.find((d) => d.id === params.id);
 						if (deliverable === undefined) return false;
-						if (cid !== undefined && cid > 0 && !fb.cards.some((c) => c.id === cid)) {
+						if (cid !== undefined && !fb.cards.some((c) => c.id === cid)) {
 							err = `card #${cid} not found in ${scope}`;
 							return false;
 						}
 						if (text.length > 0) deliverable.text = text; // at/img stay: a rewording is not a new row
 						if (params.archived !== undefined) deliverable.archived = params.archived;
-						if (cid !== undefined) { if (cid === 0) delete deliverable.cardId; else deliverable.cardId = cid; }
+						if (cid !== undefined) deliverable.cardId = cid;
 						if (params.verdict !== undefined || params.comment !== undefined) {
 							const meta = delivMeta(deliverable.meta ?? {});
 							if (Object.keys(meta).length === 0) delete deliverable.meta; else deliverable.meta = meta;

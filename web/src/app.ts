@@ -547,7 +547,7 @@ async function doDeliverableArchive(deliverableId: number, archived: boolean): P
 async function doAddDeliverable(title: string, cardId: number | null): Promise<boolean> {
   const project = store.projectId;
   if (!project) { showToast(view, 'プロジェクトを選んでください'); return false; }
-  if (cardId !== null && !store.cards[`${project}#${cardId}`]) {
+  if (cardId === null || !store.cards[`${project}#${cardId}`]) {
     showToast(view, '対象カードが同じプロジェクトに見つかりません');
     return false;
   }
@@ -885,7 +885,6 @@ const view: View = mount(root, {
     saveUi(store);
     render();
   },
-  onAddDeliverable: title => doAddDeliverable(title, null),
   onToggleDelSort: () => {
     // v1 と同じく保存してから描く: 次のリロードで戻らないように
     store.delSort = store.delSort === 'old' ? 'new' : 'old';

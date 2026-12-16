@@ -1148,21 +1148,6 @@ function mount(root2, h) {
   const delivCards = el3("div", "rv-cards");
   rvSide.append(rvSideHead, delivFilter, delivCards);
   const rvBar = el3("div", "rv-bar");
-  const delivAddForm = el3("form", "p-add");
-  const delivAddInput = el3("input");
-  delivAddInput.placeholder = "\u6210\u679C\u7269\u3092\u8FFD\u52A0";
-  delivAddInput.setAttribute("aria-label", "add deliverable");
-  const delivAddBtn = el3("button", void 0, "\u8FFD\u52A0");
-  delivAddBtn.type = "submit";
-  delivAddForm.append(delivAddInput, delivAddBtn);
-  delivAddForm.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const title = delivAddInput.value.trim();
-    if (!title) return;
-    void h.onAddDeliverable(title).then((ok) => {
-      if (ok) delivAddInput.value = "";
-    });
-  });
   const delivQuery = el3("input", "rv-q");
   delivQuery.type = "search";
   delivQuery.placeholder = "\u6210\u679C\u7269\u3092\u691C\u7D22\u2026";
@@ -1213,7 +1198,7 @@ function mount(root2, h) {
     delivThumbVal.textContent = delivThumb.valueAsNumber + "px";
     h.onDelivThumbSize(delivThumb.valueAsNumber);
   });
-  rvBar.append(delivAddForm, delivQuery, el3("div", "grow"), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap);
+  rvBar.append(delivQuery, el3("div", "grow"), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap);
   const delivTable = el3("table", "rv-table");
   const rvThead = el3("thead");
   const rvHrow = el3("tr");
@@ -4170,7 +4155,7 @@ async function doAddDeliverable(title, cardId) {
     showToast(view, "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044");
     return false;
   }
-  if (cardId !== null && !store.cards[`${project}#${cardId}`]) {
+  if (cardId === null || !store.cards[`${project}#${cardId}`]) {
     showToast(view, "\u5BFE\u8C61\u30AB\u30FC\u30C9\u304C\u540C\u3058\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093");
     return false;
   }
@@ -4523,7 +4508,6 @@ var view = mount(root, {
     saveUi(store);
     render();
   },
-  onAddDeliverable: (title) => doAddDeliverable(title, null),
   onToggleDelSort: () => {
     store.delSort = store.delSort === "old" ? "new" : "old";
     saveUi(store);

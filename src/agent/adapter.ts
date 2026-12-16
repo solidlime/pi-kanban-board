@@ -690,9 +690,8 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
   if (!getProjectBySlug(db, projectId)) createProject(db, { slug: projectId, name: projectId }, actor);
 
   const text = (args.text ?? args.title ?? "").trim();
-  const cardIdArg = (raw: number): number | null | string => {
-    if (!Number.isInteger(raw) || raw < 0) return "cardId must be a non-negative integer (0 clears)";
-    if (raw === 0) return null;
+  const cardIdArg = (raw: number): number | string => {
+    if (!Number.isInteger(raw) || raw < 1) return "cardId must be an integer >= 1 (0 cannot detach)";
     return getCard(db, projectId, raw) ? raw : `card #${raw} not found in ${projectId}`;
   };
   if (args.verdict !== undefined && args.verdict !== "" && !isVerdict(args.verdict)) {
@@ -710,7 +709,8 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
   switch (args.action) {
     case "add": {
       if (text === "") return { ok: false, text: "add requires a non-empty text", details: listed() };
-      const cardId = args.cardId === undefined ? null : cardIdArg(args.cardId);
+      if (args.cardId === undefined) return { ok: false, text: "add requires cardId (same board)", details: listed() };
+      const cardId = cardIdArg(args.cardId);
       if (typeof cardId === "string") return { ok: false, text: cardId, details: listed() };
       // A ref is served by the kanban server, another process with no idea of this session's cwd —
       // so it must be stored absolute. Relative means "relative to env.cwd", like img.
@@ -731,7 +731,7 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
       }
       const cur = getDeliverable(db, projectId, args.id);
       if (!cur) return { ok: false, text: `no deliverable with id ${args.id} in ${projectId}`, details: listed() };
-      const patch: { title?: string; cardId?: number | null; meta?: Record<string, unknown> } = {};
+      const patch: { title?: string; cardId?: number; meta?: Record<string, unknown> } = {};
       if (text !== "") patch.title = text;
       if (cardId !== undefined) patch.cardId = cardId;
       if (metaTouched) patch.meta = setMeta(cur.meta ?? {});

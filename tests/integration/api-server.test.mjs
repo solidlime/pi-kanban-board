@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import "./_ts-hooks.mjs";
 const { executeInit, planInit } = await import("../../src/persistence/init.ts");
-const { createColumn } = await import("../../src/persistence/repos.ts");
+const { createColumn, createDeliverable } = await import("../../src/persistence/repos.ts");
+const { openDb, closeDb } = await import("../../src/persistence/db.ts");
+const { DB_FILE } = await import("../../src/shared/constants.ts");
 const { startServer } = await import("../../src/api/start.ts");
 
 async function tempHome(prefix) {
@@ -32,7 +34,7 @@ async function initializedServer(t, opts = { auth: true }) {
     try { json = JSON.parse(text); } catch { /* html */ }
     return { status: res.status, json, text, headers: res.headers };
   };
-  return { run, base, call };
+  return { run, base, call, home };
 }
 
 test("auth: off by default — the token gate is opt-in", async (t) => {
@@ -284,7 +286,7 @@ test("dependencies: project-scoped edges, cycle/duplicate/self guards, snapshot 
 });
 
 test("deliverables: create/link/list/filter/delete inside one project", async (t) => {
-  const { call } = await initializedServer(t);
+  const { call, home } = await initializedServer(t);
   await call("POST", "/api/projects", { slug: "deliv" });
   const card = (await call("POST", "/api/cards", { project: "deliv", title: "has output" })).json.data.card;
 
@@ -296,17 +298,19 @@ test("deliverables: create/link/list/filter/delete inside one project", async (t
   assert.equal(d.cardId, card.id);
   assert.equal(d.projectId, "deliv");
 
-  const loose = await call("POST", "/api/deliverables", { project: "deliv", title: "project-wide note" });
-  assert.equal(loose.status, 201);
-  assert.equal(loose.json.data.deliverable.cardId, null);
-  assert.equal(loose.json.data.deliverable.kind, "note", "kind defaults to note");
+  const db = openDb(path.join(home, DB_FILE));
+  let loose;
+  try { loose = createDeliverable(db, { projectId: "deliv", title: "project-wide note" }, "test"); }
+  finally { closeDb(db); }
+  assert.equal(loose.cardId, null);
+  assert.equal(loose.kind, "note", "kind defaults to note");
 
   assert.equal((await call("GET", "/api/deliverables?project=deliv")).json.data.deliverables.length, 2);
   const filtered = (await call("GET", `/api/deliverables?project=deliv&cardId=${card.id}`)).json.data.deliverables;
   assert.deepEqual(filtered.map((x) => x.id), [d.id]);
 
-  assert.equal((await call("POST", "/api/deliverables", { project: "deliv" })).status, 422, "title is required");
-  assert.equal((await call("POST", "/api/deliverables", { project: "deliv", title: "ghost", cardId: 999 })).status, 404);
+  assert.equal((await call("POST", "/api/deliverables", { project: "deliv", cardId: card.id })).status, 422, "title is required");
+  assert.equal((await call("POST", "/api/deliverables", { project: "deliv", title: "ghost", cardId: 999 })).status, 400);
 
   assert.equal((await call("DELETE", `/api/deliverables/deliv/${d.id}`)).status, 200);
   assert.equal((await call("GET", "/api/deliverables?project=deliv")).json.data.deliverables.length, 1);

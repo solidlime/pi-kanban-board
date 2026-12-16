@@ -274,7 +274,7 @@ test("search: title, body and #id hits, deliverables included", async (t) => {
   await call("POST", "/api/projects", { slug: "s" });
   const a = (await call("POST", "/api/cards", { project: "s", title: "Board renewal", body: "詳細: 期限は金曜" })).data.card;
   await call("POST", "/api/cards", { project: "s", title: "unrelated" });
-  const d = (await call("POST", "/api/deliverables", { project: "s", title: "renewal mock", ref: "/tmp/mock.png" })).data.deliverable;
+  const d = (await call("POST", "/api/deliverables", { project: "s", title: "renewal mock", ref: "/tmp/mock.png", cardId: a.id })).data.deliverable;
 
   const byTitle = (await call("GET", "/api/search?project=s&q=renewal")).data.hits;
   assert.deepEqual(byTitle.map((h) => [h.type, h.id]).sort(), [["card", a.id], ["deliverable", d.id]].sort());
@@ -559,7 +559,8 @@ test("deliverable file: raw bytes, Range seek, and 404 for a missing, directory 
   await writeFile(video, clip);
   await writeFile(bin, "raw");
 
-  const add = async (title, ref) => (await call("POST", "/api/deliverables", { project: "dv", title, ref })).data.deliverable;
+  const dvCard = (await call("POST", "/api/cards", { project: "dv", title: "files" })).data.card;
+  const add = async (title, ref) => (await call("POST", "/api/deliverables", { project: "dv", title, ref, cardId: dvCard.id })).data.deliverable;
   const d = await add("note", note);
   const v = await add("clip", video);
   const b = await add("bin", bin);
@@ -603,7 +604,7 @@ test("deliverable asset: a page resolves a sibling file name, same card first", 
   const other = (await call("POST", "/api/cards", { project: "as", title: "other" })).data.card;
 
   const add = async (project, ref, cardId) =>
-    (await call("POST", "/api/deliverables", { project, title: path.basename(ref), ref, ...(cardId === undefined ? {} : { cardId }) })).data.deliverable;
+    (await call("POST", "/api/deliverables", { project, title: path.basename(ref), ref, cardId })).data.deliverable;
 
   const pageFile = path.join(dir, "page.html");
   await writeFile(pageFile, '<img src="photo.png">');
@@ -636,7 +637,8 @@ test("deliverable asset: a page resolves a sibling file name, same card first", 
   const alienDir = await mkdtemp(path.join(tmpdir(), "kb-asset-b-"));
   const alien = path.join(alienDir, "alien.png");
   await writeFile(alien, PNG);
-  await add("as2", alien);
+  const alienCard = (await call("POST", "/api/cards", { project: "as2", title: "alien" })).data.card;
+  await add("as2", alien, alienCard.id);
   assert.equal((await getBytes(`/api/deliverables/as/${page.id}/alien.png`)).status, 404, "another project is not visible");
 });
 
@@ -644,7 +646,8 @@ test("deliverable view: md is rendered, html passes through, media gets its elem
   const { call, getText } = await server(t);
   await call("POST", "/api/projects", { slug: "vw" });
   const dir = await mkdtemp(path.join(tmpdir(), "kb-view-"));
-  const add = async (title, ref) => (await call("POST", "/api/deliverables", { project: "vw", title, ref })).data.deliverable;
+  const vwCard = (await call("POST", "/api/cards", { project: "vw", title: "views" })).data.card;
+  const add = async (title, ref) => (await call("POST", "/api/deliverables", { project: "vw", title, ref, cardId: vwCard.id })).data.deliverable;
 
   const mdFile = path.join(dir, "readme.md");
   await writeFile(mdFile, "# head\n**done** and `npm test`\n- one\n[ok](https://example.com)\n[bad](javascript:alert(1))\n<script>alert(2)</script>");

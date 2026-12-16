@@ -124,12 +124,12 @@ test("帯は廃止: 成果物はレビュー欄のツールバーに集約され
   assert.match(render, /deliv\.append\(review\);/, "the tab holds the review surface only");
 });
 
-test("ツールバー: 追加欄・並び・表示切替がレビュー表の上に 1 行で並ぶ", () => {
+test("ツールバー: 検索・並び・表示切替がレビュー表の上に 1 行で並ぶ（追加欄は廃止）", () => {
   assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap\);/);
+  assert.match(render, /rvBar\.append\(delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap\);/);
   assert.match(render, /rvMain\.append\(rvBar, delivTable, delivThumbs\);/, "the bar sits inside the scrolling column");
-  assert.match(render, /delivAddForm\.addEventListener\('submit'[\s\S]{0,200}onAddDeliverable/, "the band's add handler moved over unchanged");
-  assert.match(css, /\.rv-bar\{position:sticky;top:0/, "add and the toggles stay reachable down a long list");
+  assert.doesNotMatch(render, /delivAddForm\|onAddDeliverable\|成果物を追加/, "the rv-bar add form is gone; adding lives in card detail");
+  assert.match(css, /\.rv-bar\{position:sticky;top:0/, "the toggles stay reachable down a long list");
 });
 
 test("表示切替は kb-deliv-mode に乗り、欠けた値は詳細へ戻る", () => {
@@ -214,7 +214,7 @@ test("サムネの大きさ: ツールバーのスライダーが --rv-tw を即
   assert.match(render, /delivThumb\.min = '120';[\s\S]{0,120}delivThumb\.max = '1200';[\s\S]{0,120}delivThumb\.step = '10';/,
     "120–1200 を 10 刻みで");
   assert.match(render, /delivThumb\.setAttribute\('aria-label', 'サムネイルの大きさ'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap\);/,
+  assert.match(render, /rvBar\.append\(delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap\);/,
     "the slider sits in the bar, after the mode switch");
   assert.match(render, /delivThumb\.addEventListener\('input'[\s\S]{0,200}setProperty\('--rv-tw'[\s\S]{0,120}onDelivThumbSize/,
     "input writes the variable first and reports to the app");
@@ -360,7 +360,7 @@ test("サムネセルはカード番号とファイル名を出し、タイト�
 });
 
 test("孤立成果物はカードに紐付けられ、判定はカードセル側に出る", () => {
-  assert.match(api, /export const updateDeliverable = \(project: string, id: number, patch: \{ cardId\?: number \| null;/, "the client sends only the fields it owns");
+  assert.match(api, /export const updateDeliverable = \(project: string, id: number, patch: \{ cardId\?: number;/, "the client sends only the fields it owns");
   assert.ok(api.includes("req<{ deliverable: Deliverable }>('PATCH',"), "the client PATCHes the row itself");
   assert.ok(api.includes("/api/deliverables/${p(project)}/${p(String(id))}"), "one PATCH on the row's own URL");
   assert.match(render, /view\.h\.onAttachDeliverable\(targets\.map\(t => t\.id\), id\);/, "the select reports the ids of the cell (one per version)");
@@ -653,7 +653,7 @@ test("#59 成果物検索は rv-bar にあり、番号・タイトル・ref・�
   assert.match(render, /delivQuery\.placeholder = '成果物を検索…';/);
   assert.match(render, /delivQuery\.addEventListener\('input', \(\) => h\.onDelivQuery\(delivQuery\.value\)\);/,
     "typing asks app.ts to store it");
-  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery,/, "the box sits in the bar");
+  assert.match(render, /rvBar\.append\(delivQuery,/, "the box sits in the bar");
   assert.match(render, /s\.delivFilter, s\.delSort, s\.delivVerdict, s\.delivMode, s\.delivQuery,/,
     "the query is part of the redraw signature");
   assert.match(render, /const cards = reviewCards\(s\)\.filter\(c => delivShowsCard\(s, c, q\)\);/,

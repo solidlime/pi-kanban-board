@@ -20,7 +20,7 @@ test("digest: finished work, deliverables and commits inside the window", async 
   const patched = await call("PATCH", `/api/cards/dig/${id}`, { version: done.data.card.version, commit: "abc1234" });
   assert.equal(patched.status, 200);
   assert.equal(patched.data.card.commit, "abc1234", "the commit hash is writable");
-  assert.equal((await call("POST", "/api/deliverables", { project: "dig", title: "out.png", ref: "web/out.png" })).status, 201);
+  assert.equal((await call("POST", "/api/deliverables", { project: "dig", title: "out.png", ref: "web/out.png", cardId: id })).status, 201);
 
   const res = await call("GET", "/api/digest?project=dig");
   assert.equal(res.status, 200);

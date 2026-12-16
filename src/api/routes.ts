@@ -11,7 +11,7 @@ import { basename, extname, isAbsolute, join } from "node:path";
 import type http from "node:http";
 import { DomainError, fail, ok, type ErrorCode } from "../shared/errors.js";
 import type { Card, Deliverable, LoopSettings } from "../shared/dto.js";
-import type { EntityId } from "../shared/ids.js";
+import type { EntityId, ProjectId } from "../shared/ids.js";
 import type { Db } from "../persistence/db.js";
 import { one } from "../persistence/db.js";
 import { LATEST_SCHEMA_VERSION, schemaVersion } from "../persistence/migrations.js";
@@ -656,13 +656,28 @@ function optText(v: unknown, field: string, max = 500): string {
   return s;
 }
 
+function requiredCardId(db: Db, projectId: ProjectId, raw: unknown): EntityId {
+  if (raw === undefined || raw === null) throw new HttpError(400, "BAD_REQUEST", "cardId is required");
+  const cardId = Number(raw);
+  if (!Number.isInteger(cardId) || cardId < 1) throw new HttpError(400, "BAD_REQUEST", "cardId must be an integer >= 1");
+  if (!getCard(db, projectId, cardId)) throw new HttpError(400, "BAD_REQUEST", `card ${projectId}#${cardId} not found`);
+  return cardId;
+}
+
+function patchCardId(raw: unknown): EntityId {
+  if (raw === null || raw === undefined) throw new HttpError(400, "BAD_REQUEST", "cardId cannot be cleared (detach is not allowed)");
+  const cardId = Number(raw);
+  if (!Number.isInteger(cardId) || cardId < 1) throw new HttpError(400, "BAD_REQUEST", "cardId must be an integer >= 1 (detach is not allowed)");
+  return cardId;
+}
+
 async function postDeliverable(ctx: Ctx): Promise<void> {
   const db = requireDb(ctx);
   const body = await readJson(ctx);
   const project = projectOr404(db, str(body.project, "project"));
   const title = assertTitle(body.title);
   const kind = optText(body.kind, "kind", 32);
-  const cardId = body.cardId === undefined || body.cardId === null ? null : assertId(Number(body.cardId), "cardId");
+  const cardId = requiredCardId(db, project.projectId, body.cardId);
   const meta = body.meta === undefined ? undefined : assertMeta(body.meta);
   const deliverable = createDeliverable(db, {
     projectId: project.projectId, title, ref: optText(body.ref, "ref"), kind: kind || "note", cardId, meta,
@@ -696,8 +711,8 @@ async function patchDeliverableRoute(ctx: Ctx, m: RegExpExecArray): Promise<void
     ...("title" in body ? { title: assertTitle(body.title) } : {}),
     ...("ref" in body ? { ref: optText(body.ref, "ref", 2000) } : {}),
     ...("kind" in body ? { kind: optText(body.kind, "kind", 32) } : {}),
-    // null は紐付けを外す。存在しないカードは repos が NOT_FOUND を出す。
-    ...("cardId" in body ? { cardId: body.cardId === null ? null : assertId(Number(body.cardId), "cardId") } : {}),
+    // 付け替えのみ許可（解除は patchCardId が 400）。存在しないカードは repos が NOT_FOUND を出す。
+    ...("cardId" in body ? { cardId: patchCardId(body.cardId) } : {}),
     // 紐付けの無い成果物は、自分の meta.verdict に判定を持つ（カードのラベルとは別）。
     ...("meta" in body ? { meta: assertMeta(body.meta) } : {}),
   }, ACTOR);

@@ -39,7 +39,6 @@ export interface Handlers {
   onToggleDone(): void;
   /** How many days in DOING count as stalled; 0 turns the flag off. */
   onStaleDays(days: number): void;
-  onAddDeliverable(title: string): Promise<boolean>;
   /** 成果物パネルの並びを新↔旧で反転する（保存も呼び出し側で行う）。 */
   onToggleDelSort(): void;
   /** 判定フィルタ（すべて / 判定済 / 未判定）。並びは変えず、出すものだけを絞る。 */
@@ -613,21 +612,8 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const delivCards = el('div', 'rv-cards');
   rvSide.append(rvSideHead, delivFilter, delivCards);
 
-  // ツールバーは 1 度だけ組む: 描き直しで追加欄の打ちかけを消さない（帯の見出しと同じ理由）。
+  // ツールバーは 1 度だけ組む: 描き直しで検索欄の打ちかけを消さない（帯の見出しと同じ理由）。
   const rvBar = el('div', 'rv-bar');
-  const delivAddForm = el('form', 'p-add');
-  const delivAddInput = el('input');
-  delivAddInput.placeholder = '成果物を追加';
-  delivAddInput.setAttribute('aria-label', 'add deliverable');
-  const delivAddBtn = el('button', undefined, '追加');
-  delivAddBtn.type = 'submit';
-  delivAddForm.append(delivAddInput, delivAddBtn);
-  delivAddForm.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const title = delivAddInput.value.trim();
-    if (!title) return;
-    void h.onAddDeliverable(title).then(ok => { if (ok) delivAddInput.value = ''; });
-  });
   // 検索は絞るだけ: 判定フィルタとも並びとも直交し、同じ語が表・サムネ・左一覧・孤立に効く。
   const delivQuery = el('input', 'rv-q');
   delivQuery.type = 'search';
@@ -685,7 +671,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
     delivThumbVal.textContent = delivThumb.valueAsNumber + 'px';
     h.onDelivThumbSize(delivThumb.valueAsNumber);
   });
-  rvBar.append(delivAddForm, delivQuery, el('div', 'grow'), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap);
+  rvBar.append(delivQuery, el('div', 'grow'), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap);
 
   // 中央: 詳細は 1 行 = 1 カード。見出しは sticky なので、長い列でも何の列か見失わない。
   const delivTable = el('table', 'rv-table');

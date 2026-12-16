@@ -244,7 +244,10 @@ test("kanban: resume starts the doing-loop; check self-tests; url carries the to
 });
 
 test("deliverable: its own id space, and the card space is untouched", async () => {
-  const add = await A.executeDeliverable({ action: "add", text: "shot.png", ref: pngPathForTest }, env);
+  const noCard = await A.executeDeliverable({ action: "add", text: "no-card.png", ref: pngPathForTest }, env);
+  assert.equal(noCard.ok, false, "cardId なしの add が通ってしまう");
+  assert.match(noCard.text, /cardId/);
+  const add = await A.executeDeliverable({ action: "add", text: "shot.png", ref: pngPathForTest, cardId: 1 }, env);
   assert.equal(add.ok, true, add.text);
   assert.match(add.text, /added deliverable #1/); // card #1 exists on this board too
 
@@ -275,26 +278,26 @@ test("deliverable: its own id space, and the card space is untouched", async () 
 test("deliverable ref: a relative path lands in the db absolute, a missing file is refused on the spot, and a directory is not a file", async () => {
   // #27: nous passed cwd-relative refs; the server read them against the kanban home and 404'd.
   // `..` included on purpose: resolve normalizes it, so the stored path stays absolute and clean.
-  const add = await A.executeDeliverable({ action: "add", text: "chat flow", ref: "../assets/deliverable.png" }, env);
+  const add = await A.executeDeliverable({ action: "add", text: "chat flow", ref: "../assets/deliverable.png", cardId: 1 }, env);
   assert.equal(add.ok, true, add.text);
   const stored = (await A.executeDeliverable({ action: "list" }, env)).details.deliverables?.find((d) => d.title === "chat flow");
   assert.equal(stored?.ref, pngPathForTest);
 
   // a ref-less add is legitimate (text-only deliverable): the empty branch must stay ok
-  const bare = await A.executeDeliverable({ action: "add", text: "note only" }, env);
+  const bare = await A.executeDeliverable({ action: "add", text: "note only", cardId: 1 }, env);
   assert.equal(bare.ok, true, bare.text);
   const bareRow = bare.details.deliverables?.find((d) => d.title === "note only");
   assert.ok(bareRow, "the ref-less add must have landed");
   assert.ok(!bareRow.ref, "an empty ref must store empty, not be rejected");
   assert.equal((await A.executeDeliverable({ action: "remove", id: bareRow.id }, env)).ok, true);
 
-  const missing = await A.executeDeliverable({ action: "add", text: "ghost", ref: "assets/no-such.png" }, env);
+  const missing = await A.executeDeliverable({ action: "add", text: "ghost", ref: "assets/no-such.png", cardId: 1 }, env);
   assert.equal(missing.ok, false);
   assert.match(missing.text, /ref is not an existing file/);
 
   // existsSync alone would pass a directory — the server's statSync().isFile() would 404 later
   const before = (await A.executeDeliverable({ action: "list" }, env)).details.deliverables?.length ?? 0;
-  const dir = await A.executeDeliverable({ action: "add", text: "dir", ref: "." }, env);
+  const dir = await A.executeDeliverable({ action: "add", text: "dir", ref: ".", cardId: 1 }, env);
   assert.equal(dir.ok, false);
   assert.match(dir.text, /ref is not an existing file/);
   const after = (await A.executeDeliverable({ action: "list" }, env)).details.deliverables?.length ?? 0;
@@ -343,9 +346,10 @@ test("deliverable edit: cardId reparent/clear, verdict/comment set and clear, mi
   assert.equal(d.cardId, id2, "拒否した edit が紐付けを変えた");
 
   const cleared = await A.executeDeliverable({ action: "edit", project: p, id: d.id, cardId: 0 }, env);
-  assert.equal(cleared.ok, true, cleared.text);
+  assert.equal(cleared.ok, false, "cardId=0 の解除が通ってしまう");
+  assert.match(cleared.text, /cardId/);
   d = (await A.executeDeliverable({ action: "list", project: p }, env)).details.deliverables.find((x) => x.id === d.id);
-  assert.equal(d.cardId ?? null, null, "cardId=0 で紐付けが外れない");
+  assert.equal(d.cardId, id2, "拒否した edit が紐付けを変えた");
 
   const vclear = await A.executeDeliverable({ action: "edit", project: p, id: d.id, verdict: "" }, env);
   assert.equal(vclear.ok, true, vclear.text);
@@ -412,7 +416,8 @@ test("#87 deliverable add/edit clears the linked card verdict", async () => {
 
   const src = await addCard("source", "pass");
   const dst = await addCard("destination", "final");
-  const loose = await A.executeDeliverable({ action: "add", project: p, text: "loose" }, env);
+  const holder = await addCard("holder", "");
+  const loose = await A.executeDeliverable({ action: "add", project: p, text: "loose", cardId: holder.id }, env);
   assert.equal(loose.ok, true, loose.text);
   const looseId = loose.details.deliverables.find((d) => d.title === "loose").id;
   const toDst = await A.executeDeliverable({ action: "edit", project: p, id: looseId, cardId: dst.id }, env);
@@ -424,9 +429,9 @@ test("#87 deliverable add/edit clears the linked card verdict", async () => {
   assert.equal(restored.ok, true, restored.text);
   const beforeClear = cardUpdates(dst.id).length;
   const cleared = await A.executeDeliverable({ action: "edit", project: p, id: looseId, cardId: 0 }, env);
-  assert.equal(cleared.ok, true, cleared.text);
-  assert.deepEqual(await labelsOf(dst.id), ["review:qa", "pass"], "detaching does not clear any verdict");
-  assert.equal(cardUpdates(dst.id).length, beforeClear, "detaching appends no card.updated event");
+  assert.equal(cleared.ok, false, "cardId=0 の解除が通ってしまう");
+  assert.deepEqual(await labelsOf(dst.id), ["review:qa", "pass"], "refused detach leaves the verdict alone");
+  assert.equal(cardUpdates(dst.id).length, beforeClear, "refused detach appends no card.updated event");
 });
 
 test("injection: bounded, board-scoped, and it never carries the token", async () => {
