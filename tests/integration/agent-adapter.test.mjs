@@ -357,8 +357,8 @@ test("deliverable edit: cardId reparent/clear, verdict/comment set and clear, mi
   assert.equal(d.meta?.verdict, undefined, "空 verdict で meta.verdict が消えない");
   assert.equal(d.meta?.comment, "first memo", "verdict だけの edit で comment が消えた");
 
-  const cchange = await A.executeDeliverable({ action: "edit", project: p, id: d.id, comment: "second" }, env);
-  assert.equal(cchange.ok, true, cchange.text);
+  const ccheck = await A.executeDeliverable({ action: "edit", project: p, id: d.id, comment: "second" }, env);
+  assert.equal(ccheck.ok, true, ccheck.text);
   d = (await A.executeDeliverable({ action: "list", project: p }, env)).details.deliverables.find((x) => x.id === d.id);
   assert.equal(d.meta?.comment, "second", "comment の更新が入らない");
 
@@ -528,7 +528,7 @@ test("extension: tools register `kanban` then `deliverable`, plus the /kanban co
   const kanbanProps = Object.keys(tools[0].parameters.properties).sort();
   assert.deepEqual(kanbanProps, ["action", "blocked", "col", "commit", "handover", "id", "image", "labels", "nextFireAt", "priority", "project", "scope", "session", "text"]);
   const delivProps = Object.keys(tools[1].parameters.properties).sort();
-  assert.deepEqual(delivProps, ["action", "archived", "cardId", "comment", "id", "image", "project", "ref", "scope", "text", "title", "verdict"]);
+  assert.deepEqual(delivProps, ["action", "archived", "cardId", "comment", "id", "image", "limit", "project", "ref", "scope", "text", "title", "verdict"]);
 
   // the schema's action/scope/col values must be the ones src/agent/compat.ts declares
   const compat = await import("../../src/agent/compat.ts");
@@ -730,4 +730,85 @@ test("kanban: edit session:self takes an unprobeable card and says so", async ()
   assert.equal(out.ok, true, out.text);
   assert.match(out.text, /\(owner could not be probed; claimed anyway\)/);
   assert.equal(out.details.cards.find((c) => c.id === id).sessionId, "self-0005");
+});
+
+test("#90 deliverable list: grouped by verdict/archive, limit 0 flat, invalid limit", async () => {
+  const p = "deliv-list-window";
+  const card = await A.executeKanban({ action: "add", project: p, text: "list card" }, env);
+  const cardId = card.details.cards.find((c) => c.title === "list card").id;
+  for (let i = 1; i <= 25; i += 1) {
+    const out = await A.executeDeliverable({ action: "add", project: p, text: `item-${i}`, cardId }, env);
+    assert.equal(out.ok, true, out.text);
+  }
+  const set = async (id, patch) => {
+    const out = await A.executeDeliverable({ action: "edit", project: p, id, ...patch }, env);
+    assert.equal(out.ok, true, out.text);
+  };
+  // 1-8 pending, 9-11 retake, 12-22 final, 23 pass, 24 abort, 25 archived.
+  for (const id of [9, 10, 11]) await set(id, { verdict: "retake" });
+  for (let id = 12; id <= 22; id += 1) await set(id, { verdict: "final" });
+  await set(23, { verdict: "pass" });
+  await set(24, { verdict: "abort" });
+  await set(25, { archived: true });
+
+  const row = (id, suffix = "") => `#${id} item-${id} card:#1${suffix}`;
+  const header = "[project deliv-list-window] 25 deliverables（判定待ち 8 / 要修正 3 / アーカイブ待ち 11 / 通過 1 / アーカイブ済み 1）";
+  const def = await A.executeDeliverable({ action: "list", project: p }, env);
+  assert.equal(def.ok, true, def.text);
+  const parts = def.text.split("\n\n");
+  assert.equal(parts.length, 5, def.text);
+  assert.equal(parts[0], header);
+  assert.equal(parts[1], ["判定待ち 8件（全件）:", ...[8, 7, 6, 5, 4, 3, 2, 1].map((id) => row(id))].join("\n"));
+  assert.equal(parts[2], ["要修正 3件（全件）:", ...[11, 10, 9].map((id) => row(id, " verdict:retake"))].join("\n"));
+  const finalLines = parts[3].split("\n");
+  assert.equal(finalLines[0], "アーカイブ待ち 11件（新しい10件）:");
+  assert.deepEqual(finalLines.slice(1, 11), [22, 21, 20, 19, 18, 17, 16, 15, 14, 13].map((id) => row(id, " verdict:final")));
+  assert.equal(finalLines[11], "（他に1件）");
+  assert.equal(finalLines.length, 12);
+  assert.equal(parts[4], "（全件は limit:0）");
+  assert.doesNotMatch(def.text, /item-23|item-24|item-25|abort/, "pass/abort/archived は行に出ない");
+  assert.equal(def.details.deliverables.length, 25, "details keeps all rows");
+
+  const all = await A.executeDeliverable({ action: "list", project: p, limit: 0 }, env);
+  assert.equal(all.ok, true, all.text);
+  const flat = all.text.split("\n");
+  assert.equal(flat[0], "[project deliv-list-window] 25 deliverables（全件）");
+  assert.equal(flat.length, 25, "header + 24 non-abort rows");
+  assert.equal(flat[1], row(25, " arch"));
+  assert.equal(flat[2], row(23, " verdict:pass"));
+  assert.equal(flat[3], row(22, " verdict:final"));
+  assert.equal(flat[24], row(1));
+  assert.doesNotMatch(all.text, /item-24|判定待ち|要修正|省略/);
+
+  const five = await A.executeDeliverable({ action: "list", project: p, limit: 5 }, env);
+  assert.equal(five.ok, true, five.text);
+  const parts5 = five.text.split("\n\n");
+  assert.equal(parts5[0], header);
+  assert.match(parts5[1], /^判定待ち 8件（全件）:/, "pending is never truncated by limit");
+  assert.equal(parts5[2].split("\n").length, 4, "retake fits under limit 5");
+  const fl5 = parts5[3].split("\n");
+  assert.equal(fl5[0], "アーカイブ待ち 11件（新しい5件）:");
+  assert.deepEqual(fl5.slice(1, 6), [22, 21, 20, 19, 18].map((id) => row(id, " verdict:final")));
+  assert.equal(fl5[6], "（他に6件）");
+  assert.equal(parts5[4], "（全件は limit:0）");
+
+  const two = await A.executeDeliverable({ action: "list", project: p, limit: 2 }, env);
+  assert.equal(two.ok, true, two.text);
+  const parts2 = two.text.split("\n\n");
+  assert.deepEqual(parts2[2].split("\n"), [
+    "要修正 3件（新しい2件）:",
+    row(11, " verdict:retake"),
+    row(10, " verdict:retake"),
+    "（他に1件）",
+  ]);
+  const fl2 = parts2[3].split("\n");
+  assert.equal(fl2[0], "アーカイブ待ち 11件（新しい2件）:");
+  assert.deepEqual(fl2.slice(1, 3), [row(22, " verdict:final"), row(21, " verdict:final")]);
+  assert.equal(fl2[3], "（他に9件）");
+
+  for (const bad of [-1, 1.5, Number.NaN]) {
+    const r = await A.executeDeliverable({ action: "list", project: p, limit: bad }, env);
+    assert.equal(r.ok, false, `limit=${bad} が通る`);
+    assert.match(r.text, /limit/);
+  }
 });

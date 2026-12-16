@@ -152,6 +152,23 @@ test("#88 deliverable の説明に cardId 必須・解除不可を書く", () =>
 	}
 });
 
+// #90: list は既定で新しい20件、limit:0 で全件、行末に verdict:/arch ラベル。
+test("#90 deliverable の説明と引数に limit と表示ラベルを書く", () => {
+	const v2 = readFileSync(fileURLToPath(new URL("../extensions/kanban-v2.ts", import.meta.url)), "utf8");
+	for (const [name, src] of [["v1", SOURCE], ["v2", v2]]) {
+		const start = src.indexOf('name: "deliverable"');
+		assert.ok(start > 0, name + " に deliverable ツールが無い");
+		const block = src.slice(start, src.indexOf("async execute(", start));
+		assert.match(block, /limit: Type\.Optional\(Type\.Number/, name + " に limit 引数が無い");
+		assert.match(block, /list is grouped/, name + " の説明にバケット分けが無い");
+		assert.match(block, /newest 10/i, name + " の説明に既定10件が無い");
+		assert.match(block, /limit:0 lists everything flat/, name + " の説明に limit:0 の全件フラット表示が無い");
+		assert.match(block, /abort omitted/, name + " の説明に中止の除外が無い");
+		assert.match(block, /verdict:/, name + " の説明に verdict: ラベルが無い");
+		assert.match(block, /arch/, name + " の説明に arch ラベルが無い");
+	}
+});
+
 test("#84 kanban の blocked にカード側フィールド名 blockedReason を注記する", () => {
 	const v2 = readFileSync(fileURLToPath(new URL("../extensions/kanban-v2.ts", import.meta.url)), "utf8");
 	const v2Start = v2.indexOf("parameters: Type.Object({");

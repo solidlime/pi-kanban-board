@@ -7223,7 +7223,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 		label: "Deliverables",
 		description:
 			"Output you want the user to see: a screenshot, a report, a video, a file. Shown in the belt under the board, not in a column - do not create a TODO card for output.\n" +
-			"Actions: add posts one (text, cardId, optional archived/verdict/comment); list shows them; edit rewrites the text or sets cardId (reparent only), archived, verdict (pass/retake/final/abort, empty string clears), comment (empty string clears); remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots); ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
+			"Actions: add posts one (text, cardId, optional archived/verdict/comment); list is grouped: 判定待ち (all), 要修正 and アーカイブ待ち (newest 10 each), 通過/アーカイブ済み counts only, abort omitted; limit:0 lists everything flat (rows end with verdict:<value>/arch labels when set); edit rewrites the text or sets cardId (reparent only), archived, verdict (pass/retake/final/abort, empty string clears), comment (empty string clears); remove deletes it and its unused media; img copies a local image into media/; ref stores file:<path> without copying (the dashboard reads it back through /api/ref, allowlisted to the serve roots); ref also accepts an uploaded attachment src (/api/attachments/<slug>/<id>) as-is.\n" +
 			"add requires cardId (same board); edit cannot detach (0 or empty is refused); existing unlinked deliverables remain.\n" +
 			"A deliverable is a deliv row, not a card: it has no column, no owner and no phase. ids are the deliv space, so #3 here and card #3 are different things.\n" +
 			"Adding or reparenting a deliverable resets that card's verdict to unjudged." +
@@ -7251,6 +7251,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 			id: Type.Optional(
 				Type.Number({ description: "Deliverable id (deliv space - not a card id; the same number can exist as a card). Required by edit/remove/img/ref." }),
 			),
+			limit: Type.Optional(Type.Number({ description: "list only: grouped by state, 要修正/アーカイブ待ち show newest 10 each by default; limit:0 lists everything flat. Rows end with verdict:<value> and arch labels when set." })),
 			text: Type.Optional(Type.String({ description: "What the deliverable is. Required by add; edit replaces it (empty is an error)." })),
 			archived: Type.Optional(Type.Boolean({ description: "Archive (true) or restore (false) the deliverable. Used by add/edit." })),
 			cardId: Type.Optional(Type.Number({ description: "Card this deliverable belongs to (same board). Required by add; edit changes the link (reparent) but cannot detach (0 is refused)." })),
@@ -7423,15 +7424,80 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 				default: {
 					// list. A global row carries `sid` (its project slug) because ids repeat per board.
 					const rows = b.deliverables as (Deliv & { sid?: string })[];
-					message =
-						rows.length === 0
-							? `[${scope}] no deliverables`
-							: [
-									`[${scope}]`,
-									...rows.map(
-										(d) => `${scope === "global" ? `${d.sid === undefined || d.sid === "" ? "global" : d.sid}/${d.id}` : `#${d.id}`}  ${d.text}`,
-									),
-								].join("\n");
+					if (scope === "global") {
+						message =
+							rows.length === 0
+								? `[${scope}] no deliverables`
+								: [
+										`[${scope}]`,
+										...rows.map(
+											(d) => `${d.sid === undefined || d.sid === "" ? "global" : d.sid}/${d.id}  ${d.text}`,
+										),
+									].join("\n");
+						break;
+					}
+					const limit = params.limit === undefined ? 10 : params.limit;
+					if (!Number.isInteger(limit) || limit < 0) return fail("limit must be a non-negative integer (0 = all)");
+					const all = [...rows].sort((a, z) => z.id - a.id);
+					const line = (d: Deliv & { sid?: string }) => {
+						let out = `#${d.id}  ${d.text}`;
+						const v = d.meta?.verdict;
+						if (typeof v === "string" && DELIV_VERDICTS.includes(v)) out += ` verdict:${v}`;
+						if (d.archived === true || d.meta?.archived === true) out += " arch";
+						return out;
+					};
+					if (all.length === 0) {
+						message = `[project ${sid}] no deliverables`;
+						break;
+					}
+					const archived = (d: Deliv & { sid?: string }) => d.archived === true || d.meta?.archived === true;
+					const verdictOf = (d: Deliv & { sid?: string }) => {
+						const v = d.meta?.verdict;
+						return typeof v === "string" && DELIV_VERDICTS.includes(v) ? v : null;
+					};
+					const isLiveAbort = (d: Deliv & { sid?: string }) => !archived(d) && verdictOf(d) === "abort";
+					if (limit === 0) {
+						const flat = all.filter((d) => !isLiveAbort(d));
+						message = [`[project ${sid}] ${all.length} deliverables（全件）`, ...flat.map(line)].join("\n");
+						break;
+					}
+					const pending: (Deliv & { sid?: string })[] = [];
+					const retake: (Deliv & { sid?: string })[] = [];
+					const finalWait: (Deliv & { sid?: string })[] = [];
+					let pass = 0;
+					let archivedCount = 0;
+					for (const d of all) {
+						if (archived(d)) { archivedCount += 1; continue; }
+						const v = verdictOf(d);
+						if (v === "abort") continue;
+						if (v === null) pending.push(d);
+						else if (v === "retake") retake.push(d);
+						else if (v === "final") finalWait.push(d);
+						else pass += 1;
+					}
+					const header = `[project ${sid}] ${all.length} deliverables（判定待ち ${pending.length} / 要修正 ${retake.length} / アーカイブ待ち ${finalWait.length} / 通過 ${pass} / アーカイブ済み ${archivedCount}）`;
+					const sections: string[] = [];
+					if (pending.length > 0) {
+						sections.push([`判定待ち ${pending.length}件（全件）:`, ...pending.map(line)].join("\n"));
+					}
+					if (retake.length > 0) {
+						const cut = retake.length > limit;
+						const shown = cut ? retake.slice(0, limit) : retake;
+						sections.push([
+							`要修正 ${retake.length}件（${cut ? `新しい${limit}件` : "全件"}）:`,
+							...shown.map(line),
+							...(cut ? [`（他に${retake.length - shown.length}件）`] : []),
+						].join("\n"));
+					}
+					if (finalWait.length > 0) {
+						const shown = finalWait.slice(0, limit);
+						sections.push([
+							`アーカイブ待ち ${finalWait.length}件（新しい${limit}件）:`,
+							...shown.map(line),
+							...(finalWait.length > shown.length ? [`（他に${finalWait.length - shown.length}件）`] : []),
+						].join("\n"));
+					}
+					message = [header, ...sections, "（全件は limit:0）"].join("\n\n");
 					break;
 				}
 			}

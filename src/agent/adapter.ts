@@ -71,6 +71,7 @@ export interface DeliverableArgs {
   archived?: boolean;
   verdict?: Verdict | "";
   comment?: string;
+  limit?: number;
 }
 
 export interface Result {
@@ -386,6 +387,8 @@ function deliverableLine(d: Deliverable, prefix = ""): string {
   if (d.kind && d.kind !== "note") bits.push(`(${d.kind})`);
   if (d.ref) bits.push(`ref:${d.ref}`);
   if (d.cardId !== null && d.cardId !== undefined) bits.push(`card:#${d.cardId}`);
+  if (isVerdict(d.meta?.verdict)) bits.push(`verdict:${d.meta.verdict}`);
+  if (d.meta?.archived === true) bits.push("arch");
   return bits.join(" ");
 }
 
@@ -679,14 +682,65 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
   const listed = (): Result["details"] => ({ scope, deliverables: listDeliverables(db, projectId) });
 
   if (args.action === "list") {
-    const rows = listDeliverables(db, projectId);
+    const limit = args.limit === undefined ? 10 : args.limit;
+    if (!Number.isInteger(limit) || limit < 0) {
+      return { ok: false, text: "limit must be a non-negative integer (0 = all)", details: listed() };
+    }
+    const all = [...listDeliverables(db, projectId)].sort((a, b) => b.id - a.id);
+    if (all.length === 0) return { ok: true, text: `[project ${projectId}] no deliverables`, details: listed() };
+    const archived = (d: Deliverable) => d.meta?.archived === true;
+    const verdictOf = (d: Deliverable) => (isVerdict(d.meta?.verdict) ? d.meta.verdict : null);
+    const isLiveAbort = (d: Deliverable) => !archived(d) && verdictOf(d) === "abort";
+    if (limit === 0) {
+      const rows = all.filter((d) => !isLiveAbort(d));
+      return {
+        ok: true,
+        text: [`[project ${projectId}] ${all.length} deliverables（全件）`, ...rows.map((d) => deliverableLine(d))].join("\n"),
+        details: listed(),
+      };
+    }
+    const pending: Deliverable[] = [];
+    const retake: Deliverable[] = [];
+    const finalWait: Deliverable[] = [];
+    let pass = 0;
+    let archivedCount = 0;
+    for (const d of all) {
+      if (archived(d)) { archivedCount += 1; continue; }
+      const v = verdictOf(d);
+      if (v === "abort") continue;
+      if (v === null) pending.push(d);
+      else if (v === "retake") retake.push(d);
+      else if (v === "final") finalWait.push(d);
+      else pass += 1;
+    }
+    const header = `[project ${projectId}] ${all.length} deliverables（判定待ち ${pending.length} / 要修正 ${retake.length} / アーカイブ待ち ${finalWait.length} / 通過 ${pass} / アーカイブ済み ${archivedCount}）`;
+    const sections: string[] = [];
+    if (pending.length > 0) {
+      sections.push([`判定待ち ${pending.length}件（全件）:`, ...pending.map((d) => deliverableLine(d))].join("\n"));
+    }
+    if (retake.length > 0) {
+      const cut = retake.length > limit;
+      const shown = cut ? retake.slice(0, limit) : retake;
+      sections.push([
+        `要修正 ${retake.length}件（${cut ? `新しい${limit}件` : "全件"}）:`,
+        ...shown.map((d) => deliverableLine(d)),
+        ...(cut ? [`（他に${retake.length - shown.length}件）`] : []),
+      ].join("\n"));
+    }
+    if (finalWait.length > 0) {
+      const shown = finalWait.slice(0, limit);
+      sections.push([
+        `アーカイブ待ち ${finalWait.length}件（新しい${limit}件）:`,
+        ...shown.map((d) => deliverableLine(d)),
+        ...(finalWait.length > shown.length ? [`（他に${finalWait.length - shown.length}件）`] : []),
+      ].join("\n"));
+    }
     return {
       ok: true,
-      text: rows.length === 0 ? `[project ${projectId}] no deliverables` : rows.map((d) => deliverableLine(d)).join("\n"),
+      text: [header, ...sections, "（全件は limit:0）"].join("\n\n"),
       details: listed(),
     };
   }
-
   if (!getProjectBySlug(db, projectId)) createProject(db, { slug: projectId, name: projectId }, actor);
 
   const text = (args.text ?? args.title ?? "").trim();
@@ -769,7 +823,7 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
       return { ok: true, text: `attached image #${att.id} to deliverable #${d.id} (project ${projectId})`, details: listed() };
     }
     default: {
-      const rows = listDeliverables(db, projectId);
+      const rows = [...listDeliverables(db, projectId)].sort((a, b) => b.id - a.id);
       return { ok: true, text: rows.length === 0 ? `[project ${projectId}] no deliverables` : rows.map((d) => deliverableLine(d)).join("\n"), details: listed() };
     }
   }
