@@ -98,9 +98,13 @@ export interface GraphNode {
 export interface GraphEdge { from: EntityId; to: EntityId }
 export interface GraphLayout { nodes: GraphNode[]; edges: GraphEdge[]; layers: number }
 
+export interface OverviewCard { id: EntityId; title: string; movedAt: string; createdAt: string }
+
 export interface OverviewRow {
   projectId: ProjectId; name: string;
   loop: LoopStatus;
   columns: { id: string; name: string; kind: ColumnKind; count: number; wipLimit: number | null }[];
   counts: { total: number; open: number; done: number; ready: number; blocked: number; overdue: number; stale: number; wipOver: number };
+  /** DOING 列のカード（全体タブの停滞バッジを描画時に判定する材料）。 */
+  doingCards: OverviewCard[];
 }

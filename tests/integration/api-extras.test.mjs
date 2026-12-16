@@ -390,6 +390,18 @@ test("overview: one row per board with ready/blocked/wip/overdue counts", async 
   assert.equal(o2.counts.ready, 0);
 });
 
+test("overview: doingCards carries DOING cards for the stale badge", async (t) => {
+  const { call } = await server(t);
+  await call("POST", "/api/projects", { slug: "ovs" });
+  const c = (await call("POST", "/api/cards", { project: "ovs", title: "stuck" })).data.card;
+  await call("POST", `/api/cards/ovs/${c.id}/move`, { columnId: "doing", version: c.version });
+  const row = (await call("GET", "/api/overview")).data.projects.find((r) => r.projectId === "ovs");
+  assert.deepEqual(row.doingCards.map((x) => x.id), [c.id]);
+  assert.equal(row.doingCards[0].title, "stuck");
+  assert.ok(row.doingCards[0].movedAt);
+  assert.ok(row.doingCards[0].createdAt);
+});
+
 test("loop: tick moves the next TODO into DOING (WIP=1) and keeps running when the TODOs run out", async (t) => {
   const { call } = await server(t);
   await call("POST", "/api/projects", { slug: "lp" });

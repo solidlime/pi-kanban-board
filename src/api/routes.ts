@@ -1259,6 +1259,7 @@ function getOverview(ctx: Ctx): void {
     const snapshot = readBoard(db, project.projectId)!;
     const cards = snapshot.cards;
     const doneCols = new Set(snapshot.columns.filter(c => c.kind === "done").map(c => c.id));
+    const doingCols = new Set(snapshot.columns.filter(c => c.kind === "doing").map(c => c.id));
     const isDone = closedLookup(cards);
     const open = cards.filter(c => !isDone(c.id) && !doneCols.has(c.columnId));
     const deps = snapshot.dependencies ?? [];
@@ -1282,6 +1283,8 @@ function getOverview(ctx: Ctx): void {
         wipOver: snapshot.columns.filter(c => c.wipLimit != null
           && cards.filter(card => card.columnId === c.id).length > c.wipLimit).length,
       },
+      doingCards: cards.filter(c => doingCols.has(c.columnId))
+        .map(c => ({ id: c.id, title: c.title, movedAt: c.movedAt, createdAt: c.createdAt })),
     };
   });
   sendJson(ctx, 200, ok({ projects: rows }));

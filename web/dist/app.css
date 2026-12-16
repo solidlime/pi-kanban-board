@@ -1899,6 +1899,20 @@ div.gantt-row:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ov-lead {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ov-stales {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.ov-stale {
+  font-size: 11px;
+}
 .ov-cols {
   display: flex;
   gap: 6px;

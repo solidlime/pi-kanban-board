@@ -331,6 +331,12 @@ function daysSinceMoved(card, now = Date.now()) {
   const at = Date.parse(card.movedAt);
   return Number.isFinite(at) ? Math.floor((now - at) / DAY_MS) : 0;
 }
+function staleDays(card, now = Date.now()) {
+  const at = Date.parse(card.movedAt || card.createdAt);
+  if (!Number.isFinite(at)) return 0;
+  const age = now - at;
+  return age >= 2 * 24 * 3600 * 1e3 ? Math.floor(age / DAY_MS) : 0;
+}
 function openBlockers(s, cardId) {
   const out = [];
   for (const d of s.dependencies) {
@@ -406,6 +412,28 @@ function kindOf(name, mime) {
   if (m === "text/html" || /\.html?$/i.test(name)) return "html";
   if (m.startsWith("text/") || m === "application/json" || DOC.test(name)) return "markdown";
   return "other";
+}
+function posterCandidates(dur) {
+  if (!Number.isFinite(dur) || dur <= 0) return [];
+  const raw = [dur * 0.1, 0.3, dur * 0.5, Math.min(dur * 0.9, dur - 0.05)];
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const t of raw) {
+    if (!Number.isFinite(t) || t < 0) continue;
+    const r = Math.round(t * 1e6) / 1e6;
+    if (!seen.has(r)) {
+      seen.add(r);
+      out.push(r);
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+function meanLuma(data) {
+  const n = Math.floor(data.length / 4);
+  if (!n) return 0;
+  let sum = 0;
+  for (let i = 0; i < n * 4; i += 4) sum += (data[i] + data[i + 1] + data[i + 2]) / 3;
+  return sum / n;
 }
 function openHref(item) {
   const kind = kindOf(item.name, item.mime);
@@ -2010,6 +2038,19 @@ var posterImg = (url) => {
   img.alt = "";
   return img;
 };
+function frameLuma(vid) {
+  try {
+    const c = document.createElement("canvas");
+    c.width = 32;
+    c.height = 18;
+    const ctx = c.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(vid, 0, 0, c.width, c.height);
+    return meanLuma(ctx.getImageData(0, 0, c.width, c.height).data);
+  } catch {
+    return null;
+  }
+}
 function shootPoster(vid, src) {
   try {
     const w = Math.min(320, vid.videoWidth);
@@ -2064,13 +2105,27 @@ function videoThumb(src, inline = true) {
       for (const ev of VLOAD_EVENTS) wrap.removeEventListener(ev, load);
       if (inline) vid.addEventListener("click", (e) => e.stopPropagation());
       vid.addEventListener("loadeddata", () => {
-        const t = Number.isFinite(vid.duration) ? Math.min(0.3, vid.duration / 10) : 0;
-        if (t <= 0) {
+        const times = posterCandidates(vid.duration);
+        if (!times.length) {
           shootPoster(vid, url);
           return;
         }
-        vid.addEventListener("seeked", () => shootPoster(vid, url), { once: true });
-        vid.currentTime = t;
+        let i = 0;
+        const tryNext = () => {
+          if (i >= times.length) return;
+          const t = times[i++];
+          const last = i === times.length;
+          vid.addEventListener("seeked", () => {
+            const luma = frameLuma(vid);
+            if (luma === null || luma > 14 || last) {
+              shootPoster(vid, url);
+              return;
+            }
+            tryNext();
+          }, { once: true });
+          vid.currentTime = t;
+        };
+        tryNext();
       }, { once: true });
     };
     for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
@@ -2539,7 +2594,7 @@ function renderOverview(view2, s) {
     view2.overviewSig = "";
     return;
   }
-  const sig = s.overviewRows.map((r) => `${r.projectId}:${r.loop}:${r.counts.total}:${r.counts.blocked}:${r.counts.wipOver}:${r.columns.map((c) => `${c.id}=${c.count}/${c.wipLimit ?? "-"}`).join(",")}`).join("|");
+  const sig = s.overviewRows.map((r) => `${r.projectId}:${r.loop}:${r.counts.total}:${r.counts.blocked}:${r.counts.wipOver}:${r.columns.map((c) => `${c.id}=${c.count}/${c.wipLimit ?? "-"}`).join(",")}:${(r.doingCards ?? []).map((c) => `${c.id}:${c.movedAt}:${c.createdAt}:${c.title}`).join(",")}`).join("|");
   if (view2.overviewSig === sig) return;
   view2.overviewSig = sig;
   view2.overview.textContent = "";
@@ -2556,7 +2611,20 @@ function renderOverview(view2, s) {
     const b = el3("button", "ov-row");
     b.type = "button";
     b.title = `${row.name} \u306E\u30DC\u30FC\u30C9\u3092\u958B\u304F`;
-    b.append(el3("div", "ov-name", row.name));
+    const lead = el3("div", "ov-lead");
+    lead.append(el3("div", "ov-name", row.name));
+    const now = Date.now();
+    const stale = (row.doingCards ?? []).map((c) => ({ c, days: staleDays(c, now) })).filter((x) => x.days >= 2);
+    if (stale.length) {
+      const box = el3("div", "ov-stales");
+      for (const { c, days } of stale) {
+        const chip = el3("span", "chip warn ov-stale", `\u505C\u6EDE ${days}d`);
+        chip.title = `#${c.id} ${c.title} \u304C${days}\u65E5\u52D5\u3044\u3066\u3044\u306A\u3044`;
+        box.append(chip);
+      }
+      lead.append(box);
+    }
+    b.append(lead);
     if (row.loop !== "idle") {
       const live = el3("span", "ov-loop", row.loop === "running" ? "\u81EA\u8D70\u4E2D" : "\u505C\u6B62");
       live.classList.add(row.loop === "running" ? "on" : "halt");

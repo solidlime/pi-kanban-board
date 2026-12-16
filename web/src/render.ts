@@ -6,9 +6,9 @@ import type {
 } from '../../src/shared/dto.js';
 import type { TimelineEvent } from '../../src/shared/events.js';
 import { cardRefFileSrc, deliverableFileSrc, deliverableViewSrc, type LoopInfo } from './api.js';
-import { deliverableItems, kindOf, mediaBox, sharedViewer } from './viewer.js';
+import { deliverableItems, kindOf, meanLuma, mediaBox, posterCandidates, sharedViewer } from './viewer.js';
 import {
-  acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed,
+  acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed, staleDays,
   isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf, delivMatches,
   isArchivedCard, isArchivedDeliverable, archiveShown,
   verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivVerdict, type Store, type Verdict,
@@ -1551,7 +1551,21 @@ const posterImg = (url: string): HTMLImageElement => {
   return img;
 };
 
-/** 頭（0.3 秒と尺の 1/10 の小さい方）を canvas に描いて POSTERS へ入れ、video をポスターに差し替える。 */
+/** 32x18 の縮小フレームの平均輝度。canvas が汚染されていれば null（呼び元でフォールバック）。 */
+function frameLuma(vid: HTMLVideoElement): number | null {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 32; c.height = 18;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(vid, 0, 0, c.width, c.height);
+    return meanLuma(ctx.getImageData(0, 0, c.width, c.height).data);
+  } catch {
+    return null;
+  }
+}
+
+/** 頭（黒フレームを避けた候補）を canvas に描いて POSTERS へ入れ、video をポスターに差し替える。 */
 function shootPoster(vid: HTMLVideoElement, src: string): void {
   try {
     const w = Math.min(320, vid.videoWidth);
@@ -1618,14 +1632,28 @@ function videoThumb(src: string, inline = true): HTMLElement {
       for (const ev of VLOAD_EVENTS) wrap.removeEventListener(ev, load);
       if (inline) vid.addEventListener('click', e => e.stopPropagation());
       vid.addEventListener('loadeddata', () => {
-        const t = Number.isFinite(vid.duration) ? Math.min(0.3, vid.duration / 10) : 0;
-        if (t <= 0) {
+        const times = posterCandidates(vid.duration);
+        if (!times.length) {
           shootPoster(vid, url);
           return;
         }
-        // 0 秒は真っ黒なことが多いので少しだけ送る。seeked が来なければ video のまま（壊さない）。
-        vid.addEventListener('seeked', () => shootPoster(vid, url), { once: true });
-        vid.currentTime = t;
+        let i = 0;
+        // 黒フレームを避ける: 候補ごとに明るさを測り、14 を超えたら即採用。全部暗ければ最後を使う。
+        const tryNext = (): void => {
+          if (i >= times.length) return;
+          const t = times[i++]!;
+          const last = i === times.length;
+          vid.addEventListener('seeked', () => {
+            const luma = frameLuma(vid);
+            if (luma === null || luma > 14 || last) {
+              shootPoster(vid, url);
+              return;
+            }
+            tryNext();
+          }, { once: true });
+          vid.currentTime = t;
+        };
+        tryNext();
       }, { once: true });
     };
     for (const ev of VLOAD_EVENTS) wrap.addEventListener(ev, load);
@@ -2163,7 +2191,7 @@ function renderOverview(view: View, s: Store): void {
   view.overview.hidden = !s.overview;
   if (!s.overview) { view.overviewSig = ''; return; }
   const sig = s.overviewRows
-    .map(r => `${r.projectId}:${r.loop}:${r.counts.total}:${r.counts.blocked}:${r.counts.wipOver}:${r.columns.map(c => `${c.id}=${c.count}/${c.wipLimit ?? '-'}`).join(',')}`)
+    .map(r => `${r.projectId}:${r.loop}:${r.counts.total}:${r.counts.blocked}:${r.counts.wipOver}:${r.columns.map(c => `${c.id}=${c.count}/${c.wipLimit ?? '-'}`).join(',')}:${(r.doingCards ?? []).map(c => `${c.id}:${c.movedAt}:${c.createdAt}:${c.title}`).join(',')}`)
     .join('|');
   if (view.overviewSig === sig) return;
   view.overviewSig = sig;
@@ -2182,7 +2210,22 @@ function renderOverview(view: View, s: Store): void {
     const b = el('button', 'ov-row');
     b.type = 'button';
     b.title = `${row.name} のボードを開く`;
-    b.append(el('div', 'ov-name', row.name));
+    const lead = el('div', 'ov-lead');
+    lead.append(el('div', 'ov-name', row.name));
+    const now = Date.now();
+    const stale = (row.doingCards ?? [])
+      .map(c => ({ c, days: staleDays(c, now) }))
+      .filter(x => x.days >= 2);
+    if (stale.length) {
+      const box = el('div', 'ov-stales');
+      for (const { c, days } of stale) {
+        const chip = el('span', 'chip warn ov-stale', `停滞 ${days}d`);
+        chip.title = `#${c.id} ${c.title} が${days}日動いていない`;
+        box.append(chip);
+      }
+      lead.append(box);
+    }
+    b.append(lead);
     if (row.loop !== 'idle') {
       const live = el('span', 'ov-loop', row.loop === 'running' ? '自走中' : '停止');
       live.classList.add(row.loop === 'running' ? 'on' : 'halt');

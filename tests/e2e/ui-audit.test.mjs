@@ -10,6 +10,7 @@ const css = at("styles.css");
 const app = at("app.ts");
 const detail = at("detail.ts");
 const viewer = at("viewer.ts");
+const store = at("store.ts");
 
 test("#60-1 左列の見出しが縦に折れない: 列に最小幅 220px、見出しは nowrap", () => {
   assert.match(css, /\.rv\{[^}]*grid-template-columns:minmax\(220px,230px\)/);
@@ -226,4 +227,18 @@ test("#80 引き継ぎメモの textarea と blur/Enter 保存の配線", () => 
   assert.match(detail, /h\.onSaveHandover\(key, handover\.value\)/);
   assert.match(detail, /if \(!key \|\| handover\.value === handover\.dataset\.saved\) return;/);
   assert.match(app, /onSaveHandover: \(key, handover\) => \{[\s\S]*?doSave\(key, \{ handover \}\)/);
+});
+
+// #81: 全体タブの DOING カードに 2 日以上で「停滞 Nd」を出す（描画時に Date.now で判定）。
+test("#81 全体タブの停滞バッジは movedAt 優先・2日境界・行に表示", () => {
+  assert.match(store, /export function staleDays\(card: Pick<Card, 'movedAt' \| 'createdAt'>, now = Date\.now\(\)\): number \{/);
+  assert.match(store, /const at = Date\.parse\(card\.movedAt \|\| card\.createdAt\);/,
+    "movedAt falls back to createdAt when missing");
+  assert.match(store, /age >= 2 \* 24 \* 3600 \* 1000/, "the threshold is exactly two days");
+  assert.match(render, /const now = Date\.now\(\);/);
+  assert.match(render, /staleDays\(c, now\)/, "the badge is computed at paint time");
+  assert.match(render, /'chip warn ov-stale', `停滞 \$\{days\}d`/, "the badge says 停滞 Nd");
+  assert.match(render, /b\.append\(lead\);/, "badges sit in the overview row");
+  assert.match(css, /\.ov-lead\{min-width:0;display:flex;flex-direction:column;gap:4px\}/);
+  assert.match(css, /\.ov-stales\{display:flex;gap:4px;flex-wrap:wrap\}/);
 });

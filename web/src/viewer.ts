@@ -38,6 +38,29 @@ export function kindOf(name: string, mime?: string): ViewerKind {
   return 'other';
 }
 
+/** 動画ポスターの候補時刻: 頭・0.3 秒・中央・末尾附近を重複除去して昇順に。dur 不明なら空。 */
+export function posterCandidates(dur: number): number[] {
+  if (!Number.isFinite(dur) || dur <= 0) return [];
+  const raw = [dur * 0.1, 0.3, dur * 0.5, Math.min(dur * 0.9, dur - 0.05)];
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const t of raw) {
+    if (!Number.isFinite(t) || t < 0) continue;
+    const r = Math.round(t * 1e6) / 1e6;
+    if (!seen.has(r)) { seen.add(r); out.push(r); }
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/** 画素の (r+g+b)/3 の平均（alpha は無視）。空なら 0。 */
+export function meanLuma(data: ArrayLike<number>): number {
+  const n = Math.floor(data.length / 4);
+  if (!n) return 0;
+  let sum = 0;
+  for (let i = 0; i < n * 4; i += 4) sum += (data[i]! + data[i + 1]! + data[i + 2]!) / 3;
+  return sum / n;
+}
+
 /** Where "open in a new tab" goes: the sandboxed /view page for what it renders, the bytes otherwise. */
 export function openHref(item: ViewerItem): string {
   const kind = kindOf(item.name, item.mime);

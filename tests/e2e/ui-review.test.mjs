@@ -14,6 +14,7 @@ const store = read("store.ts");
 const app = read("app.ts");
 const api = read("api.ts");
 const css = read("styles.css");
+const viewer = read("viewer.ts");
 
 test("成果物タブは記憶専用の排他面: reset で閉じ、開くとき他の全面表示を畳む", () => {
   assert.match(store, /deliv: boolean;/, "the mode lives in the store");
@@ -305,7 +306,7 @@ test("画像サムネは loading=lazy / decoding=async", () => {
 // #53: previewable deliverables all get a thumbnail. md/html/pdf shrink a page into the cell; the
 // real URL sits in data-src so the first paint reads nothing (#51).
 test("md / html / pdf のサムネは縮小 iframe で、初期表示では読まない", () => {
-  assert.match(render, /import \{ deliverableItems, kindOf, mediaBox, sharedViewer \} from '\.\/viewer\.js';/,
+  assert.match(render, /import \{ deliverableItems, kindOf, meanLuma, mediaBox, posterCandidates, sharedViewer \} from '\.\/viewer\.js';/,
     "kind judgement comes from the viewer, not a third table");
   const fn = render.match(/function embedThumb\([\s\S]*?\n\}/);
   assert.ok(fn, "embedThumb が render.ts に無い");
@@ -707,9 +708,9 @@ test("#74 動画サムネはポスター常時表示 + 動画アンロード", (
   assert.match(thumb, /const cached = POSTERS\.get\(src\);\s*if \(cached\) \{\s*wrap\.append\(posterImg\(cached\)\);/, "cache hit = no video element at all");
   assert.match(thumb, /if \(inline\) wrap\.addEventListener\('click', \(\) => playPoster\(wrap, src\)\);/, "the click handler sits on the wrapper, so swapping the child cannot kill it");
   assert.match(thumb, /for \(const ev of VLOAD_EVENTS\) wrap\.addEventListener\(ev, load\);/, "lazy load still waits for hover/focus/click");
-  // 初回: 頭へシーク → seeked で 1 枚描く → dataURL を保存 → video を img に差し替え。
-  assert.match(thumb, /vid\.addEventListener\('loadeddata',[\s\S]{0,320}Math\.min\(0\.3, vid\.duration \/ 10\)/, "seek to the head, a tenth of the clip at most");
-  assert.match(thumb, /vid\.addEventListener\('seeked', \(\) => shootPoster\(vid, url\), \{ once: true \}\);/, "one frame, once");
+  // 初回: 候補へシーク → seeked で 1 枚描く → dataURL を保存 → video を img に差し替え。
+  assert.match(thumb, /vid\.addEventListener\('loadeddata',[\s\S]{0,800}posterCandidates\(vid\.duration\)/, "candidate times come from the duration");
+  assert.match(thumb, /vid\.addEventListener\('seeked',[\s\S]{0,400}shootPoster\(vid, url\)/, "one frame, once");
   assert.match(shoot, /Math\.min\(320, vid\.videoWidth\)/, "the poster is capped in width");
   assert.match(shoot, /ctx\.drawImage\(vid, 0, 0, c\.width, c\.height\);/);
   assert.match(shoot, /c\.toDataURL\('image\/jpeg', 0\.7\)/);
@@ -855,4 +856,21 @@ test("#76 安いキーの値: 判定/コメントでは変わらず、判定フ�
   assert.notEqual(keyOf(base, [card]), keyOf(base, [judged, card]), "a new row is a new shape");
   assert.notEqual(keyOf(base, [card]), keyOf({ ...base, delivQuery: "x" }, [card]), "the search box is a new shape");
   assert.notEqual(keyOf(base, [card]), keyOf({ ...base, delivMode: "table" }, [card]), "so is the display mode");
+});
+
+// #81: 黒フレームを避けるため複数候補の平均輝度を測り、最初の明るいフレームを採用する。
+test("#81 動画ポスターは複数候補の平均輝度で黒フレームを避ける", () => {
+  assert.match(viewer, /export function posterCandidates\(dur: number\): number\[\] \{/);
+  assert.match(viewer, /const raw = \[dur \* 0\.1, 0\.3, dur \* 0\.5, Math\.min\(dur \* 0\.9, dur - 0\.05\)\];/);
+  assert.match(viewer, /export function meanLuma\(data: ArrayLike<number>\): number \{/);
+  assert.match(render, /function frameLuma\(vid: HTMLVideoElement\): number \| null \{/);
+  assert.match(render, /c\.width = 32; c\.height = 18;/);
+  assert.match(render, /ctx\.drawImage\(vid, 0, 0, c\.width, c\.height\);/);
+  assert.match(render, /ctx\.getImageData\(0, 0, c\.width, c\.height\)\.data/);
+  assert.match(render, /return meanLuma\(/);
+  assert.match(render, /const times = posterCandidates\(vid\.duration\);/);
+  assert.match(render, /if \(!times\.length\) \{\s*shootPoster\(vid, url\);/, "unknown duration keeps the old behavior");
+  assert.match(render, /if \(luma === null \|\| luma > 14 \|\| last\)/, "skip dark frames; keep the last candidate as fallback");
+  assert.ok(render.includes("tryNext();"), "move to the next candidate only when the frame is too dark");
+  assert.match(render, /vid\.currentTime = t;/, "seek to the candidate time");
 });

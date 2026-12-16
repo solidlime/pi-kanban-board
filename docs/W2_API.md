@@ -79,7 +79,7 @@ Writes additionally require a same-origin `Origin` when one is present (or `Sec-
 | DELETE | `/api/locks/:resource?project=` | → `{released:boolean}`. Idempotent on purpose: a holder that retries release must not hit a 404 wall. |
 | GET | `/api/graph?project=` | `{nodes,layer,edges}` — longest-path layering over the blocker chain |
 | GET | `/api/sessions?project=` | `{sessions:[{id,name,updatedAt}]}` — そのボードの cwd の pi セッション、新しい順。名前の無いセッションと、pi-web が親のために作った子セッション（人形・side）は返さない |
-| GET | `/api/overview` | `{projects:[{projectId,name,loop,columns:[{id,name,kind,count,wipLimit}],counts:{total,open,done,ready,blocked,overdue,wipOver}}]}` for every board |
+| GET | `/api/overview` | `{projects:[{projectId,name,loop,columns:[{id,name,kind,count,wipLimit}],counts:{total,open,done,ready,blocked,overdue,stale,wipOver},doingCards:[{id,title,movedAt,createdAt}]}]}` for every board |
 | GET | `/api/loop?project=` | `{loop:{status:'idle'\|'running'\|'halted',haltReason,lastTickAt,ticks}}` |
 | POST | `/api/loop/start` | `/stop` | `/tick` | `tick` → `{loop,ready?,card?}`; `start` resumes, `stop` halts. Timeline: `loop.resumed` / `loop.tick` / `loop.halted`. |
 

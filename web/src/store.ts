@@ -388,6 +388,13 @@ export function daysSinceMoved(card: Pick<Card, 'movedAt'>, now = Date.now()): n
   const at = Date.parse(card.movedAt);
   return Number.isFinite(at) ? Math.floor((now - at) / DAY_MS) : 0;
 }
+/** 全体タブの停滞バッジ: movedAt（無ければ createdAt）から 2 日以上経過した日数（floor）。未満は 0。 */
+export function staleDays(card: Pick<Card, 'movedAt' | 'createdAt'>, now = Date.now()): number {
+  const at = Date.parse(card.movedAt || card.createdAt);
+  if (!Number.isFinite(at)) return 0;
+  const age = now - at;
+  return age >= 2 * 24 * 3600 * 1000 ? Math.floor(age / DAY_MS) : 0;
+}
 
 /** Open 'blocks' edges arriving at `cardId`: the blockers that have not closed yet. */
 export function openBlockers(s: Store, cardId: number): Card[] {
