@@ -2415,7 +2415,7 @@ button.chip {
     display: none;
   }
   .rv-table tr {
-    padding: 8px 10px;
+    padding: 3px 10px;
     border-bottom: 1px solid var(--line);
   }
   .rv-table td {
@@ -2423,10 +2423,110 @@ button.chip {
     border: 0;
   }
   .rv-table td + td {
-    margin-top: 4px;
+    margin-top: 0;
+  }
+  .rv-table tr.rv-row {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+    grid-template-areas: "deliv what what" "deliv stage upd" "verdict verdict verdict" "cm cm cm";
+    gap: 2px 8px;
+    align-items: start;
+    min-height: 44px;
+  }
+  .rv-row .rv-deliv {
+    grid-area: deliv;
+    min-height: 40px;
+    align-self: start;
+  }
+  .rv-row .rv-what {
+    grid-area: what;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .rv-row .rv-what .rv-title {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 13px;
+  }
+  .rv-row .rv-what .rv-title.rv-topen {
+    min-height: 0;
+    line-height: 1.35;
+    padding: 2px 0;
+  }
+  .rv-row .rv-what .rv-fname {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rv-row .rv-what .chip {
+    flex: none;
+    margin-top: 0;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .rv-row .rv-stage {
+    grid-area: stage;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rv-row .rv-stage .chip {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .rv-row .rv-stage .rv-attach {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+  }
+  .rv-row .rv-upd {
+    grid-area: upd;
+    justify-self: end;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rv-row .rv-verdict {
+    grid-area: verdict;
+  }
+  .rv-row .rv-verdict .rv-seg {
+    min-height: 38px;
+    margin: 0 4px 0 0;
   }
   .rv-verdict {
     white-space: normal;
+  }
+  .rv-row .rv-cm {
+    grid-area: cm;
+  }
+  .rv-row .rv-cm input {
+    min-height: 38px;
+    padding: 0 8px;
+  }
+  .rv-table .rv-thumb {
+    width: 56px;
+    height: 40px;
+    min-height: 40px;
+    margin: 0;
   }
   .rv-table tr.picked td:first-child {
     box-shadow: none;

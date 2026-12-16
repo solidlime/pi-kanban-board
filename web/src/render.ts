@@ -1279,7 +1279,7 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
   }
   for (const card of cards) {
     const key = cardKey(card.projectId, card.id);
-    const tr = el('tr', rvPicked === key ? 'picked' : undefined);
+    const tr = el('tr', 'rv-row' + (rvPicked === key ? ' picked' : ''));
     tr.dataset.key = key;
     tr.append(
       delivCell(s, card), whatCell(view, s, card), stageCell(s, card),
@@ -1426,7 +1426,7 @@ function titleButton(view: View, text: string, s: Store, d?: Deliverable): HTMLE
  */
 function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   const d = g.newest;
-  const tr = el('tr', 'rv-orphan');
+  const tr = el('tr', 'rv-row rv-orphan');
   tr.dataset.did = String(d.id);
   const deliv = el('td', 'rv-deliv');
   deliv.append(thumbButton(d, g.all, g.all.length - 1, true));
@@ -1437,12 +1437,13 @@ function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   what.append(el('span', 'chip cid', '#' + d.id));
   const badge = versBadge(g);
   if (badge) what.append(badge);
-  const stage = el('td');
+  const stage = el('td', 'rv-stage');
   stage.append(el('span', 'chip', '未紐付け'), attachSelect(view, s, g.all));
   const verdict = el('td', 'rv-verdict');
   verdict.append(...verdictSegs(deliverableVerdictOf(d), v => view.h.onDeliverableVerdict(d.id, v)));
   const cm = el('td');
   cm.append(delivCommentInput(view, d));
+  cm.classList.add('rv-cm');
   const upd = el('td', 'rv-upd');
   upd.append(el('span', 'cid', '#' + d.id));
   tr.append(deliv, what, stage, verdict, cm, upd);
@@ -1744,7 +1745,7 @@ function whatCell(view: View, s: Store, card: Card): HTMLElement {
 }
 
 function stageCell(s: Store, card: Card): HTMLElement {
-  const td = el('td');
+  const td = el('td', 'rv-stage');
   td.append(el('span', 'chip', labelValue(card, 'stage:') ?? s.columns[card.columnId]?.name ?? card.columnId));
   return td;
 }
@@ -1827,7 +1828,7 @@ function delivCommentInput(view: View, d: Deliverable): HTMLInputElement {
 }
 
 function bodyCell(view: View, card: Card, key: CardKey): HTMLElement {
-  const td = el('td');
+  const td = el('td', 'rv-cm');
   td.append(bodyInput(view, card, key));
   return td;
 }

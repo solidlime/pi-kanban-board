@@ -1831,7 +1831,7 @@ function renderReviewTable(view2, s, cards, filter) {
   }
   for (const card of cards) {
     const key = cardKey(card.projectId, card.id);
-    const tr = el3("tr", rvPicked === key ? "picked" : void 0);
+    const tr = el3("tr", "rv-row" + (rvPicked === key ? " picked" : ""));
     tr.dataset.key = key;
     tr.append(
       delivCell(s, card),
@@ -1943,7 +1943,7 @@ function titleButton(view2, text, s, d) {
 }
 function orphanRow(view2, s, g) {
   const d = g.newest;
-  const tr = el3("tr", "rv-orphan");
+  const tr = el3("tr", "rv-row rv-orphan");
   tr.dataset.did = String(d.id);
   const deliv = el3("td", "rv-deliv");
   deliv.append(thumbButton(d, g.all, g.all.length - 1, true));
@@ -1954,12 +1954,13 @@ function orphanRow(view2, s, g) {
   what.append(el3("span", "chip cid", "#" + d.id));
   const badge = versBadge(g);
   if (badge) what.append(badge);
-  const stage = el3("td");
+  const stage = el3("td", "rv-stage");
   stage.append(el3("span", "chip", "\u672A\u7D10\u4ED8\u3051"), attachSelect(view2, s, g.all));
   const verdict = el3("td", "rv-verdict");
   verdict.append(...verdictSegs(deliverableVerdictOf(d), (v) => view2.h.onDeliverableVerdict(d.id, v)));
   const cm = el3("td");
   cm.append(delivCommentInput(view2, d));
+  cm.classList.add("rv-cm");
   const upd = el3("td", "rv-upd");
   upd.append(el3("span", "cid", "#" + d.id));
   tr.append(deliv, what, stage, verdict, cm, upd);
@@ -2200,7 +2201,7 @@ function whatCell(view2, s, card) {
   return td;
 }
 function stageCell(s, card) {
-  const td = el3("td");
+  const td = el3("td", "rv-stage");
   td.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
   return td;
 }
@@ -2268,7 +2269,7 @@ function delivCommentInput(view2, d) {
   );
 }
 function bodyCell(view2, card, key) {
-  const td = el3("td");
+  const td = el3("td", "rv-cm");
   td.append(bodyInput(view2, card, key));
   return td;
 }

@@ -874,3 +874,22 @@ test("#81 動画ポスターは複数候補の平均輝度で黒フレームを�
   assert.ok(render.includes("tryNext();"), "move to the next candidate only when the frame is too dark");
   assert.match(render, /vid\.currentTime = t;/, "seek to the candidate time");
 });
+
+// #83: モバイルの成果物詳細行はサムネ・余白・メタを詰め、タイトルは 1 行省略 + title 全文。
+test("#83 モバイル詳細行の密度（padding / サムネ / 1行タイトル / メタ）", () => {
+  const from = css.indexOf('@media (max-width:900px)');
+  const block = css.slice(from, css.indexOf('@media (max-width:600px)', from));
+  assert.ok(from > 0 && block.length > 0, "900px のブロックがある");
+  assert.match(block, /\.rv-table tr\{padding:3px 10px/, "詳細行の縦 padding は 3px");
+  assert.match(block, /\.rv-table \.rv-thumb\{width:56px;height:40px;min-height:40px/, "モバイルのサムネは 56×40px");
+  assert.match(block, /\.rv-row \.rv-deliv\{[^}]*min-height:40px/, "サムネ列の下限は 40px");
+  assert.match(block, /\.rv-table tr\.rv-row\{[^}]*gap:2px 8px[^}]*min-height:44px/, "行間は縦 2px、行の下限は 44px");
+  assert.match(block, /\.rv-row \.rv-what \.rv-title\{[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis/, "タイトルは 1 行省略");
+  assert.match(block, /\.rv-row \.rv-what \.rv-title\.rv-topen\{min-height:0;line-height:1\.35;padding:2px 0\}/, "タイトルは約 24px の 1 行に詰める");
+  assert.match(block, /\.rv-row \.rv-verdict \.rv-seg\{min-height:38px;margin:0 4px 0 0\}/, "詳細行の判定ピルは 38px");
+  assert.match(block, /\.rv-row \.rv-cm input\{min-height:38px;padding:0 8px\}/, "詳細行のコメント入力は 38px");
+  assert.match(block, /\.rv-row \.rv-what \.chip\{[^}]*font-size:11px/, "メタは 11px の 1 行");
+  assert.match(block, /\.rv-row \.rv-upd\{[^}]*font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis/, "更新メタも 11px で省略可能");
+  assert.match(render, /open\.title = text;/, "タイトルボタンの title 属性に全文");
+  assert.match(render, /div\.title = text;/, "成果物なしのタイトルにも全文");
+});
