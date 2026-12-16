@@ -36,7 +36,7 @@ test("migration 4: auto-halts and idle rows go back to running, manual stops sta
   const idle = seed("m-idle", { status: "idle", startedAt: null });
   const fresh = P.createProject(db, { slug: "m-fresh" }, "system").projectId; // no loop_state row
 
-  assert.deepEqual(P.migrate(db).applied, [4, 5, 6, 7], "only the new versions run");
+  assert.deepEqual(P.migrate(db).applied, [4, 5, 6, 7, 8], "only the new versions run");
 
   for (const id of [ready, capped]) {
     const loop = P.getLoop(db, id);
@@ -49,5 +49,5 @@ test("migration 4: auto-halts and idle rows go back to running, manual stops sta
     assert.deepEqual([loop.status, loop.haltedAt, loop.haltReason], ["halted", AT, loop.haltReason], `manual stop ${id}`);
     assert.notEqual(loop.haltReason, null);
   }
-  assert.equal(P.schemaVersion(db), 7);
+  assert.equal(P.schemaVersion(db), 8);
 });

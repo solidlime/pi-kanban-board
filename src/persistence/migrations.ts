@@ -262,6 +262,48 @@ function upV7(db: Db): void {
   }
 }
 
+// v8 makes "all deliverables archived" a completion: a card in todo/doing whose linked
+// deliverables are all archived (and whose verdict is not abort) moves to the done column.
+// Like v7 this is a repair, not a user edit: no timeline event.
+function upV8(db: Db): void {
+  const parseObj = (raw: string): Record<string, unknown> => {
+    try {
+      const v = JSON.parse(raw) as unknown;
+      return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+    } catch { return {}; }
+  };
+  const parseLabels = (raw: string): string[] => {
+    try {
+      const v = JSON.parse(raw) as unknown;
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    } catch { return []; }
+  };
+  const at = new Date().toISOString();
+  const cards = all<{ project_id: string; id: number; kind: string; labels_json: string }>(db,
+    "SELECT c.project_id AS project_id, c.id AS id, col.kind AS kind, c.labels_json AS labels_json " +
+    "FROM card c JOIN column_def col ON col.project_id = c.project_id AND col.id = c.column_id " +
+    "ORDER BY c.project_id, c.id");
+  const doneCols = new Map<string, string>();
+  for (const c of cards) {
+    if (c.kind !== "todo" && c.kind !== "doing") continue;
+    if (verdictOfLabels(parseLabels(c.labels_json)) === "abort") continue;
+    const delivs = all<{ meta_json: string }>(db,
+      "SELECT meta_json FROM deliverable WHERE project_id = ? AND card_id = ?", c.project_id, c.id);
+    if (delivs.length === 0) continue;
+    if (!delivs.every(d => parseObj(d.meta_json).archived === true)) continue;
+    let doneId = doneCols.get(c.project_id);
+    if (doneId === undefined) {
+      const done = one<{ id: string }>(db,
+        "SELECT id FROM column_def WHERE project_id = ? AND kind = 'done' ORDER BY ord ASC, id ASC LIMIT 1", c.project_id);
+      if (!done) continue;
+      doneId = done.id;
+      doneCols.set(c.project_id, doneId);
+    }
+    run(db, "UPDATE card SET column_id = ?, moved_at = ?, updated_at = ?, closed_at = ?, version = version + 1 " +
+      "WHERE project_id = ? AND id = ?", doneId, at, at, at, c.project_id, c.id);
+  }
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "v1-schema", up: (db) => { db.exec(V1); } },
   { version: 2, name: "v2-extras", up: (db) => { db.exec(V2); } },
@@ -270,6 +312,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 5, name: "v5-card-handover", up: (db) => { db.exec(V5); } },
   { version: 6, name: "v6-abort-auto-archive", up: (db) => { db.exec(V6); } },
   { version: 7, name: "v7-verdict-sync", up: upV7 },
+  { version: 8, name: "v8-archive-done", up: upV8 },
 ];
 
 export const SCHEMA_VERSION_KEY = "schema_version";

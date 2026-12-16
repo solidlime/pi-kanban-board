@@ -59,7 +59,7 @@ async function server(t, startOpts = {}) {
 test("meta advertises the new capabilities and schema v6", async (t) => {
   const { call } = await server(t);
   const meta = (await call("GET", "/api/meta")).data;
-  assert.equal(meta.schemaVersion, 7);
+  assert.equal(meta.schemaVersion, 8);
   for (const cap of ["columns.update", "views", "templates", "attachments", "search", "notifications", "graph", "overview", "loop"]) {
     assert.ok(meta.capabilities.includes(cap), `missing capability ${cap}`);
   }

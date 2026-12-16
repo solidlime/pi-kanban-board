@@ -42,8 +42,8 @@ test("migration 7: カード判定と紐付く成果物の meta.verdict を揃�
   const beforeA = P.getCard(db, pid, cardA.id);
   const eventsBefore = db.prepare("SELECT COUNT(*) AS n FROM timeline_event").get().n;
 
-  assert.deepEqual(P.migrate(db).applied, [7], "only v7 runs");
-  assert.equal(P.schemaVersion(db), 7);
+  assert.deepEqual(P.migrate(db).applied, [7, 8], "v7 and v8 run");
+  assert.equal(P.schemaVersion(db), 8);
   assert.notEqual(P.schemaVersion(db), 6);
 
   // A: ラベルは review のみ、最新成果物(2)の final を採用し、全成果物を final に揃える

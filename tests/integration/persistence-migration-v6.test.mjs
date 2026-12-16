@@ -28,8 +28,8 @@ test("migration 6: abort かつ archived 未設定の成果物だけ archived=tr
   insert(3, { verdict: "pass" });
   insert(4, { verdict: "abort", archived: true, comment: "keep" });
 
-  assert.deepEqual(P.migrate(db).applied, [6, 7], "only v6+v7 run");
-  assert.equal(P.schemaVersion(db), 7);
+  assert.deepEqual(P.migrate(db).applied, [6, 7, 8], "only v6-v8 run");
+  assert.equal(P.schemaVersion(db), 8);
   assert.equal(P.getDeliverable(db, project.projectId, 1).meta.archived, true, "未設定の abort 行に立つ");
   assert.equal(P.getDeliverable(db, project.projectId, 2).meta.archived, false, "明示 false は触らない");
   assert.equal(P.getDeliverable(db, project.projectId, 3).meta.archived, undefined, "abort 以外は触らない");

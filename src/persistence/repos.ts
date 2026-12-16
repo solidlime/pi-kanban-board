@@ -394,6 +394,9 @@ export function updateCard(db: Db, projectId: ProjectId, id: EntityId, patch: Up
       const newV = verdictOfLabels(labels);
       if (oldV !== newV) {
         syncCardDeliverablesInTx(db, projectId, id, oldV, newV, opts.actor ?? "system", at);
+        if (oldV === "abort" && newV !== "abort") {
+          autoMoveCardColumnInTx(db, projectId, id, "todo", opts.actor ?? "system", at);
+        }
       }
     }
     return next;
@@ -492,6 +495,52 @@ export function listDependencies(db: Db, projectId: ProjectId, cardId?: EntityId
 // ---------- deliverables ----------
 // A deliverable is a project-owned output row; `cardId` links it to the card it came from.
 // The FK is ON DELETE SET NULL, so deleting a card keeps the deliverable and drops the link.
+
+/** 紐付く全成果物が meta.archived===true か（0 件なら false）。 */
+function allCardDeliverablesArchivedInTx(db: Db, projectId: ProjectId, cardId: EntityId): boolean {
+  const rows = all<{ meta_json: string }>(db,
+    "SELECT meta_json FROM deliverable WHERE project_id = ? AND card_id = ?", projectId, cardId);
+  return rows.length > 0 && rows.every(r => parseJson<Record<string, unknown>>(r.meta_json, {}).archived === true);
+}
+
+/**
+ * アーカイブ完了/解除に伴う列の自動移動。判定の結果なので WIP は見ない。
+ * done へは todo/doing からだけ、todo へは done からだけ。既に目的 kind なら no-op。
+ */
+function autoMoveCardColumnInTx(
+  db: Db, projectId: ProjectId, cardId: EntityId, toKind: "done" | "todo", actor: string, at: string
+): void {
+  const cur = getCard(db, projectId, cardId);
+  if (!cur) return;
+  const cols = listColumns(db, projectId);
+  const curCol = cols.find(c => c.id === cur.columnId);
+  if (!curCol) return;
+  const fromKinds: string[] = toKind === "done" ? ["todo", "doing"] : ["done"];
+  if (!fromKinds.includes(curCol.kind)) return;
+  const target = cols.find(c => c.kind === toKind);
+  if (!target) return;
+  run(db, "UPDATE card SET column_id = ?, moved_at = ?, updated_at = ?, closed_at = ?, version = version + 1 WHERE project_id = ? AND id = ?",
+    target.id, at, at, toKind === "done" ? at : null, projectId, cardId);
+  const next = getCard(db, projectId, cardId)!;
+  appendTimeline(db, {
+    projectId, entityType: "card", entityId: formatCid({ projectId, id: cardId }),
+    kind: "card.moved", actor, payload: { id: cardId, from: cur.columnId, to: target.id, version: next.version }, at
+  });
+}
+
+/** archived の遷移を見て列を動かす。abort 由来のアーカイブでは完了扱いにしない。 */
+function applyArchiveCompletionInTx(
+  db: Db, projectId: ProjectId, cardId: EntityId,
+  prevArchived: boolean, nextArchived: boolean, nextVerdict: Verdict | null, actor: string, at: string
+): void {
+  if (!prevArchived && nextArchived && nextVerdict !== "abort") {
+    if (allCardDeliverablesArchivedInTx(db, projectId, cardId)) {
+      autoMoveCardColumnInTx(db, projectId, cardId, "done", actor, at);
+    }
+  } else if (prevArchived && !nextArchived) {
+    autoMoveCardColumnInTx(db, projectId, cardId, "todo", actor, at);
+  }
+}
 
 /** 紐付く全成果物の meta.verdict を nextV に揃える（変化した行だけ更新 + deliverable.updated）。 */
 function syncCardDeliverablesInTx(
@@ -619,7 +668,9 @@ export function updateDeliverable(db: Db, projectId: ProjectId, id: EntityId, pa
     const title = patch.title === undefined ? cur.title : patch.title.trim();
     if (title === "") throw new DomainError("VALIDATION", "title is required");
     const at = nowIso();
+    const prevArchived = cur.meta?.archived === true;
     const writtenMeta = patch.meta ? applyAbortArchive(metaVerdict(cur.meta), metaVerdict(patch.meta), patch.meta) : (cur.meta ?? {});
+    const nextArchived = writtenMeta.archived === true;
     run(db,
       `UPDATE deliverable SET title = ?, ref = ?, kind = ?, card_id = ?, meta_json = ?, updated_at = ?
        WHERE project_id = ? AND id = ?`,
@@ -651,8 +702,12 @@ export function updateDeliverable(db: Db, projectId: ProjectId, id: EntityId, pa
               kind: "card.updated", actor, payload: { patches: ["labels"], version }, at
             });
             syncCardDeliverablesInTx(db, projectId, cardId, oldCardV, newV, actor, at);
+            if (oldCardV === "abort" && newV !== "abort") {
+              autoMoveCardColumnInTx(db, projectId, cardId, "todo", actor, at);
+            }
           }
         }
+        applyArchiveCompletionInTx(db, projectId, cardId, prevArchived, nextArchived, metaVerdict(writtenMeta), actor, at);
       }
     }
     return getDeliverable(db, projectId, id)!;
