@@ -126,7 +126,7 @@ test("モバイル ≤900px: 詳細表は行を積んで横に溢れない（判
 });
 
 test("中央の表は6列で、見出しは貼り付き・数字は等幅", () => {
-  assert.match(render, /for \(const label of \['成果物', '対象', '工程', '判定', 'コメント', '更新'\]\)/);
+  assert.match(render, /\{ col: 'title', label: '成果物' \}[\s\S]{0,400}\{ col: 'updated', label: '更新' \}/);
   assert.match(render, /td\.colSpan = 6;/, "an empty table still says why, across all six columns");
   assert.match(css, /\.rv-table th\{position:sticky;top:0/);
   assert.match(css, /\.rv-table\{[^}]*font-variant-numeric:tabular-nums/);
@@ -453,8 +453,8 @@ test("版違いの孤立セルは 1 つ: 最新を出し、全N件バッジ・�
 test("詳細表の末尾にも孤立成果物が 1 行（グループ最新）で出る", () => {
   assert.match(render, /const groups = orphanGroups\(s\);/, "the table reads the same orphan set as the thumb view");
   assert.match(render, /if \(!cards\.length && !groups\.length\)/, "the empty message waits for both lists");
-  assert.match(render, /const card of cards\) \{[\s\S]{0,700}for \(const g of groups\)/, "the card rows come first");
-  assert.match(render, /for \(const g of groups\) view\.delivBody\.append\(orphanRow\(view, s, g\)\);/, "orphan rows land at the end of the table");
+  assert.match(render, /\.\.\.cards\.map\(card => \(\{ \.\.\.cardSortRow\(s, card\), card \}\)\),\s*\.\.\.groups\.map\(group => \(\{ \.\.\.orphanSortRow\(group\), group \}\)\),/, "the card rows come first");
+  assert.match(render, /else if \(row\.group\) \{\s*view\.delivBody\.append\(orphanRow\(view, s, row\.group\)\);/, "orphan rows land in the same sorted table");
   assert.match(render, /function orphanRow\(view: View, s: Store, g: OrphanGroup\): HTMLElement/);
   const row = grab("orphanRow");
   assert.match(row, /'未紐付け'/, "the stage cell says the file has no card");
@@ -700,7 +700,7 @@ test("#59 検索語は保存・復元され、入力中にフォーカスを失�
 test("#73 並び順ボタンは rv-seg ピル（押下・表示語・保存は不変）", () => {
   assert.match(render, /const delivSort = el\('button', 'rv-seg del-sort'\);/, "the pill class, not the bare icon button");
   assert.doesNotMatch(render, /el\('button', 'ic del-sort'\)/, "the bare text button is gone");
-  assert.match(render, /delivSort\.addEventListener\('click', \(\) => h\.onToggleDelSort\(\)\);/, "the click still flips the direction");
+  assert.match(render, /delivSort\.addEventListener\('click', \(\) => h\.onDelSort\(rvSort === 'old' \? 'new' : 'old'\)\);/, "the click still flips the direction");
   assert.match(render, /view\.delivSort\.textContent = s\.delSort === 'old' \? '旧→新' : '新→旧';/, "the label still follows the store");
   assert.match(render, /view\.delivSort\.setAttribute\('aria-pressed', String\(s\.delSort === 'old'\)\);/, "and still reports its state");
   // .rv-mode に入れると端丸処理、判定クラスを足すと色分けに巻き込まれる。並び順はそのどちらでもない。
@@ -709,6 +709,24 @@ test("#73 並び順ボタンは rv-seg ピル（押下・表示語・保存は�
   assert.match(css, /\.rv-seg\{[^}]*border-radius:999px/, "the shape it borrows");
   assert.match(css, /\.rv-seg\{[^}]*var\(--line\)/, "and the border, so the heights match the neighbours");
   assert.match(css, /\.rv-seg\{min-height:44px;padding:0 12px;font-size:14px;white-space:nowrap\}/, "the 44px touch rule now applies to it too");
+});
+
+// #98: 詳細表の列見出しクリックで列ソート。aria-sort と ▲/▼ を見出しに出し、全行（カード+孤立）が対象。
+test("#98 詳細表の列見出しはボタンで、aria-sort と矢印を見出しに出す", () => {
+  assert.match(render, /\{ col: 'title', label: '成果物' \}[\s\S]{0,400}\{ col: 'updated', label: '更新' \}/);
+  assert.match(render, /const th = el\('th'\);\s*th\.setAttribute\('aria-sort', 'none'\);/);
+  assert.match(render, /const btn = el\('button', 'rv-thbtn'\);/);
+  assert.match(render, /const arrow = el\('span', 'rv-arrow'\);\s*btn\.append\(label, arrow\);/);
+  assert.match(render, /btn\.addEventListener\('click', \(\) => h\.onDelCol\(col\)\);/);
+  assert.match(render, /head\.th\.setAttribute\('aria-sort', on \? dir : 'none'\);/);
+  assert.match(render, /head\.arrow\.textContent = on \? \(s\.delColDir === 'desc' \? '▼' : '▲'\) : '';/);
+  assert.match(render, /sortReviewRows\(rows, s\.delCol, s\.delColDir\)/, "column sort applies to every row");
+  assert.match(render, /\.\.\.cards\.map\(card => \(\{ \.\.\.cardSortRow\(s, card\), card \}\)\),\s*\.\.\.groups\.map\(group => \(\{ \.\.\.orphanSortRow\(group\), group \}\)\),/,
+    "cards and orphan groups share the sortable row model");
+  assert.match(render, /s\.delivQuery, s\.delCol, s\.delColDir, s\.delivArchiveOnly,/, "column sort is part of the redraw signature");
+  assert.match(css, /\.rv-thbtn\{[^}]*border:0[^}]*background:transparent/);
+  assert.match(css, /\.rv-thbtn:hover\{color:var\(--accent\)\}/);
+  assert.match(css, /\.rv-arrow\{[^}]*font-size:9px[^}]*color:var\(--muted\)/);
 });
 
 // #74: 一度描いた頭フレームをポスターとして持ち、動画要素は描画から外す（生きている <video> の

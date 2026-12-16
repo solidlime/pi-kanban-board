@@ -49,6 +49,10 @@ export interface Store {
   staleDays: number;
   /** 成果物パネルの並び: `new` = id 降順（新しいのが上）, `old` = 昇順。Persisted. */
   delSort: 'new' | 'old';
+  /** 詳細表の列ソート列。空 = 列ソートなし（delSort の id 順に任せる）。Persisted. */
+  delCol: DelivSortCol;
+  /** 詳細表の列ソート向き。Persisted. */
+  delColDir: 'asc' | 'desc';
   /** Overview (総合管理) replaces the board while true. */
   overview: boolean;
   overviewRows: OverviewRow[];
@@ -108,6 +112,10 @@ export type Pane = 'none' | 'notifications' | 'events';
 export type DelivMode = 'table' | 'thumb';
 /** レビュー盤の判定フィルタ。並び順には入らず、出すカード / 成果物を絞るだけ。 */
 export type DelivVerdict = 'all' | 'judged' | 'unjudged';
+/** 詳細表の列ソート対象列。空文字は未指定（delSort の id 順）。 */
+export type DelivSortCol = '' | 'title' | 'card' | 'col' | 'verdict' | 'comment' | 'updated';
+/** 列ソートの有効値（保存値の検証にも使う）。 */
+export const DELIV_SORT_COLS = ['title', 'card', 'col', 'verdict', 'comment', 'updated'] as const;
 /** The five exclusive surfaces a reload can return to. */
 export type SavedView = 'board' | 'deliv' | 'overview' | 'graph' | 'gantt';
 
@@ -129,6 +137,7 @@ export function createStore(): Store {
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,
     delSort: 'new',
+    delCol: '', delColDir: 'asc',
     gantt: false, ganttScale: 'week', deliv: false, delivFilter: '', delivVerdict: 'all', delivQuery: '', delivArchiveOnly: false, delivMode: 'table', delivThumbSize: 180,
     q: '', hits: null, searchAll: false, qFocus: false, notifications: [], attachments: [], locks: [], loop: null,
     generation: null, buildHash: null, version: null,
@@ -305,6 +314,68 @@ export function reviewCards(s: Store): Card[] {
       : (c.labels ?? []).some(l => l.toLowerCase().startsWith('review:')) || hasDeliv.has(c.id))
     .filter(c => verdictShown(verdictOf(c), s.delivVerdict))
     .sort((a, b) => (a.id - b.id) * dir);
+}
+
+/**
+ * 詳細表の列ソート用の比較キー。行の見た目から取り出し、sortReviewRows で並べ替える。
+ * colIndex は columnOrder の位置（-1 は列なし = 孤立行）。updatedAt が空なら updatedId で比べる。
+ */
+export interface ReviewSortRow {
+  title: string;
+  cardTitle: string;
+  col: string;
+  colIndex: number;
+  verdict: Verdict | null;
+  comment: string;
+  updatedAt: string;
+  updatedId: number;
+}
+
+const plainTitle = (s: string): string =>
+  String(s ?? '').replace(/<[^>]*>/g, '').replace(/\*\*|__|[*_`]/g, '').trim();
+
+/** 文字列比較: 空は昇順・降順どちらでも末尾へ。日本語は numeric で数字を数値として並べる。 */
+const textOrder = (a: string, b: string, dir: number): number => {
+  if (!a || !b) return a === b ? 0 : a ? -1 : 1;
+  return a.localeCompare(b, 'ja', { numeric: true }) * dir;
+};
+
+const verdictRank = (v: Verdict): number => VERDICTS.findIndex(x => x.label === v);
+
+/** 詳細表の行を列で並べ替える。未指定列は元順のコピー、同値は元の順（安定）を保つ。 */
+export function sortReviewRows<T extends ReviewSortRow>(
+  rows: readonly T[], col: DelivSortCol, dir: 'asc' | 'desc',
+): T[] {
+  if (!col) return [...rows];
+  const sign = dir === 'desc' ? -1 : 1;
+  const cmp = (a: T, b: T): number => {
+    switch (col) {
+      case 'title': return textOrder(plainTitle(a.title), plainTitle(b.title), sign);
+      case 'card': return textOrder(a.cardTitle, b.cardTitle, sign);
+      case 'col': {
+        const am = a.colIndex < 0, bm = b.colIndex < 0;
+        if (am || bm) return am === bm ? 0 : am ? 1 : -1;
+        return (a.colIndex - b.colIndex) * sign;
+      }
+      case 'verdict': {
+        if (a.verdict === null || b.verdict === null) return a.verdict === b.verdict ? 0 : a.verdict === null ? 1 : -1;
+        return (verdictRank(a.verdict) - verdictRank(b.verdict)) * sign;
+      }
+      case 'comment': return textOrder(a.comment, b.comment, sign);
+      case 'updated': {
+        if (a.updatedAt && b.updatedAt) {
+          const byTs = a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0;
+          return byTs * sign;
+        }
+        if (a.updatedAt || b.updatedAt) return a.updatedAt ? -1 : 1;
+        return (a.updatedId - b.updatedId) * sign;
+      }
+      default: return 0;
+    }
+  };
+  return rows.map((row, i) => ({ row, i }))
+    .sort((a, b) => cmp(a.row, b.row) || a.i - b.i)
+    .map(x => x.row);
 }
 
 /**

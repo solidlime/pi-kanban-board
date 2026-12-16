@@ -10,7 +10,7 @@ import {
 } from './api.js';
 import {
   STALE_DAYS_DEFAULT, clampDelivW, clampDelivH, clampDelivThumb, createStore, applySnapshot, upsertCard, resetBoard, setProjects, setMeta, vanishCard,
-  revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, VERDICTS, currentView, type CardKey, type DelivMode, type DelivVerdict, type Pane, type SavedView, type Store, type SearchHit,
+  revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, VERDICTS, DELIV_SORT_COLS, currentView, type CardKey, type DelivMode, type DelivSortCol, type DelivVerdict, type Pane, type SavedView, type Store, type SearchHit,
 } from './store.js';
 import { loopBarText, mount, renderView, showToast, type Verdict, type View } from './render.js';
 import { installKeys } from './keys.js';
@@ -29,6 +29,8 @@ const savedUi = readSavedUi();
 store.doneOpen = savedUi.doneOpen;
 store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
+store.delCol = savedUi.delCol;
+store.delColDir = savedUi.delColDir;
 store.delivFilter = savedUi.delivFilter;
 store.delivQuery = savedUi.delivQuery;
 store.delivVerdict = savedUi.delivVerdict;
@@ -68,8 +70,8 @@ function saveProject(slug: string | null): void {
  * value means the default. A key the UI no longer has (the old side-panel toggles) is ignored
  * rather than migrated: nothing reads it, so it costs one stale field in storage and no code.
  */
-function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined; delivFilter: string; delivVerdict: DelivVerdict; delivQuery: string; delivArchiveOnly: boolean; pane: Pane; view: SavedView } {
-  const none = { view: 'board' as const, doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '', delivVerdict: 'all' as const, delivQuery: '', delivArchiveOnly: false, pane: 'none' as const };
+function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delCol: DelivSortCol; delColDir: 'asc' | 'desc'; delivW: number; delivH: number | undefined; delivFilter: string; delivVerdict: DelivVerdict; delivQuery: string; delivArchiveOnly: boolean; pane: Pane; view: SavedView } {
+  const none = { view: 'board' as const, doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delCol: '' as const, delColDir: 'asc' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '', delivVerdict: 'all' as const, delivQuery: '', delivArchiveOnly: false, pane: 'none' as const };
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
     if (!raw || typeof raw !== 'object') return none;
@@ -79,6 +81,9 @@ function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' |
       staleDays: typeof o.staleDays === 'number' ? clampStale(o.staleDays) : STALE_DAYS_DEFAULT,
       // An unknown or missing value means the default, not the last of whatever was written.
       delSort: o.delSort === 'old' ? 'old' : 'new',
+      // 未知の列・欠落は列ソートなし（id 順）へ。
+      delCol: typeof o.delCol === 'string' && (DELIV_SORT_COLS as readonly string[]).includes(o.delCol) ? o.delCol as DelivSortCol : '',
+      delColDir: o.delColDir === 'desc' ? 'desc' : 'asc',
       // 非数も範囲外も clampDelivW が既定と 140..520 に落とす（Number 化が境界のデコード）。
       delivW: clampDelivW(Number(o.delivW)),
       // 非数は未設定のまま（undefined）: 0 や NaN を高さにすると帯が潰れる。
@@ -106,7 +111,7 @@ function saveUi(s: Store): void {
       delivW: clampDelivW(parseFloat(document.documentElement.style.getPropertyValue('--deliv-w') ?? '')),
       // 高さも同じ: 控えを別に持つと必ず片方だけ古くなる。未設定は undefined で JSON から落ちる。
       delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue('--deliv-h') ?? '')),
-      delivFilter: s.delivFilter, delivVerdict: s.delivVerdict, delivQuery: s.delivQuery, delivArchiveOnly: s.delivArchiveOnly, pane: s.pane,
+      delivFilter: s.delivFilter, delivVerdict: s.delivVerdict, delivQuery: s.delivQuery, delivArchiveOnly: s.delivArchiveOnly, pane: s.pane, delCol: s.delCol, delColDir: s.delColDir,
       view: currentView(s),
     }));
   } catch { /* private mode: the toggles just won't persist */ }
@@ -899,9 +904,16 @@ const view: View = mount(root, {
     saveUi(store);
     render();
   },
-  onToggleDelSort: () => {
+  onDelSort: sort => {
     // v1 と同じく保存してから描く: 次のリロードで戻らないように
-    store.delSort = store.delSort === 'old' ? 'new' : 'old';
+    store.delSort = sort;
+    store.delCol = '';
+    saveUi(store);
+    render();
+  },
+  onDelCol: col => {
+    if (store.delCol === col) store.delColDir = store.delColDir === 'asc' ? 'desc' : 'asc';
+    else { store.delCol = col; store.delColDir = 'asc'; }
     saveUi(store);
     render();
   },

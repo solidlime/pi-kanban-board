@@ -140,6 +140,7 @@ function parseKey(key) {
   const i = key.lastIndexOf("#");
   return { projectId: key.slice(0, i), id: Number(key.slice(i + 1)) };
 }
+var DELIV_SORT_COLS = ["title", "card", "col", "verdict", "comment", "updated"];
 function currentView(s) {
   if (s.overview) return "overview";
   if (s.graph) return "graph";
@@ -167,6 +168,8 @@ function createStore() {
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,
     delSort: "new",
+    delCol: "",
+    delColDir: "asc",
     gantt: false,
     ganttScale: "week",
     deliv: false,
@@ -296,6 +299,46 @@ function reviewCards(s) {
   const dir = s.delSort === "old" ? 1 : -1;
   const hasDeliv = new Set(s.deliverables.map((d) => d.cardId).filter((id) => id != null));
   return Object.values(s.cards).filter((c) => q ? (c.labels ?? []).some((l) => l.toLowerCase().includes(q)) : (c.labels ?? []).some((l) => l.toLowerCase().startsWith("review:")) || hasDeliv.has(c.id)).filter((c) => verdictShown(verdictOf(c), s.delivVerdict)).sort((a, b) => (a.id - b.id) * dir);
+}
+var plainTitle = (s) => String(s ?? "").replace(/<[^>]*>/g, "").replace(/\*\*|__|[*_`]/g, "").trim();
+var textOrder = (a, b, dir) => {
+  if (!a || !b) return a === b ? 0 : a ? -1 : 1;
+  return a.localeCompare(b, "ja", { numeric: true }) * dir;
+};
+var verdictRank = (v) => VERDICTS.findIndex((x) => x.label === v);
+function sortReviewRows(rows, col, dir) {
+  if (!col) return [...rows];
+  const sign = dir === "desc" ? -1 : 1;
+  const cmp = (a, b) => {
+    switch (col) {
+      case "title":
+        return textOrder(plainTitle(a.title), plainTitle(b.title), sign);
+      case "card":
+        return textOrder(a.cardTitle, b.cardTitle, sign);
+      case "col": {
+        const am = a.colIndex < 0, bm = b.colIndex < 0;
+        if (am || bm) return am === bm ? 0 : am ? 1 : -1;
+        return (a.colIndex - b.colIndex) * sign;
+      }
+      case "verdict": {
+        if (a.verdict === null || b.verdict === null) return a.verdict === b.verdict ? 0 : a.verdict === null ? 1 : -1;
+        return (verdictRank(a.verdict) - verdictRank(b.verdict)) * sign;
+      }
+      case "comment":
+        return textOrder(a.comment, b.comment, sign);
+      case "updated": {
+        if (a.updatedAt && b.updatedAt) {
+          const byTs = a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0;
+          return byTs * sign;
+        }
+        if (a.updatedAt || b.updatedAt) return a.updatedAt ? -1 : 1;
+        return (a.updatedId - b.updatedId) * sign;
+      }
+      default:
+        return 0;
+    }
+  };
+  return rows.map((row, i) => ({ row, i })).sort((a, b) => cmp(a.row, b.row) || a.i - b.i).map((x) => x.row);
 }
 function delivMatches(d, cardTitle, q) {
   const needle = q.trim().toLowerCase();
@@ -763,6 +806,14 @@ ${col} \xB7 ${range}${r.card.due ? ` \xB7 due ${r.card.due}` : ""}`;
 }
 
 // web/src/render.ts
+var RV_COLS = [
+  { col: "title", label: "\u6210\u679C\u7269" },
+  { col: "card", label: "\u5BFE\u8C61" },
+  { col: "col", label: "\u5DE5\u7A0B" },
+  { col: "verdict", label: "\u5224\u5B9A" },
+  { col: "comment", label: "\u30B3\u30E1\u30F3\u30C8" },
+  { col: "updated", label: "\u66F4\u65B0" }
+];
 function el3(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -1165,7 +1216,7 @@ function mount(root2, h) {
   delivQuery.addEventListener("input", () => h.onDelivQuery(delivQuery.value));
   const delivSort = el3("button", "rv-seg del-sort");
   delivSort.type = "button";
-  delivSort.addEventListener("click", () => h.onToggleDelSort());
+  delivSort.addEventListener("click", () => h.onDelSort(rvSort === "old" ? "new" : "old"));
   const modeTable = el3("button", "rv-seg", "\u8A73\u7D30");
   modeTable.type = "button";
   modeTable.title = "\u8868\u3067\u8868\u793A";
@@ -1212,7 +1263,19 @@ function mount(root2, h) {
   const delivTable = el3("table", "rv-table");
   const rvThead = el3("thead");
   const rvHrow = el3("tr");
-  for (const label of ["\u6210\u679C\u7269", "\u5BFE\u8C61", "\u5DE5\u7A0B", "\u5224\u5B9A", "\u30B3\u30E1\u30F3\u30C8", "\u66F4\u65B0"]) rvHrow.append(el3("th", void 0, label));
+  const delivHeads = {};
+  for (const { col, label } of RV_COLS) {
+    const th = el3("th");
+    th.setAttribute("aria-sort", "none");
+    const btn = el3("button", "rv-thbtn");
+    btn.type = "button";
+    const arrow = el3("span", "rv-arrow");
+    btn.append(label, arrow);
+    btn.addEventListener("click", () => h.onDelCol(col));
+    th.append(btn);
+    rvHrow.append(th);
+    delivHeads[col] = { th, arrow };
+  }
   rvThead.append(rvHrow);
   const delivBody = el3("tbody");
   delivTable.append(rvThead, delivBody);
@@ -1320,6 +1383,7 @@ function mount(root2, h) {
     delivCards,
     delivTable,
     delivBody,
+    delivHeads,
     delivSig: "",
     q,
     qres,
@@ -1647,6 +1711,7 @@ function focusRow(key, h) {
 }
 var rvPicked = null;
 var rvRows = /* @__PURE__ */ new Map();
+var rvSort = "new";
 function delivShowsCard(s, card, q) {
   const linked = previewFor(card, s.deliverables);
   const newest = linked.reduce((a, d) => !a || d.id > a.id ? d : a, null);
@@ -1683,9 +1748,17 @@ function renderReview(view2, s) {
   view2.delivSig = key;
   if (document.activeElement !== view2.delivFilter) view2.delivFilter.value = s.delivFilter;
   if (document.activeElement !== view2.delivQuery) view2.delivQuery.value = s.delivQuery;
+  rvSort = s.delSort;
   view2.delivSort.textContent = s.delSort === "old" ? "\u65E7\u2192\u65B0" : "\u65B0\u2192\u65E7";
   view2.delivSort.title = s.delSort === "old" ? "\u53E4\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u65B0\u3057\u3044\u9806\uFF09" : "\u65B0\u3057\u3044\u9806\uFF08\u30AF\u30EA\u30C3\u30AF\u3067\u53E4\u3044\u9806\uFF09";
   view2.delivSort.setAttribute("aria-pressed", String(s.delSort === "old"));
+  for (const { col } of RV_COLS) {
+    const head = view2.delivHeads[col];
+    const on = s.delCol === col;
+    const dir = s.delColDir === "desc" ? "descending" : "ascending";
+    head.th.setAttribute("aria-sort", on ? dir : "none");
+    head.arrow.textContent = on ? s.delColDir === "desc" ? "\u25BC" : "\u25B2" : "";
+  }
   const thumbs = s.delivMode === "thumb";
   const markMode = (b, on) => {
     b.classList.toggle("on", on);
@@ -1713,6 +1786,8 @@ function cheapKeyOf(s, cards) {
     s.delivVerdict,
     s.delivMode,
     s.delivQuery,
+    s.delCol,
+    s.delColDir,
     s.delivArchiveOnly,
     archived,
     cards.map((c) => [
@@ -1808,6 +1883,34 @@ function renderReviewCards(view2, s, cards, filter) {
     view2.delivCards.append(row);
   }
 }
+function cardSortRow(s, card) {
+  const linked = previewFor(card, s.deliverables);
+  trimArchived(s, linked);
+  const rep = linked.reduce((a, d) => !a || d.id > a.id ? d : a, null);
+  return {
+    title: rep?.title ?? card.title,
+    cardTitle: card.title,
+    col: s.columns[card.columnId]?.name ?? card.columnId,
+    colIndex: s.columnOrder.indexOf(card.columnId),
+    verdict: verdictOf(card),
+    comment: card.body ?? "",
+    updatedAt: rep ? rep.updatedAt ?? "" : card.updatedAt ?? "",
+    updatedId: rep?.id ?? card.id
+  };
+}
+function orphanSortRow(g) {
+  const d = g.newest;
+  return {
+    title: d.title,
+    cardTitle: "",
+    col: "",
+    colIndex: -1,
+    verdict: deliverableVerdictOf(d),
+    comment: String(d.meta?.comment ?? ""),
+    updatedAt: d.updatedAt ?? "",
+    updatedId: d.id
+  };
+}
 function renderReviewTable(view2, s, cards, filter) {
   view2.delivBody.textContent = "";
   rvRows = /* @__PURE__ */ new Map();
@@ -1820,22 +1923,30 @@ function renderReviewTable(view2, s, cards, filter) {
     view2.delivBody.append(tr);
     return;
   }
-  for (const card of cards) {
-    const key = cardKey(card.projectId, card.id);
-    const tr = el3("tr", "rv-row" + (rvPicked === key ? " picked" : ""));
-    tr.dataset.key = key;
-    tr.append(
-      delivCell(s, card),
-      whatCell(view2, s, card),
-      stageCell(s, card),
-      verdictCell(view2, card, key),
-      bodyCell(view2, card, key),
-      updatedCell(card)
-    );
-    rvRows.set(key, tr);
-    view2.delivBody.append(tr);
+  const rows = [
+    ...cards.map((card) => ({ ...cardSortRow(s, card), card })),
+    ...groups.map((group) => ({ ...orphanSortRow(group), group }))
+  ];
+  for (const row of sortReviewRows(rows, s.delCol, s.delColDir)) {
+    if (row.card) {
+      const card = row.card;
+      const key = cardKey(card.projectId, card.id);
+      const tr = el3("tr", "rv-row" + (rvPicked === key ? " picked" : ""));
+      tr.dataset.key = key;
+      tr.append(
+        delivCell(s, card),
+        whatCell(view2, s, card),
+        stageCell(s, card),
+        verdictCell(view2, card, key),
+        bodyCell(view2, card, key),
+        updatedCell(card)
+      );
+      rvRows.set(key, tr);
+      view2.delivBody.append(tr);
+    } else if (row.group) {
+      view2.delivBody.append(orphanRow(view2, s, row.group));
+    }
   }
-  for (const g of groups) view2.delivBody.append(orphanRow(view2, s, g));
 }
 function renderReviewThumbs(view2, s, cards, filter) {
   view2.delivThumbs.textContent = "";
@@ -3701,6 +3812,8 @@ var savedUi = readSavedUi();
 store.doneOpen = savedUi.doneOpen;
 store.staleDays = savedUi.staleDays;
 store.delSort = savedUi.delSort;
+store.delCol = savedUi.delCol;
+store.delColDir = savedUi.delColDir;
 store.delivFilter = savedUi.delivFilter;
 store.delivQuery = savedUi.delivQuery;
 store.delivVerdict = savedUi.delivVerdict;
@@ -3735,7 +3848,7 @@ function saveProject(slug) {
   }
 }
 function readSavedUi() {
-  const none = { view: "board", doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "", delivArchiveOnly: false, pane: "none" };
+  const none = { view: "board", doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delCol: "", delColDir: "asc", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "", delivArchiveOnly: false, pane: "none" };
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? "{}");
     if (!raw || typeof raw !== "object") return none;
@@ -3745,6 +3858,9 @@ function readSavedUi() {
       staleDays: typeof o.staleDays === "number" ? clampStale(o.staleDays) : STALE_DAYS_DEFAULT,
       // An unknown or missing value means the default, not the last of whatever was written.
       delSort: o.delSort === "old" ? "old" : "new",
+      // 未知の列・欠落は列ソートなし（id 順）へ。
+      delCol: typeof o.delCol === "string" && DELIV_SORT_COLS.includes(o.delCol) ? o.delCol : "",
+      delColDir: o.delColDir === "desc" ? "desc" : "asc",
       // 非数も範囲外も clampDelivW が既定と 140..520 に落とす（Number 化が境界のデコード）。
       delivW: clampDelivW(Number(o.delivW)),
       // 非数は未設定のまま（undefined）: 0 や NaN を高さにすると帯が潰れる。
@@ -3781,6 +3897,8 @@ function saveUi(s) {
       delivQuery: s.delivQuery,
       delivArchiveOnly: s.delivArchiveOnly,
       pane: s.pane,
+      delCol: s.delCol,
+      delColDir: s.delColDir,
       view: currentView(s)
     }));
   } catch {
@@ -4567,8 +4685,18 @@ var view = mount(root, {
     saveUi(store);
     render();
   },
-  onToggleDelSort: () => {
-    store.delSort = store.delSort === "old" ? "new" : "old";
+  onDelSort: (sort) => {
+    store.delSort = sort;
+    store.delCol = "";
+    saveUi(store);
+    render();
+  },
+  onDelCol: (col) => {
+    if (store.delCol === col) store.delColDir = store.delColDir === "asc" ? "desc" : "asc";
+    else {
+      store.delCol = col;
+      store.delColDir = "asc";
+    }
     saveUi(store);
     render();
   },

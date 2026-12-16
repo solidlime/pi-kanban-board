@@ -926,6 +926,27 @@ a.chip:hover {
   font-weight: 600;
   border-bottom: 1px solid var(--line);
 }
+.rv-thbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.rv-thbtn:hover {
+  color: var(--accent);
+}
+.rv-arrow {
+  font-size: 9px;
+  color: var(--muted);
+  line-height: 1;
+}
 .rv-table td {
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);

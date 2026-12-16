@@ -10,13 +10,23 @@ import { deliverableItems, kindOf, meanLuma, mediaBox, posterCandidates, sharedV
 import {
   acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed, staleDays,
   isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf, delivMatches,
-  isArchivedDeliverable, archiveShown,
-  verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivVerdict, type Pane, type Store, type Verdict,
+  isArchivedDeliverable, archiveShown, sortReviewRows,
+  verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivSortCol, type DelivVerdict, type Pane, type ReviewSortRow, type Store, type Verdict,
 } from './store.js';
 export type { Verdict } from './store.js';
 
 import { renderGantt, type GanttScale } from './gantt.js';
 
+
+/** 詳細表の列見出し。col は列ソートのキー、label は表示名。 */
+export const RV_COLS: { col: Exclude<DelivSortCol, ''>; label: string }[] = [
+  { col: 'title', label: '成果物' },
+  { col: 'card', label: '対象' },
+  { col: 'col', label: '工程' },
+  { col: 'verdict', label: '判定' },
+  { col: 'comment', label: 'コメント' },
+  { col: 'updated', label: '更新' },
+];
 
 export interface Handlers {
   onProject(slug: string): void;
@@ -39,8 +49,10 @@ export interface Handlers {
   onToggleDone(): void;
   /** How many days in DOING count as stalled; 0 turns the flag off. */
   onStaleDays(days: number): void;
-  /** 成果物パネルの並びを新↔旧で反転する（保存も呼び出し側で行う）。 */
-  onToggleDelSort(): void;
+  /** 成果物パネルの並びを新→旧 / 旧→新 に設定する（列ソートは解除。保存も呼び出し側）。 */
+  onDelSort(sort: 'new' | 'old'): void;
+  /** 詳細表の列ヘッダー押下。同じ列なら向きを反転、別の列なら昇順。 */
+  onDelCol(col: DelivSortCol): void;
   /** 判定フィルタ（すべて / 判定済 / 未判定）。並びは変えず、出すものだけを絞る。 */
   onDelivVerdict(v: DelivVerdict): void;
   /** アーカイブだけ表示の切替（保存も呼び出し側）。 */
@@ -170,6 +182,8 @@ export interface View {
   /** 成果物検索。組み直しても要素は 1 つのまま: 入力中のフォーカスとキャレットが残る。 */
   delivQuery: HTMLInputElement;
   delivSort: HTMLButtonElement;
+  /** 詳細表の列見出し。aria-sort と ▲/▼ を描き直すために参照を残す。 */
+  delivHeads: Record<string, { th: HTMLTableCellElement; arrow: HTMLElement }>;
   /** すべて / 判定済 / 未判定 の 3 ボタン。.on が今のフィルタ（並びには効かない）。 */
   delivVerdictSeg: Record<DelivVerdict, HTMLButtonElement>;
   delivArchiveBtn: HTMLButtonElement;
@@ -630,7 +644,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   delivQuery.addEventListener('input', () => h.onDelivQuery(delivQuery.value));
   const delivSort = el('button', 'rv-seg del-sort');
   delivSort.type = 'button';
-  delivSort.addEventListener('click', () => h.onToggleDelSort());
+  delivSort.addEventListener('click', () => h.onDelSort(rvSort === 'old' ? 'new' : 'old'));
   const modeTable = el('button', 'rv-seg', '詳細');
   modeTable.type = 'button';
   modeTable.title = '表で表示';
@@ -685,7 +699,19 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const delivTable = el('table', 'rv-table');
   const rvThead = el('thead');
   const rvHrow = el('tr');
-  for (const label of ['成果物', '対象', '工程', '判定', 'コメント', '更新']) rvHrow.append(el('th', undefined, label));
+  const delivHeads = {} as View['delivHeads'];
+  for (const { col, label } of RV_COLS) {
+    const th = el('th');
+    th.setAttribute('aria-sort', 'none');
+    const btn = el('button', 'rv-thbtn');
+    btn.type = 'button';
+    const arrow = el('span', 'rv-arrow');
+    btn.append(label, arrow);
+    btn.addEventListener('click', () => h.onDelCol(col));
+    th.append(btn);
+    rvHrow.append(th);
+    delivHeads[col] = { th, arrow };
+  }
   rvThead.append(rvHrow);
   const delivBody = el('tbody');
   delivTable.append(rvThead, delivBody);
@@ -752,7 +778,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
-    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivArchiveBtn: delivArchive, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivSig: '',
+    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivArchiveBtn: delivArchive, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivHeads, delivSig: '',
     q, qres, searchAllBtn, sideBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
@@ -1078,6 +1104,8 @@ function focusRow(key: CardKey, h: Handlers): HTMLElement {
 let rvPicked: CardKey | null = null;
 /** key -> 中央の行。左のクリックで中央を探すのに、セレクタの文字列化は使わない。 */
 let rvRows = new Map<CardKey, HTMLElement>();
+/** rv-bar の 新→旧/旧→新 を押した時の反転元。マウント時に store が無いので最後の描画値を覚える。 */
+let rvSort: 'new' | 'old' = 'new';
 
 /** 検索語がカード 1 枚に当たるか: カードのタイトル、または表に並ぶ成果物のどれか。 */
 function delivShowsCard(s: Store, card: Card, q: string): boolean {
@@ -1133,9 +1161,17 @@ function renderReview(view: View, s: Store): void {
   // 打っている最中は触らない: 書き戻すと 1 文字ごとにキャレットが飛ぶ。
   if (document.activeElement !== view.delivQuery) view.delivQuery.value = s.delivQuery;
   // 並びと表示の見出しも作り直さず、言葉だけ差し替える。
+  rvSort = s.delSort;
   view.delivSort.textContent = s.delSort === 'old' ? '旧→新' : '新→旧';
   view.delivSort.title = s.delSort === 'old' ? '古い順（クリックで新しい順）' : '新しい順（クリックで古い順）';
   view.delivSort.setAttribute('aria-pressed', String(s.delSort === 'old'));
+  for (const { col } of RV_COLS) {
+    const head = view.delivHeads[col];
+    const on = s.delCol === col;
+    const dir = s.delColDir === 'desc' ? 'descending' : 'ascending';
+    head.th.setAttribute('aria-sort', on ? dir : 'none');
+    head.arrow.textContent = on ? (s.delColDir === 'desc' ? '▼' : '▲') : '';
+  }
   const thumbs = s.delivMode === 'thumb';
   const markMode = (b: HTMLButtonElement, on: boolean): void => {
     b.classList.toggle('on', on);
@@ -1168,7 +1204,7 @@ export function cheapKeyOf(s: Store, cards: Card[]): string {
   // syncReview のまま（#76）。
   const archived = s.deliverables.filter(d => isArchivedDeliverable(d)).map(d => d.id).sort((a, b) => a - b);
   return JSON.stringify([
-    s.projectId, s.delivFilter, s.delSort, s.delivVerdict, s.delivMode, s.delivQuery, s.delivArchiveOnly,
+    s.projectId, s.delivFilter, s.delSort, s.delivVerdict, s.delivMode, s.delivQuery, s.delCol, s.delColDir, s.delivArchiveOnly,
     archived,
     cards.map(c => [c.id, c.title, c.columnId, c.ref ?? '',
       (c.labels ?? []).filter(l => !VERDICTS.some(v => v.label === l)),
@@ -1261,6 +1297,40 @@ function renderReviewCards(view: View, s: Store, cards: Card[], filter: string):
   }
 }
 
+interface ReviewTableRow extends ReviewSortRow { card?: Card; group?: OrphanGroup }
+
+/** カード行の比較キー。成果物は表示と同じ絞込後の最新版、無ければカード自身の値。 */
+function cardSortRow(s: Store, card: Card): ReviewSortRow {
+  const linked = previewFor(card, s.deliverables);
+  trimArchived(s, linked);
+  const rep = linked.reduce<Deliverable | null>((a, d) => (!a || d.id > a.id ? d : a), null);
+  return {
+    title: rep?.title ?? card.title,
+    cardTitle: card.title,
+    col: s.columns[card.columnId]?.name ?? card.columnId,
+    colIndex: s.columnOrder.indexOf(card.columnId),
+    verdict: verdictOf(card),
+    comment: card.body ?? '',
+    updatedAt: rep ? rep.updatedAt ?? '' : card.updatedAt ?? '',
+    updatedId: rep?.id ?? card.id,
+  };
+}
+
+/** 孤立グループ行の比較キー。代表（最新版）の値で比べ、対象と工程は空。 */
+function orphanSortRow(g: OrphanGroup): ReviewSortRow {
+  const d = g.newest;
+  return {
+    title: d.title,
+    cardTitle: '',
+    col: '',
+    colIndex: -1,
+    verdict: deliverableVerdictOf(d),
+    comment: String(d.meta?.comment ?? ''),
+    updatedAt: d.updatedAt ?? '',
+    updatedId: d.id,
+  };
+}
+
 function renderReviewTable(view: View, s: Store, cards: Card[], filter: string): void {
   view.delivBody.textContent = '';
   rvRows = new Map();
@@ -1273,19 +1343,27 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
     view.delivBody.append(tr);
     return;
   }
-  for (const card of cards) {
-    const key = cardKey(card.projectId, card.id);
-    const tr = el('tr', 'rv-row' + (rvPicked === key ? ' picked' : ''));
-    tr.dataset.key = key;
-    tr.append(
-      delivCell(s, card), whatCell(view, s, card), stageCell(s, card),
-      verdictCell(view, card, key), bodyCell(view, card, key), updatedCell(card),
-    );
-    rvRows.set(key, tr);
-    view.delivBody.append(tr);
+  // 元順はカード行（delSort 順）→孤立行（delSort 順）。列ソートは同じ値の同値順を保つ。
+  const rows: ReviewTableRow[] = [
+    ...cards.map(card => ({ ...cardSortRow(s, card), card })),
+    ...groups.map(group => ({ ...orphanSortRow(group), group })),
+  ];
+  for (const row of sortReviewRows(rows, s.delCol, s.delColDir)) {
+    if (row.card) {
+      const card = row.card;
+      const key = cardKey(card.projectId, card.id);
+      const tr = el('tr', 'rv-row' + (rvPicked === key ? ' picked' : ''));
+      tr.dataset.key = key;
+      tr.append(
+        delivCell(s, card), whatCell(view, s, card), stageCell(s, card),
+        verdictCell(view, card, key), bodyCell(view, card, key), updatedCell(card),
+      );
+      rvRows.set(key, tr);
+      view.delivBody.append(tr);
+    } else if (row.group) {
+      view.delivBody.append(orphanRow(view, s, row.group));
+    }
   }
-  // カード行の後ろに孤立成果物（グループ最新）を 1 行ずつ。カードが 1 枚も無くても孤立分は消さない。
-  for (const g of groups) view.delivBody.append(orphanRow(view, s, g));
 }
 
 /**

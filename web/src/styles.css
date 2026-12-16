@@ -209,6 +209,10 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-empty-cell{padding:14px 10px;color:var(--muted);font-size:12px}
 .rv-table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
 .rv-table th{position:sticky;top:0;z-index:1;background:var(--card);padding:8px 10px;text-align:left;white-space:nowrap;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line)}
+/** 列見出しはボタン: 見た目は従来の th のまま、hover だけで押せることを示す。 */
+.rv-thbtn{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:transparent;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer}
+.rv-thbtn:hover{color:var(--accent)}
+.rv-arrow{font-size:9px;color:var(--muted);line-height:1}
 .rv-table td{padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 .rv-table tbody tr:hover{background:var(--card-2)}
 .rv-table tr.picked td{background:var(--card-2)}

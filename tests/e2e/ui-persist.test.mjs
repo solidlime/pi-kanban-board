@@ -51,7 +51,7 @@ test("a stored panels key from the old UI is ignored, not restored", () => {
 
 test("every write path saves, not just the toggle buttons", () => {
   assert.match(app, /onToggleDone: \(\) => \{[\s\S]*?saveUi\(store\);/, "onToggleDone saves the fold");
-  assert.match(app, /store\.delSort = store\.delSort === 'old' \? 'new' : 'old';\s*saveUi\(store\);/, "the sort saves before it draws");
+  assert.match(app, /onDelSort: sort => \{[\s\S]{0,120}saveUi\(store\);/, "the sort saves before it draws");
 });
 
 test("a broken or denied store falls back to closed instead of throwing", () => {
@@ -65,6 +65,22 @@ test("成果物の並びも同じキーに乗り、壊れた値は既定に戻�
   assert.match(store, /delSort: 'new',/, "既定は新→旧");
   assert.match(app, /delSort: o\.delSort === 'old' \? 'old' : 'new'/, "an unknown value is the default, not the last one");
   assert.match(app, /store\.delSort = savedUi\.delSort;/, "restored at module scope, before the first render");
+});
+
+// #98: 詳細表の列ソートも kb.v2.ui に残り、rv-bar の新→旧/旧→新で解除される。
+test("列ソートは保存・復元され、未知の列は既定 '' に落ち、delSort で解除される", () => {
+  assert.match(store, /export type DelivSortCol = '' \| 'title' \| 'card' \| 'col' \| 'verdict' \| 'comment' \| 'updated';/);
+  assert.match(store, /delCol: '', delColDir: 'asc',/, "既定は列ソートなし・昇順");
+  assert.match(app, /delCol: s\.delCol, delColDir: s\.delColDir,/, "saveUi writes the column sort");
+  assert.match(app, /store\.delCol = savedUi\.delCol;/);
+  assert.match(app, /store\.delColDir = savedUi\.delColDir;/);
+  assert.match(app, /delCol: typeof o\.delCol === 'string' && \(DELIV_SORT_COLS as readonly string\[\]\)\.includes\(o\.delCol\) \? o\.delCol as DelivSortCol : '',/,
+    "unknown or missing columns fall back to no column sort");
+  assert.match(app, /delColDir: o\.delColDir === 'desc' \? 'desc' : 'asc',/);
+  assert.match(app, /onDelSort: sort => \{[\s\S]{0,140}store\.delSort = sort;\s*store\.delCol = '';\s*saveUi\(store\);\s*render\(\);\s*\},/,
+    "rv-bar sort clears the column sort");
+  assert.match(app, /onDelCol: col => \{[\s\S]{0,240}saveUi\(store\);\s*render\(\);\s*\},/,
+    "column header click saves before drawing");
 });
 
 test("ヘッダーの その他 は無い: 全ボタンが常時 2 行目に並ぶ", () => {
@@ -275,7 +291,8 @@ test("基底の高さ 46px はセルのサムネに効かせない（セルは�
 
 // #50: 詳細表の孤立行はカード行の後ろに並び、グループの並びも delSort に従う。
 test("詳細表の孤立行はカード行の後ろに並び、グループの並びも delSort に従う", () => {
-  assert.match(render, /for \(const g of groups\) view\.delivBody\.append\(orphanRow\(view, s, g\)\);/, "orphan rows come last");
+  assert.match(render, /else if \(row\.group\) \{\s*view\.delivBody\.append\(orphanRow\(view, s, row\.group\)\);/, "orphan rows come last");
+  assert.match(render, /\.\.\.cards\.map\(card => \(\{ \.\.\.cardSortRow\(s, card\), card \}\)\),\s*\.\.\.groups\.map\(group => \(\{ \.\.\.orphanSortRow\(group\), group \}\)\),/, "cards precede orphan groups");
   assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)[\s\S]{0,300}\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups keep the newest-verdict filter, then order by newest id in the stored direction");
   const orphanFns = render.slice(render.indexOf("function orphanDeliverables"), render.indexOf("function versBadge"));
   assert.equal(orphanFns.split("const dir = s.delSort === 'old' ? 1 : -1;").length - 1, 2, "the orphan list and the group list both follow the stored direction");
