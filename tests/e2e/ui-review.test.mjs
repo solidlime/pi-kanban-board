@@ -59,7 +59,7 @@ test("判定ワードは 通過 / 要修正 / 確定 / 中止 の順（旧 合�
 
   assert.match(render, /' · 通過 ' \+ tally\.pass \+ ' \/ 要修正 ' \+ tally\.retake \+ ' \/ 確定 ' \+ tally\.final \+ ' \/ 中止 ' \+ tally\.abort/,
     "左ペインの件数も同じ 4 語");
-  for (const old of ['合格', 'リテイク', '保留']) assert.ok(!render.includes(old), '旧ワード ' + old + ' は残さない');
+  for (const old of ['合格', 'リテイク', '保留']) assert.ok(!render.includes(old), `旧ワード ${old} は残さない`);
   assert.match(css, /\.rv-seg\.on\.final\{/, "確定 の色分けを足す");
   assert.match(css, /\.rv-dot\.final\{/);
   assert.match(css, /\.rv-dot\.abort\{background:var\(--muted\)\}/, "中止 の点は控えめに");
@@ -77,12 +77,12 @@ test("選択中の判定は判定ごとに背景・枠・文字を出し分け�
     abort: ["--sunken", "--muted", "--muted"],
   };
   for (const [v, [bg, border, color]] of Object.entries(tint)) {
-    const rule = css.split("\n").find(l => l.startsWith(".rv-seg.on." + v + "{"));
-    assert.ok(rule, ".rv-seg.on." + v + " の指定が無い（未選択と見分けられない）");
-    assert.ok(css.indexOf(rule) > css.indexOf(".rv-seg.on{"), ".rv-seg.on." + v + " は共通指定より後（上書きする位置）に置く");
-    assert.ok(rule.includes("background:var(" + bg + ")"), v + " の背景は " + bg);
-    assert.ok(rule.includes("border-color:var(" + border + ")"), v + " の枠は " + border);
-    assert.ok(rule.includes("color:var(" + color + ")"), v + " の文字は " + color);
+    const rule = css.split("\n").find(l => l.startsWith(`.rv-seg.on.${v}{`));
+    assert.ok(rule, `.rv-seg.on.${v} の指定が無い（未選択と見分けられない）`);
+    assert.ok(css.indexOf(rule) > css.indexOf(".rv-seg.on{"), `.rv-seg.on.${v} は共通指定より後（上書きする位置）に置く`);
+    assert.ok(rule.includes(`background:var(${bg})`), `${v} の背景は ${bg}`);
+    assert.ok(rule.includes(`border-color:var(${border})`), `${v} の枠は ${border}`);
+    assert.ok(rule.includes(`color:var(${color})`), `${v} の文字は ${color}`);
   }
 });
 
