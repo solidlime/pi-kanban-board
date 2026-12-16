@@ -3083,6 +3083,22 @@ function mountDetail(root2, h) {
   const body = el4("textarea", "f-body");
   body.rows = 7;
   body.placeholder = "\u30E1\u30E2\u30FB\u53D7\u3051\u5165\u308C\u6761\u4EF6\uFF08- [ ] \u9805\u76EE\uFF09";
+  const handover = el4("textarea", "f-body");
+  handover.rows = 4;
+  handover.placeholder = "\u6B21\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u3078\u306E\u5F15\u304D\u7D99\u304E\u2026";
+  handover.dataset.saved = "";
+  const commitHandover = () => {
+    if (!key || handover.value === handover.dataset.saved) return;
+    handover.dataset.saved = handover.value;
+    h.onSaveHandover(key, handover.value);
+  };
+  handover.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      commitHandover();
+    }
+  });
+  handover.addEventListener("blur", commitHandover);
   const accHint = el4("div", "acc-hint");
   const sessionPick = el4("input", "f-session");
   sessionPick.placeholder = "\u7A7A\u306A\u3089\u65B0\u898F\u30BB\u30C3\u30B7\u30E7\u30F3";
@@ -3097,7 +3113,8 @@ function mountDetail(root2, h) {
     field("\u671F\u9650", dueBox),
     field("\u30D6\u30ED\u30C3\u30AF\u7406\u7531", blocked),
     field("\u30BB\u30C3\u30B7\u30E7\u30F3", sessionPick),
-    field("\u672C\u6587", body)
+    field("\u672C\u6587", body),
+    field("\u5F15\u304D\u7D99\u304E\u30E1\u30E2", handover)
   );
   grid.append(accHint, sessionOpts);
   const depSec = el4("section", "d-sec");
@@ -3239,7 +3256,8 @@ function mountDetail(root2, h) {
         sessions,
         () => h.notify("\u305D\u306E\u540D\u524D\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306F\u7121\u3044\u3002\u65B0\u898F\u30BB\u30C3\u30B7\u30E7\u30F3\u3068\u3057\u3066\u8D77\u52D5\u3059\u308B")
       ),
-      body: body.value
+      body: body.value,
+      handover: handover.value
     };
     void h.onSave(key, patch).then((ok) => {
       if (ok) {
@@ -3276,6 +3294,8 @@ function mountDetail(root2, h) {
     due.value = card.due ?? "";
     blocked.value = card.blockedReason ?? "";
     body.value = card.body ?? "";
+    handover.value = card.handover ?? "";
+    handover.dataset.saved = handover.value;
     sessions = [];
     sessionOpts.replaceChildren();
     sessionPick.value = card.sessionId?.slice(0, 8) ?? "";
@@ -3482,7 +3502,7 @@ function mountDetail(root2, h) {
         return;
       }
       if (snapshot && snapshot.version !== card.version) {
-        const dirty = title.value !== snapshot.title || body.value !== (snapshot.body ?? "") || prio.value !== String(snapshot.priority) || owner.value !== (snapshot.owner ?? "") || due.value !== (snapshot.due ?? "") || blocked.value !== (snapshot.blockedReason ?? "") || sessionPick.value !== sessionLabel(snapshot, sessions);
+        const dirty = title.value !== snapshot.title || body.value !== (snapshot.body ?? "") || handover.value !== (snapshot.handover ?? "") || prio.value !== String(snapshot.priority) || owner.value !== (snapshot.owner ?? "") || due.value !== (snapshot.due ?? "") || blocked.value !== (snapshot.blockedReason ?? "") || sessionPick.value !== sessionLabel(snapshot, sessions);
         if (!dirty) {
           title.value = card.title;
           prio.value = String(card.priority);
@@ -3490,6 +3510,8 @@ function mountDetail(root2, h) {
           due.value = card.due ?? "";
           blocked.value = card.blockedReason ?? "";
           body.value = card.body ?? "";
+          handover.value = card.handover ?? "";
+          handover.dataset.saved = handover.value;
           sessionPick.value = sessionLabel(card, sessions);
         }
         snapshot = card;
@@ -4492,6 +4514,17 @@ var view = mount(root, {
 });
 var detail = mountDetail(root, {
   onSave: doSave,
+  onSaveHandover: (key, handover) => {
+    void afterCardSave(key, async () => {
+      const cur = cardOf(key);
+      if (!cur) {
+        await loadBoard();
+        return;
+      }
+      if ((cur.card.handover ?? "") === handover) return;
+      await doSave(key, { handover });
+    });
+  },
   onAddDep: doAddDep,
   onRemoveDep: (projectId, from, to, type) => doRemoveDep(projectId, from, to, type),
   onAddDeliverable: doAddDeliverable,

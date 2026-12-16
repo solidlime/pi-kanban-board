@@ -64,6 +64,14 @@ export function assertBody(v: unknown): string {
   return s;
 }
 
+export function assertHandover(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string") throw invalid("handover must be a string", { field: "handover" });
+  const s = v.trim();
+  if (s.length > BODY_MAX) throw invalid(`handover is longer than ${BODY_MAX} characters`, { length: s.length });
+  return s;
+}
+
 export function assertPriority(v: unknown): number {
   if (typeof v !== "number" || !Number.isInteger(v)) throw invalid(`priority must be an integer ${PRIORITY_MIN}..${PRIORITY_MAX}`, { priority: v });
   if (v < PRIORITY_MIN || v > PRIORITY_MAX) throw invalid(`priority must be an integer ${PRIORITY_MIN}..${PRIORITY_MAX}`, { priority: v });

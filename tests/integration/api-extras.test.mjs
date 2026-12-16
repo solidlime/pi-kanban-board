@@ -56,10 +56,10 @@ async function server(t, startOpts = {}) {
   return { run, base, home, call, upload, getBytes, getText };
 }
 
-test("meta advertises the new capabilities and schema v4", async (t) => {
+test("meta advertises the new capabilities and schema v5", async (t) => {
   const { call } = await server(t);
   const meta = (await call("GET", "/api/meta")).data;
-  assert.equal(meta.schemaVersion, 4);
+  assert.equal(meta.schemaVersion, 5);
   for (const cap of ["columns.update", "views", "templates", "attachments", "search", "notifications", "graph", "overview", "loop"]) {
     assert.ok(meta.capabilities.includes(cap), `missing capability ${cap}`);
   }
@@ -737,4 +737,19 @@ test("the loop route reports the wakes this process believes are running", async
   // The wake here is a spy, so no child was spawned and nothing is running. Format is what is
   // asserted above; the entries themselves are covered by tests/unit/agent-driver.test.mjs.
   assert.deepEqual(loop.running.filter((e) => e.projectId === "diag"), []);
+});
+
+test("cards: handover round-trips through create and patch", async (t) => {
+  const { call } = await server(t);
+  await call("POST", "/api/projects", { slug: "ho" });
+  const c = await call("POST", "/api/cards", { project: "ho", columnId: "todo", title: "t", handover: "  first  " });
+  assert.equal(c.status, 201);
+  assert.equal(c.data.card.handover, "first");
+  const p = await call("PATCH", `/api/cards/ho/${c.data.card.id}`, { handover: "second", version: c.data.card.version });
+  assert.equal(p.status, 200);
+  assert.equal(p.data.card.handover, "second");
+  const cards = (await call("GET", "/api/cards?project=ho")).data.cards;
+  assert.equal(cards.find((x) => x.id === c.data.card.id).handover, "second");
+  const bad = await call("PATCH", `/api/cards/ho/${c.data.card.id}`, { handover: 123, version: p.data.card.version });
+  assert.equal(bad.status, 422);
 });

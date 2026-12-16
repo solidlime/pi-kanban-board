@@ -87,7 +87,7 @@ test("#90 ツール説明は存在しない session ボードを案内しない�
 
 test("#90 すべてのパラメータに description がある", () => {
 	const blocks = paramBlocks();
-	assert.equal(blocks.length, 12, `パラメータが ${blocks.length} 個（切り出しが壊れている）`);
+	assert.equal(blocks.length, 13, `パラメータが ${blocks.length} 個（切り出しが壊れている）`);
 	for (const { name, body } of blocks) assert.ok(body.includes("description:"), `${name} に description が無い`);
 });
 

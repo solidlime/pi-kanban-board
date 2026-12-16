@@ -44,7 +44,7 @@ import { readSessions } from "../core/sessions.js";
 import { clampSearchLimit, compareScored, searchBoardScored, type ScoredHit } from "../core/search.js";
 import { parseQuickAdd } from "../core/quickadd.js";
 import {
-  assertBody, assertBlockedReason, assertColumnId, assertDue, assertEstimate, assertId, assertLabels,
+  assertBody, assertBlockedReason, assertColumnId, assertDue, assertEstimate, assertHandover, assertId, assertLabels,
   assertName, assertOwner, assertPriority, assertSlug, assertTitle, assertVersion, LABEL_MAX,
 } from "../core/validation.js";
 import { hubFor } from "./stream.js";
@@ -517,6 +517,7 @@ async function postCard(ctx: Ctx): Promise<void> {
     columnId,
     title: assertTitle(quick === null ? body.title : quick.title),
     body: assertBody(body.body),
+    handover: assertHandover(body.handover),
     priority: body.priority === undefined ? 0 : assertPriority(body.priority),
     owner: assertOwner(body.owner),
     due: assertDue(quick?.due ?? body.due),
@@ -540,6 +541,7 @@ async function patchCard(ctx: Ctx, m: RegExpExecArray): Promise<void> {
   const patch: UpdateCardPatch = {};
   if ("title" in body) patch.title = assertTitle(body.title);
   if ("body" in body) patch.body = assertBody(body.body);
+  if ("handover" in body) patch.handover = assertHandover(body.handover);
   if ("priority" in body) patch.priority = assertPriority(body.priority);
   if ("labels" in body) patch.labels = assertLabels(body.labels);
   if ("owner" in body) patch.owner = assertOwner(body.owner);

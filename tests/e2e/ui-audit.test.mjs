@@ -215,3 +215,15 @@ test("#79 証跡ボタンと隠し file input、accept、change でアップロ�
     "the existing error path surfaces failures");
   assert.match(app, /onUploadEvidence: \(key, file\) => doUploadEvidence\(key, file\),/);
 });
+
+// #80: card detail handover memo (separate from body, saved via the same patch path as comments).
+test("#80 引き継ぎメモの textarea と blur/Enter 保存の配線", () => {
+  assert.match(detail, /const handover = el\('textarea', 'f-body'\);/);
+  assert.match(detail, /handover\.rows = 4;/);
+  assert.match(detail, /handover\.placeholder = '次のセッションへの引き継ぎ…';/);
+  assert.match(detail, /field\('引き継ぎメモ', handover\)/);
+  assert.match(detail, /handover\.addEventListener\('blur', commitHandover\);/);
+  assert.match(detail, /h\.onSaveHandover\(key, handover\.value\)/);
+  assert.match(detail, /if \(!key \|\| handover\.value === handover\.dataset\.saved\) return;/);
+  assert.match(app, /onSaveHandover: \(key, handover\) => \{[\s\S]*?doSave\(key, \{ handover \}\)/);
+});

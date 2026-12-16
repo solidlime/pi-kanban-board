@@ -52,6 +52,7 @@ test("addCard: defaults for an unspecified card", () => {
   const card = withCard().value;
   assert.equal(card.priority, 0);
   assert.equal(card.body, "");
+  assert.equal(card.handover, "");
   assert.deepEqual(card.labels, []);
   assert.equal(card.owner, null);
   assert.equal(card.due, null);
@@ -234,4 +235,16 @@ test("acceptance: appendAcceptance keeps a single blank line before the list", (
   assert.equal(core.appendAcceptance(undefined, "first"), "- [ ] first");
   assert.equal(core.appendAcceptance("body\n\n", { text: "next", done: true }), "body\n- [x] next");
   assert.equal(core.parseAcceptance(core.appendAcceptance("x", "y")).length, 1);
+});
+
+test("handover: trimmed on create and patch, bumping version and carrying SSE changed keys", () => {
+  const { state, value: card } = withCard("c", { handover: "  next  " });
+  assert.equal(card.handover, "next");
+  assert.equal(card.body, "");
+  const res = core.patchCardIn(state, 1, { handover: "  memo  " }, { now: T1 });
+  assert.equal(res.value.handover, "memo");
+  assert.equal(res.value.version, 2);
+  assert.equal(res.events.length, 1);
+  assert.deepEqual(res.events[0].payload.changed, ["handover"]);
+  assert.throws(() => core.addCard(freshBoard(), { title: "x", handover: "a".repeat(200001) }), (err) => err.code === "VALIDATION");
 });

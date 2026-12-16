@@ -114,6 +114,8 @@ type Card = {
 	sessionId?: string;
 	/** #20: 7-40 lowercase hex naming the commit this card is about. */
 	commit?: string;
+	/** #80: 次のセッションへ引き継ぐメモ（本文とは別フィールド）. */
+	handover?: string;
 	due?: string;
 	estimate?: number;
 	blocks?: number[];
@@ -6927,6 +6929,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 			// #20: conversation tags. "" clears either one; commit must be 7-40 hex.
 			session: Type.Optional(Type.String({ description: "Conversation tag on a card ([A-Za-z0-9._:@-]). \"\" clears it." })),
 			commit: Type.Optional(Type.String({ description: "Commit sha, 7-40 hex, stored lowercase. \"\" clears it." })),
+			handover: Type.Optional(Type.String({ description: "Handover memo for the next session. \"\" clears it." })),
 			// #22: comma-separated. Allowed: bug, feature, chore, 調査. "" clears.
 			labels: Type.Optional(Type.String({ description: "Comma-separated labels. Allowed: bug, feature, chore, 調査. \"\" clears it." })),
 			// img: a local image path. Absolute, or ~/ prefixed. Copied, not referenced.
@@ -7032,6 +7035,7 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 						if (project !== "") card.project = project;
 						if (sessionId !== "") card.sessionId = sessionId;
 						if (commit !== "") card.commit = commit;
+						if (params.handover !== undefined && params.handover.trim() !== "") card.handover = params.handover.trim();
 						if (labels.length > 0) card.labels = labels;
 						fb.cards.push(card);
 						added = card;
@@ -7074,8 +7078,8 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 					if (params.id === undefined) return fail("edit requires id");
 					const text = (params.text ?? "").trim();
 					// project/session/commit alone is a valid edit (relabeling a card without touching its text).
-					if (text.length === 0 && params.project === undefined && params.session === undefined && params.commit === undefined && params.labels === undefined)
-						return fail("edit requires text, project, session, commit or labels");
+					if (text.length === 0 && params.project === undefined && params.session === undefined && params.commit === undefined && params.labels === undefined && params.handover === undefined)
+						return fail("edit requires text, project, session, commit, labels or handover");
 					const proj = params.project === undefined ? undefined : normalizeProject(params.project);
 					// Validate before mutating: a failed edit must not report text that was never saved.
 					if (proj === "" && params.project !== undefined && params.project !== "") return fail("project must match [A-Za-z0-9._-]");
@@ -7111,6 +7115,11 @@ export default function kanbanExtension(pi: ExtensionAPI) {
 						if (labs !== undefined) {
 							if (labs.length === 0) delete live.labels;
 							else live.labels = labs;
+						}
+						if (params.handover !== undefined) {
+							const h = params.handover.trim();
+							if (h === "") delete live.handover;
+							else live.handover = h;
 						}
 						edited = live;
 					});

@@ -45,7 +45,7 @@ function assertWip(db: Db, projectId: ProjectId, columnId: string, excludeCardId
 interface ProjectRow { project_id: string; slug: string; name: string; settings_json: string; created_at: string; updated_at: string }
 interface ColumnRow { project_id: string; id: string; name: string; kind: string; ord: number; wip_limit: number | null }
 interface CardRow {
-  project_id: string; id: number; column_id: string; title: string; body: string; priority: number;
+  project_id: string; id: number; column_id: string; title: string; body: string; handover: string; priority: number;
   owner: string | null; due: string | null; estimate: number | null; blocked_reason: string | null;
   labels_json: string; session_id: string | null; commit_sha: string | null; ref: string | null;
   created_at: string; updated_at: string; moved_at: string; closed_at: string | null; version: number;
@@ -74,7 +74,7 @@ const toColumn = (r: ColumnRow): ColumnDef => ({
 });
 
 const toCard = (r: CardRow): Card => ({
-  projectId: r.project_id, id: Number(r.id), columnId: r.column_id, title: r.title, body: r.body,
+  projectId: r.project_id, id: Number(r.id), columnId: r.column_id, title: r.title, body: r.body, handover: r.handover ?? "",
   priority: Number(r.priority), owner: r.owner, due: r.due, estimate: r.estimate === null ? null : Number(r.estimate),
   blockedReason: r.blocked_reason,
   // 旧判定 hold（= 保留）は 3 語から外れた: 読み込みで落とす（行は書き換えない）。
@@ -281,6 +281,7 @@ export interface CreateCardInput {
   columnId: string;
   title: string;
   body?: string;
+  handover?: string;
   priority?: number;
   owner?: string | null;
   due?: string | null;
@@ -301,10 +302,10 @@ export function createCard(db: Db, input: CreateCardInput, actor = "system"): Ca
     const id = nextId(db, input.projectId, "card");
     const at = nowIso();
     run(db,
-      `INSERT INTO card (project_id, id, column_id, title, body, priority, owner, due, estimate, blocked_reason,
+      `INSERT INTO card (project_id, id, column_id, title, body, handover, priority, owner, due, estimate, blocked_reason,
         labels_json, session_id, commit_sha, ref, created_at, updated_at, moved_at, closed_at, version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-      input.projectId, id, input.columnId, input.title, input.body ?? "", Math.trunc(input.priority ?? 0),
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      input.projectId, id, input.columnId, input.title, input.body ?? "", input.handover ?? "", Math.trunc(input.priority ?? 0),
       input.owner ?? null, input.due ?? null, input.estimate ?? null, input.blockedReason ?? null,
       JSON.stringify(input.labels ?? []), input.sessionId ?? null, input.commit ?? null, input.ref ?? null,
       at, at, at, col.kind === "done" ? at : null);
@@ -341,7 +342,7 @@ function checkVersion(cur: Card, expected?: number): void {
 }
 
 export interface UpdateCardPatch {
-  title?: string; body?: string; priority?: number; owner?: string | null; due?: string | null;
+  title?: string; body?: string; handover?: string; priority?: number; owner?: string | null; due?: string | null;
   estimate?: number | null; blockedReason?: string | null; labels?: string[];
   sessionId?: string | null; commit?: string | null; ref?: string | null;
 }
@@ -364,10 +365,10 @@ export function updateCard(db: Db, projectId: ProjectId, id: EntityId, patch: Up
     const bump = opts.touch !== false;
     const at = nowIso();
     run(db,
-      `UPDATE card SET title = ?, body = ?, priority = ?, owner = ?, due = ?, estimate = ?, blocked_reason = ?,
+      `UPDATE card SET title = ?, body = ?, handover = ?, priority = ?, owner = ?, due = ?, estimate = ?, blocked_reason = ?,
         labels_json = ?, session_id = ?, commit_sha = ?, ref = ?, updated_at = ?, version = version + ?
        WHERE project_id = ? AND id = ?`,
-      patch.title ?? cur.title, patch.body ?? cur.body ?? "", Math.trunc(patch.priority ?? cur.priority),
+      patch.title ?? cur.title, patch.body ?? cur.body ?? "", patch.handover ?? cur.handover ?? "", Math.trunc(patch.priority ?? cur.priority),
       patch.owner === undefined ? (cur.owner ?? null) : patch.owner,
       patch.due === undefined ? (cur.due ?? null) : patch.due,
       patch.estimate === undefined ? (cur.estimate ?? null) : patch.estimate,

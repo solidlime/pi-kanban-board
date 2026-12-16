@@ -13,7 +13,7 @@ export interface ColumnDef {
 }
 
 export interface Card {
-  projectId: ProjectId; id: EntityId; columnId: string; title: string; body?: string;
+  projectId: ProjectId; id: EntityId; columnId: string; title: string; body?: string; handover: string;
   priority: number; owner?: string | null; due?: string | null; estimate?: number | null;
   blockedReason?: string | null; acceptance?: string[]; labels?: string[];
   sessionId?: string | null; commit?: string | null;

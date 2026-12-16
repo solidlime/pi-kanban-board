@@ -5,13 +5,14 @@ import type { Card, ColumnDef } from "../shared/dto.js";
 import type { EntityId, ProjectId } from "../shared/ids.js";
 import { isAcceptanceComplete } from "./acceptance.js";
 import {
-  assertBlockedReason, assertBody, assertDue, assertEstimate, assertId, assertLabels, assertOwner,
+  assertBlockedReason, assertBody, assertDue, assertEstimate, assertHandover, assertId, assertLabels, assertOwner,
   assertPriority, assertTitle, assertVersion, DEFAULT_PRIORITY, domainError, isoAt, type At,
 } from "./validation.js";
 
 export interface CreateCardInput {
   title: string;
   body?: string;
+  handover?: string;
   priority?: number;
   owner?: string | null;
   due?: string | null;
@@ -32,6 +33,7 @@ export function createCard(projectId: ProjectId, id: EntityId, columnId: string,
     columnId,
     title: assertTitle(input.title),
     body: assertBody(input.body),
+    handover: assertHandover(input.handover),
     priority: input.priority === undefined ? DEFAULT_PRIORITY : assertPriority(input.priority),
     owner: assertOwner(input.owner),
     due: assertDue(input.due),
@@ -51,6 +53,7 @@ export function createCard(projectId: ProjectId, id: EntityId, columnId: string,
 export interface CardPatch {
   title?: string;
   body?: string;
+  handover?: string;
   priority?: number;
   owner?: string | null;
   due?: string | null;
@@ -80,6 +83,7 @@ export function patchCard(card: Card, patch: CardPatch, opts: { now?: At; versio
 
   if (patch.title !== undefined) set("title", assertTitle(patch.title));
   if (patch.body !== undefined) set("body", assertBody(patch.body));
+  if (patch.handover !== undefined) set("handover", assertHandover(patch.handover));
   if (patch.priority !== undefined) set("priority", assertPriority(patch.priority));
   if (patch.owner !== undefined) set("owner", assertOwner(patch.owner));
   if (patch.due !== undefined) set("due", assertDue(patch.due));

@@ -27,13 +27,14 @@ test("migrations 3+4: a v2 database with rows upgrades in place, and re-running 
   assert.deepEqual(P.migrate(db, 2).applied, [1, 2]);
   assert.equal(P.tableExists(db, "card_lock"), false);
   const project = P.createProject(db, { slug: "legacy" });
-  const card = P.createCard(db, { projectId: project.projectId, columnId: "todo", title: "kept" });
+  P.run(db, "INSERT INTO card (project_id, id, column_id, title, body, priority, labels_json, created_at, updated_at, moved_at, version) VALUES (?, 1, ?, ?, '', 0, '[]', ?, ?, ?, 1)", "legacy", "todo", "kept", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z");
+  const card = { id: 1 };
 
-  assert.deepEqual(P.migrate(db).applied, [3, 4], "only the new versions run");
-  assert.equal(P.schemaVersion(db), 4);
+  assert.deepEqual(P.migrate(db).applied, [3, 4, 5], "only the new versions run");
+  assert.equal(P.schemaVersion(db), 5);
   assert.equal(P.tableExists(db, "card_lock"), true);
   assert.deepEqual(P.migrate(db).applied, []);
-  assert.equal(P.schemaVersion(db), 4);
+  assert.equal(P.schemaVersion(db), 5);
   assert.equal(P.getCard(db, project.projectId, card.id).title, "kept", "existing rows survive");
   assert.deepEqual(L.listLocks(db, project.projectId), []);
 });

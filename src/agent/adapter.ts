@@ -22,7 +22,7 @@ import { probeSession, wakeCardSession, wakingEnabled } from "./driver.js";
 import { piWebUrl } from "./session-lock.js";
 import { columnsByOrd } from "../core/project.js";
 import { sortCards } from "../core/card.js";
-import { assertBlockedReason, assertLabels, assertPriority, assertTitle, invalid, TITLE_MAX } from "../core/validation.js";
+import { assertBlockedReason, assertHandover, assertLabels, assertPriority, assertTitle, invalid, TITLE_MAX } from "../core/validation.js";
 import { parseQuickAdd } from "../core/quickadd.js";
 import { MAX_ATTACHMENT_BYTES, safeAttachmentName } from "../core/attachment.js";
 import { startLoop } from "../core/loop.js";
@@ -54,6 +54,7 @@ export interface KanbanArgs {
   labels?: string | string[];
   image?: string;
   priority?: number;
+  handover?: string;
 }
 
 export interface DeliverableArgs {
@@ -532,6 +533,7 @@ export async function executeKanban(args: KanbanArgs, env: Env): Promise<Result>
         columnId: column.id,
         title,
         body,
+        handover: args.handover === undefined ? undefined : assertHandover(args.handover),
         priority: args.priority === undefined ? 0 : assertPriority(args.priority),
         labels: labelsOf(args.labels),
         sessionId: own.value ?? env.sessionId ?? null,
@@ -596,7 +598,8 @@ export async function executeKanban(args: KanbanArgs, env: Env): Promise<Result>
       if (blocked !== undefined) patch.blockedReason = blocked;
       const due = dueOf(args.nextFireAt);
       if (due !== undefined) patch.due = due;
-      if (Object.keys(patch).length === 0) return fail(scope, "edit requires at least one of text, priority, labels, session, commit, blocked, nextFireAt");
+      if (args.handover !== undefined) patch.handover = assertHandover(args.handover);
+      if (Object.keys(patch).length === 0) return fail(scope, "edit requires at least one of text, priority, labels, handover, session, commit, blocked, nextFireAt");
       const card = updateCard(db, projectId, id, patch, { actor });
       return { ok: true, text: `edited #${card.id} (${Object.keys(patch).join(", ")})${claimNote} (project ${projectId})`, details: details(listCards(db, projectId)) };
     }

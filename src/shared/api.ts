@@ -15,10 +15,10 @@ export type CreateProjectReq = { slug?: string; name?: string };
 export type CreateProjectRes = ApiEnvelope<{ project: Project; columns: ColumnDef[] }>;
 export type DeleteProjectRes = ApiEnvelope<{ deleted: { projectId: string; slug: string } }>;
 
-export type CreateCardReq = { project: string; title: string; body?: string; columnId?: string; priority?: number; labels?: string[]; owner?: string | null; due?: string | null; estimate?: number | null };
+export type CreateCardReq = { project: string; title: string; body?: string; handover?: string; columnId?: string; priority?: number; labels?: string[]; owner?: string | null; due?: string | null; estimate?: number | null };
 export type CreateCardRes = ApiEnvelope<{ card: Card }>;
 
-export type PatchCardReq = { title?: string; body?: string; priority?: number; labels?: string[]; owner?: string | null; due?: string | null; estimate?: number | null; blockedReason?: string | null; sessionId?: string | null; version: number };
+export type PatchCardReq = { title?: string; body?: string; handover?: string; priority?: number; labels?: string[]; owner?: string | null; due?: string | null; estimate?: number | null; blockedReason?: string | null; sessionId?: string | null; version: number };
 export type PatchCardRes = ApiEnvelope<{ card: Card }>;
 
 // A pi session a card can resume. The UI offers the name; the card stores the id.

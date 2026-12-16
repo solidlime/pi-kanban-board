@@ -955,6 +955,14 @@ const view: View = mount(root, {
 
 const detail: DetailView = mountDetail(root, {
   onSave: doSave,
+  onSaveHandover: (key, handover) => {
+    void afterCardSave(key, async () => {
+      const cur = cardOf(key);
+      if (!cur) { await loadBoard(); return; }
+      if ((cur.card.handover ?? '') === handover) return;
+      await doSave(key, { handover });
+    });
+  },
   onAddDep: doAddDep,
   onRemoveDep: (projectId, from, to, type) => doRemoveDep(projectId, from, to, type),
   onAddDeliverable: doAddDeliverable,

@@ -208,11 +208,17 @@ UPDATE loop_state SET status = 'running', halted_at = NULL, halt_reason = NULL
 WHERE status = 'idle';
 `;
 
+// v5 gives every card a handover memo, separate from its body. Existing rows start empty.
+const V5 = `
+ALTER TABLE card ADD COLUMN handover TEXT NOT NULL DEFAULT '';
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "v1-schema", up: (db) => { db.exec(V1); } },
   { version: 2, name: "v2-extras", up: (db) => { db.exec(V2); } },
   { version: 3, name: "v3-locks", up: (db) => { db.exec(V3); } },
   { version: 4, name: "v4-running-default", up: (db) => { db.exec(V4); } },
+  { version: 5, name: "v5-card-handover", up: (db) => { db.exec(V5); } },
 ];
 
 export const SCHEMA_VERSION_KEY = "schema_version";

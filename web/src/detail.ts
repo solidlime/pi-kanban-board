@@ -17,6 +17,8 @@ const ATTACH_ACCEPT = 'image/*,application/pdf,video/*,audio/*,.md,.txt,.csv,.js
 export interface DetailHandlers {
   /** Resolves false when the API rejected the patch (details stay open). */
   onSave(key: CardKey, patch: Omit<PatchCardReq, 'version'>): Promise<boolean>;
+  /** Handover memo commits on blur/Enter like the board comment input. */
+  onSaveHandover(key: CardKey, handover: string): void;
   onAddDep(key: CardKey, toCard: number, type: DependencyType): Promise<boolean>;
   onRemoveDep(projectId: string, from: number, to: number, type: DependencyType): Promise<boolean>;
   onAddDeliverable(title: string, cardId: number | null): Promise<boolean>;
@@ -146,6 +148,19 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
   const body = el('textarea', 'f-body');
   body.rows = 7;
   body.placeholder = 'メモ・受け入れ条件（- [ ] 項目）';
+  const handover = el('textarea', 'f-body');
+  handover.rows = 4;
+  handover.placeholder = '次のセッションへの引き継ぎ…';
+  handover.dataset.saved = '';
+  const commitHandover = (): void => {
+    if (!key || handover.value === handover.dataset.saved) return;
+    handover.dataset.saved = handover.value;
+    h.onSaveHandover(key, handover.value);
+  };
+  handover.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); commitHandover(); }
+  });
+  handover.addEventListener('blur', commitHandover);
   const accHint = el('div', 'acc-hint');
   const sessionPick = el('input', 'f-session');
   sessionPick.placeholder = '空なら新規セッション';
@@ -162,6 +177,7 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
     field('ブロック理由', blocked),
     field('セッション', sessionPick),
     field('本文', body),
+    field('引き継ぎメモ', handover),
   );
   grid.append(accHint, sessionOpts);
 
@@ -299,6 +315,7 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
       sessionId: sessionIdOfInput(sessionPick.value, currentCard(key), sessions,
         () => h.notify('その名前のセッションは無い。新規セッションとして起動する')),
       body: body.value,
+      handover: handover.value,
     };
     void h.onSave(key, patch).then(ok => { if (ok) { h.notify('保存した'); close(); } });
   });
@@ -330,6 +347,8 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
     due.value = card.due ?? '';
     blocked.value = card.blockedReason ?? '';
     body.value = card.body ?? '';
+    handover.value = card.handover ?? '';
+    handover.dataset.saved = handover.value;
     // The field starts as the id's 8-char prefix — the same string this dialog resolves back to the
     // card's id — so a save made before the list arrives keeps the session instead of clearing it.
     sessions = [];
@@ -554,6 +573,7 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
         // Someone else edited it: adopt the new values only when the inputs are untouched,
         // otherwise the user's typing would be silently overwritten.
         const dirty = title.value !== snapshot.title || body.value !== (snapshot.body ?? '')
+          || handover.value !== (snapshot.handover ?? '')
           || prio.value !== String(snapshot.priority) || owner.value !== (snapshot.owner ?? '')
           || due.value !== (snapshot.due ?? '') || blocked.value !== (snapshot.blockedReason ?? '')
           || sessionPick.value !== sessionLabel(snapshot, sessions);
@@ -564,6 +584,8 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
           due.value = card.due ?? '';
           blocked.value = card.blockedReason ?? '';
           body.value = card.body ?? '';
+          handover.value = card.handover ?? '';
+          handover.dataset.saved = handover.value;
           sessionPick.value = sessionLabel(card, sessions);
         }
         snapshot = card;
