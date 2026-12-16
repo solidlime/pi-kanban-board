@@ -322,3 +322,26 @@ test("アーカイブだけ表示は保存され、復元され、欠落・壊�
   assert.match(app, /onToggleDelivArchive: \(\) => \{\s*store\.delivArchiveOnly = !store\.delivArchiveOnly;\s*saveUi\(store\);\s*render\(\);\s*\},/,
     "set, save, redraw");
 });
+
+
+// #89: リロード前のビュー（板/成果物/全体/依存マップ/時間）を kb.v2.ui に保存し、起動後に再表示する。
+test("ビューも保存され、起動後にプロジェクト選択の後で同じ面を再表示する", () => {
+  assert.match(store, /export type SavedView = 'board' \| 'deliv' \| 'overview' \| 'graph' \| 'gantt';/);
+  assert.match(app, /view: currentView\(s\),/, "saveUi writes the visible view");
+  assert.match(app, /view: o\.view === 'deliv' \|\| o\.view === 'overview' \|\| o\.view === 'graph' \|\| o\.view === 'gantt' \? o\.view : 'board',/,
+    "unknown, missing and non-string values fall back to board");
+  assert.match(app, /view: 'board' as const, doneOpen: false,/, "the no-storage fallback is the board");
+  for (const handler of ["onToggleGantt", "onToggleOverview", "onToggleGraph", "onToggleDeliv"]) {
+    assert.match(app, new RegExp(handler + ": \\(\\) => \\{[\\s\\S]{0,400}?saveUi\\(store\\);"), handler + " saves the visible view");
+  }
+  assert.match(app, /onToggleGraph: \(\) => \{\s*store\.graph = !store\.graph;\s*if \(store\.graph\) \{ store\.overview = false; store\.gantt = false; store\.pane = 'none'; \}/,
+    "graph ON clears overview, so renderView (graph && !overview) can show it");
+  assert.match(app, /onProject: \(slug\) => \{[\s\S]{0,120}?saveUi\(store\);/, "project switch saves");
+  assert.match(app, /resetBoard\(store, slug\);\s*saveProject\(slug\);\s*saveUi\(store\);/, "project selection saves after resetBoard");
+  assert.match(app, /case 'deliv': store\.deliv = true; syncEvents\(\); render\(\); void loadBoard\(\); break;/);
+  assert.match(app, /case 'overview': store\.overview = true; store\.pane = 'none'; render\(\); void loadOverview\(\); break;/);
+  assert.match(app, /case 'graph': store\.graph = true; store\.pane = 'none'; render\(\); void loadGraph\(\); break;/);
+  assert.match(app, /case 'gantt': store\.gantt = true; store\.pane = 'none'; render\(\); break;/);
+  assert.match(app, /await Promise\.allSettled\(\[loadMeta\(\), loadProjects\(\)\]\);[\s\S]{0,300}?if \(store\.projectId\) \{[\s\S]{0,600}?switch \(savedUi\.view\)/,
+    "restore happens after loadProjects and only when a project exists");
+});

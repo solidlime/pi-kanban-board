@@ -10,7 +10,7 @@ import {
 } from './api.js';
 import {
   STALE_DAYS_DEFAULT, clampDelivW, clampDelivH, clampDelivThumb, createStore, applySnapshot, upsertCard, resetBoard, setProjects, setMeta, vanishCard,
-  revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, VERDICTS, type CardKey, type DelivMode, type DelivVerdict, type Store, type SearchHit,
+  revealCard, applyLocalMove, parseKey, cardKey, cardsInColumn, VERDICTS, currentView, type CardKey, type DelivMode, type DelivVerdict, type SavedView, type Store, type SearchHit,
 } from './store.js';
 import { loopBarText, mount, renderView, showToast, type Verdict, type View } from './render.js';
 import { installKeys } from './keys.js';
@@ -67,8 +67,8 @@ function saveProject(slug: string | null): void {
  * value means the default. A key the UI no longer has (the old side-panel toggles) is ignored
  * rather than migrated: nothing reads it, so it costs one stale field in storage and no code.
  */
-function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined; delivFilter: string; delivVerdict: DelivVerdict; delivQuery: string; delivArchiveOnly: boolean } {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '', delivVerdict: 'all' as const, delivQuery: '', delivArchiveOnly: false };
+function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined; delivFilter: string; delivVerdict: DelivVerdict; delivQuery: string; delivArchiveOnly: boolean; view: SavedView } {
+  const none = { view: 'board' as const, doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '', delivVerdict: 'all' as const, delivQuery: '', delivArchiveOnly: false };
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
     if (!raw || typeof raw !== 'object') return none;
@@ -90,6 +90,8 @@ function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' |
       delivQuery: typeof o.delivQuery === 'string' ? o.delivQuery : '',
       // 既定はオフ（通常表示）: 壊れた値・欠落でアーカイブだけの画面から始めない。
       delivArchiveOnly: o.delivArchiveOnly === true,
+      // 未知値・欠落・非文字列は板へ: 壊れた値で存在しない面を開こうとしない。
+      view: o.view === 'deliv' || o.view === 'overview' || o.view === 'graph' || o.view === 'gantt' ? o.view : 'board',
     };
   } catch { return none; }
 }
@@ -102,6 +104,7 @@ function saveUi(s: Store): void {
       // 高さも同じ: 控えを別に持つと必ず片方だけ古くなる。未設定は undefined で JSON から落ちる。
       delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue('--deliv-h') ?? '')),
       delivFilter: s.delivFilter, delivVerdict: s.delivVerdict, delivQuery: s.delivQuery, delivArchiveOnly: s.delivArchiveOnly,
+      view: currentView(s),
     }));
   } catch { /* private mode: the toggles just won't persist */ }
 }
@@ -267,6 +270,7 @@ async function selectProject(slug: string | null): Promise<void> {
   boardSeq++; // invalidate anything in flight for the previous board
   resetBoard(store, slug);
   saveProject(slug);
+  saveUi(store);
   render();
   syncEvents(); // 板が変われば購読も張り直す（閉じるだけの時も同じ道）
   if (slug) await loadBoard();
@@ -862,7 +866,11 @@ function syncEvents(): void {
 // ---------------------------------------------------------------- boot
 
 const view: View = mount(root, {
-  onProject: (slug) => { store.overview = false; void selectProject(slug || null); },
+  onProject: (slug) => {
+    store.overview = false;
+    void selectProject(slug || null);
+    saveUi(store);
+  },
   onCreateProject: doCreateProject,
   onDeleteProject: (slug) => { void doDeleteProject(slug); },
   onAddCard: doAddCard,
@@ -903,17 +911,21 @@ const view: View = mount(root, {
   onToggleGantt: () => {
     store.gantt = !store.gantt;
     if (store.gantt) { store.overview = false; store.graph = false; store.pane = 'none'; }
+    saveUi(store);
     render();
   },
   onGanttScale: scale => { store.ganttScale = scale; render(); },
   onTogglePane: pane => openPane(pane),
   onToggleOverview: () => {
     store.overview = !store.overview;
-    if (store.overview) { store.pane = 'none'; store.gantt = false; void loadOverview(); } else render();
+    if (store.overview) { store.pane = 'none'; store.gantt = false; }
+    saveUi(store);
+    if (store.overview) void loadOverview(); else render();
   },
   onToggleGraph: () => {
     store.graph = !store.graph;
-    if (store.graph) { store.gantt = false; store.pane = 'none'; }
+    if (store.graph) { store.overview = false; store.gantt = false; store.pane = 'none'; }
+    saveUi(store);
     render();
     if (store.graph) void loadGraph();
   },
@@ -923,6 +935,7 @@ const view: View = mount(root, {
     store.deliv = !store.deliv;
     // 板と同じ排他面: 他の全面表示が開いていたら畳む（両方出すと下で板が覗く）。
     if (store.deliv) { store.overview = false; store.graph = false; store.gantt = false; store.pane = 'none'; }
+    saveUi(store);
     syncEvents();
     render();
     if (store.deliv) void loadBoard();
@@ -1047,6 +1060,18 @@ document.addEventListener('close', () => setTimeout(flushRender, 0), true);
 async function boot(): Promise<void> {
   render();
   await Promise.allSettled([loadMeta(), loadProjects()]);
+  // loadProjects -> selectProject -> resetBoard drops deliv/graph/gantt, so restore the saved
+  // view only after the project is chosen. No project means the board is the only safe surface.
+  if (store.projectId) {
+    switch (savedUi.view) {
+      case 'deliv': store.deliv = true; syncEvents(); render(); void loadBoard(); break;
+      case 'overview': store.overview = true; store.pane = 'none'; render(); void loadOverview(); break;
+      case 'graph': store.graph = true; store.pane = 'none'; render(); void loadGraph(); break;
+      case 'gantt': store.gantt = true; store.pane = 'none'; render(); break;
+      default: break;
+    }
+  }
+  saveUi(store);
 }
 
 void boot();

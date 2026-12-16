@@ -646,7 +646,7 @@ test("#59 成果物検索は rv-bar にあり、番号・タイトル・ref・�
   assert.match(store, /delivVerdict: 'all', delivQuery: '',/, "a fresh store searches for nothing");
   assert.match(store, /export function delivMatches\(d: Deliverable, cardTitle: string \| null \| undefined, q: string\): boolean \{/,
     "one predicate for every surface");
-  assert.match(store, /const hay = \[id, '#' \+ id, d\.title, d\.ref, base, d\.kind, cardTitle \?\? ''\];/,
+  assert.match(store, /const hay = \[id, \`#\$\{id\}\`, d\.title, d\.ref, base, d\.kind, cardTitle \?\? ''\];/,
     "id / #id / title / ref / basename / kind / card title all count");
   assert.match(render, /const delivQuery = el\('input', 'rv-q'\);[\s\S]{0,120}?delivQuery\.type = 'search';/,
     "a search box, not a text box");

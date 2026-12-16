@@ -58,10 +58,7 @@ export interface Store {
   /** Time view (gantt) replaces the board while true; the axis granularity is `ganttScale`. */
   gantt: boolean;
   ganttScale: 'week' | 'month';
-  /**
-   * 成果物タブ (Review Board) replaces the board while true. Deliberately not persisted: a reload
-   * lands on the board, which is where a session starts.
-   */
+  /** 成果物タブ (Review Board) replaces the board while true. Persisted via SavedView. */
   deliv: boolean;
   /** 成果物タブの左列のラベル絞込。Persisted with the other UI prefs. */
   delivFilter: string;
@@ -111,6 +108,17 @@ export type Pane = 'none' | 'notifications';
 export type DelivMode = 'table' | 'thumb';
 /** レビュー盤の判定フィルタ。並び順には入らず、出すカード / 成果物を絞るだけ。 */
 export type DelivVerdict = 'all' | 'judged' | 'unjudged';
+/** The five exclusive surfaces a reload can return to. */
+export type SavedView = 'board' | 'deliv' | 'overview' | 'graph' | 'gantt';
+
+/** The visible view, in renderView's priority order: overview > graph > gantt > deliv > board. */
+export function currentView(s: Store): SavedView {
+  if (s.overview) return 'overview';
+  if (s.graph) return 'graph';
+  if (s.gantt) return 'gantt';
+  if (s.deliv) return 'deliv';
+  return 'board';
+}
 
 export function createStore(): Store {
   return {
@@ -304,7 +312,7 @@ export function delivMatches(d: Deliverable, cardTitle: string | null | undefine
   if (!needle) return true;
   const id = String(d.id);
   const base = d.ref.split(/[\\/]/).pop() ?? d.ref;
-  const hay = [id, '#' + id, d.title, d.ref, base, d.kind, cardTitle ?? ''];
+  const hay = [id, `#${id}`, d.title, d.ref, base, d.kind, cardTitle ?? ''];
   return hay.some(v => v.toLowerCase().includes(needle));
 }
 

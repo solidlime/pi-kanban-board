@@ -140,6 +140,13 @@ function parseKey(key) {
   const i = key.lastIndexOf("#");
   return { projectId: key.slice(0, i), id: Number(key.slice(i + 1)) };
 }
+function currentView(s) {
+  if (s.overview) return "overview";
+  if (s.graph) return "graph";
+  if (s.gantt) return "gantt";
+  if (s.deliv) return "deliv";
+  return "board";
+}
 function createStore() {
   return {
     projectId: null,
@@ -293,7 +300,7 @@ function delivMatches(d, cardTitle, q) {
   if (!needle) return true;
   const id = String(d.id);
   const base = d.ref.split(/[\\/]/).pop() ?? d.ref;
-  const hay = [id, "#" + id, d.title, d.ref, base, d.kind, cardTitle ?? ""];
+  const hay = [id, `#${id}`, d.title, d.ref, base, d.kind, cardTitle ?? ""];
   return hay.some((v) => v.toLowerCase().includes(needle));
 }
 function clampDelivW(w) {
@@ -3686,7 +3693,7 @@ function saveProject(slug) {
   }
 }
 function readSavedUi() {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "", delivArchiveOnly: false };
+  const none = { view: "board", doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "", delivArchiveOnly: false };
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? "{}");
     if (!raw || typeof raw !== "object") return none;
@@ -3707,7 +3714,9 @@ function readSavedUi() {
       // 検索語は文字列だけ受ける: 壊れた値で全件が消えた画面から始めない。
       delivQuery: typeof o.delivQuery === "string" ? o.delivQuery : "",
       // 既定はオフ（通常表示）: 壊れた値・欠落でアーカイブだけの画面から始めない。
-      delivArchiveOnly: o.delivArchiveOnly === true
+      delivArchiveOnly: o.delivArchiveOnly === true,
+      // 未知値・欠落・非文字列は板へ: 壊れた値で存在しない面を開こうとしない。
+      view: o.view === "deliv" || o.view === "overview" || o.view === "graph" || o.view === "gantt" ? o.view : "board"
     };
   } catch {
     return none;
@@ -3726,7 +3735,8 @@ function saveUi(s) {
       delivFilter: s.delivFilter,
       delivVerdict: s.delivVerdict,
       delivQuery: s.delivQuery,
-      delivArchiveOnly: s.delivArchiveOnly
+      delivArchiveOnly: s.delivArchiveOnly,
+      view: currentView(s)
     }));
   } catch {
   }
@@ -3880,6 +3890,7 @@ async function selectProject(slug) {
   boardSeq++;
   resetBoard(store, slug);
   saveProject(slug);
+  saveUi(store);
   render();
   syncEvents();
   if (slug) await loadBoard();
@@ -4466,6 +4477,7 @@ var view = mount(root, {
   onProject: (slug) => {
     store.overview = false;
     void selectProject(slug || null);
+    saveUi(store);
   },
   onCreateProject: doCreateProject,
   onDeleteProject: (slug) => {
@@ -4533,6 +4545,7 @@ var view = mount(root, {
       store.graph = false;
       store.pane = "none";
     }
+    saveUi(store);
     render();
   },
   onGanttScale: (scale) => {
@@ -4545,15 +4558,19 @@ var view = mount(root, {
     if (store.overview) {
       store.pane = "none";
       store.gantt = false;
-      void loadOverview();
-    } else render();
+    }
+    saveUi(store);
+    if (store.overview) void loadOverview();
+    else render();
   },
   onToggleGraph: () => {
     store.graph = !store.graph;
     if (store.graph) {
+      store.overview = false;
       store.gantt = false;
       store.pane = "none";
     }
+    saveUi(store);
     render();
     if (store.graph) void loadGraph();
   },
@@ -4569,6 +4586,7 @@ var view = mount(root, {
       store.gantt = false;
       store.pane = "none";
     }
+    saveUi(store);
     syncEvents();
     render();
     if (store.deliv) void loadBoard();
@@ -4701,6 +4719,36 @@ document.addEventListener("close", () => setTimeout(flushRender, 0), true);
 async function boot() {
   render();
   await Promise.allSettled([loadMeta(), loadProjects()]);
+  if (store.projectId) {
+    switch (savedUi.view) {
+      case "deliv":
+        store.deliv = true;
+        syncEvents();
+        render();
+        void loadBoard();
+        break;
+      case "overview":
+        store.overview = true;
+        store.pane = "none";
+        render();
+        void loadOverview();
+        break;
+      case "graph":
+        store.graph = true;
+        store.pane = "none";
+        render();
+        void loadGraph();
+        break;
+      case "gantt":
+        store.gantt = true;
+        store.pane = "none";
+        render();
+        break;
+      default:
+        break;
+    }
+  }
+  saveUi(store);
 }
 void boot();
 setInterval(() => {

@@ -41,7 +41,7 @@ test("#60-5 プレビューできない種別は 64px の帯に畳む", () => {
 
 test("#61-6 全面ビューに入るときは通知ペインを閉じる", () => {
   assert.ok(app.includes("onToggleFocus: () => { store.focus = !store.focus; if (store.focus) store.pane = 'none'; render(); },"));
-  assert.ok(app.includes("if (store.graph) { store.gantt = false; store.pane = 'none'; }"));
+  assert.ok(app.includes("if (store.graph) { store.overview = false; store.gantt = false; store.pane = 'none'; }"));
   assert.ok(app.includes("if (store.gantt) { store.overview = false; store.graph = false; store.pane = 'none'; }"), "gantt already closed it, keep it closed");
 });
 
