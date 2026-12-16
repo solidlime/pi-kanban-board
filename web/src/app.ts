@@ -32,6 +32,7 @@ store.delSort = savedUi.delSort;
 store.delivFilter = savedUi.delivFilter;
 store.delivQuery = savedUi.delivQuery;
 store.delivVerdict = savedUi.delivVerdict;
+store.delivArchiveOnly = savedUi.delivArchiveOnly;
 store.delivMode = readDelivMode();
 store.delivThumbSize = readDelivThumbSize();
 const root = document.getElementById('app');
@@ -66,8 +67,8 @@ function saveProject(slug: string | null): void {
  * value means the default. A key the UI no longer has (the old side-panel toggles) is ignored
  * rather than migrated: nothing reads it, so it costs one stale field in storage and no code.
  */
-function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined; delivFilter: string; delivVerdict: DelivVerdict; delivQuery: string } {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '', delivVerdict: 'all' as const, delivQuery: '' };
+function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' | 'old'; delivW: number; delivH: number | undefined; delivFilter: string; delivVerdict: DelivVerdict; delivQuery: string; delivArchiveOnly: boolean } {
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: 'new' as const, delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: '', delivVerdict: 'all' as const, delivQuery: '', delivArchiveOnly: false };
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
     if (!raw || typeof raw !== 'object') return none;
@@ -87,6 +88,8 @@ function readSavedUi(): { doneOpen: boolean; staleDays: number; delSort: 'new' |
       delivVerdict: o.delivVerdict === 'judged' || o.delivVerdict === 'unjudged' ? o.delivVerdict : 'all',
       // 検索語は文字列だけ受ける: 壊れた値で全件が消えた画面から始めない。
       delivQuery: typeof o.delivQuery === 'string' ? o.delivQuery : '',
+      // 既定はオフ（通常表示）: 壊れた値・欠落でアーカイブだけの画面から始めない。
+      delivArchiveOnly: o.delivArchiveOnly === true,
     };
   } catch { return none; }
 }
@@ -98,7 +101,7 @@ function saveUi(s: Store): void {
       delivW: clampDelivW(parseFloat(document.documentElement.style.getPropertyValue('--deliv-w') ?? '')),
       // 高さも同じ: 控えを別に持つと必ず片方だけ古くなる。未設定は undefined で JSON から落ちる。
       delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue('--deliv-h') ?? '')),
-      delivFilter: s.delivFilter, delivVerdict: s.delivVerdict, delivQuery: s.delivQuery,
+      delivFilter: s.delivFilter, delivVerdict: s.delivVerdict, delivQuery: s.delivQuery, delivArchiveOnly: s.delivArchiveOnly,
     }));
   } catch { /* private mode: the toggles just won't persist */ }
 }
@@ -908,6 +911,11 @@ const view: View = mount(root, {
   },
   onDelivVerdict: v => {
     store.delivVerdict = v;
+    saveUi(store);
+    render();
+  },
+  onToggleDelivArchive: () => {
+    store.delivArchiveOnly = !store.delivArchiveOnly;
     saveUi(store);
     render();
   },

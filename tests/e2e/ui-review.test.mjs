@@ -125,7 +125,7 @@ test("帯は廃止: 成果物はレビュー欄のツールバーに集約され
 
 test("ツールバー: 追加欄・並び・表示切替がレビュー表の上に 1 行で並ぶ", () => {
   assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumbWrap\);/);
+  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap\);/);
   assert.match(render, /rvMain\.append\(rvBar, delivTable, delivThumbs\);/, "the bar sits inside the scrolling column");
   assert.match(render, /delivAddForm\.addEventListener\('submit'[\s\S]{0,200}onAddDeliverable/, "the band's add handler moved over unchanged");
   assert.match(css, /\.rv-bar\{position:sticky;top:0/, "add and the toggles stay reachable down a long list");
@@ -213,7 +213,7 @@ test("サムネの大きさ: ツールバーのスライダーが --rv-tw を即
   assert.match(render, /delivThumb\.min = '120';[\s\S]{0,120}delivThumb\.max = '1200';[\s\S]{0,120}delivThumb\.step = '10';/,
     "120–1200 を 10 刻みで");
   assert.match(render, /delivThumb\.setAttribute\('aria-label', 'サムネイルの大きさ'\);/);
-  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumbWrap\);/,
+  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap\);/,
     "the slider sits in the bar, after the mode switch");
   assert.match(render, /delivThumb\.addEventListener\('input'[\s\S]{0,200}setProperty\('--rv-tw'[\s\S]{0,120}onDelivThumbSize/,
     "input writes the variable first and reports to the app");
@@ -818,13 +818,22 @@ test("#76 同じ安いキーなら組み直さず、セグメント・点・件�
 test("#76 安いキーの値: 判定/コメントでは変わらず、判定フィルタ中と構成変化では変わる", () => {
   const src = grab("cheapKeyOf").replace(/: Store|: Card\[\]|: string/g, "");
   const labels = ["pass", "retake", "final", "abort"];
-  const keyOf = new Function("verdictOf", "VERDICTS", src + "\nreturn cheapKeyOf;")(
-    c => (c.labels ?? []).find(l => labels.includes(l)) ?? null,
+  const verdictOfCard = c => (c.labels ?? []).find(l => labels.includes(l)) ?? null;
+  const archivedVerdict = v => (v === "final" || v === "abort" ? v : null);
+  const keyOf = new Function("verdictOf", "VERDICTS", "isArchivedCard", "isArchivedDeliverable", src + "\nreturn cheapKeyOf;")(
+    verdictOfCard,
     labels.map(label => ({ label, text: label })),
+    c => { const reason = archivedVerdict(verdictOfCard(c)); return { archived: reason !== null, reason }; },
+    (d, cards) => {
+      const own = archivedVerdict(d.meta?.verdict ?? null);
+      const card = d.cardId ? cards[d.projectId + "#" + d.cardId] : undefined;
+      const inherited = card ? archivedVerdict(verdictOfCard(card)) : null;
+      return { archived: (own ?? inherited) !== null, reason: own ?? inherited };
+    },
   );
   const base = {
     projectId: "p", delivFilter: "", delSort: "new", delivVerdict: "all",
-    delivMode: "thumb", delivQuery: "", cards: {}, deliverables: [],
+    delivMode: "thumb", delivQuery: "", delivArchiveOnly: false, cards: {}, deliverables: [],
   };
   const card = { id: 1, title: "t", columnId: "c", ref: "a.md", labels: ["review:x", "pass"], version: 3, body: "前" };
   const judged = { ...card, labels: ["review:x", "retake"], version: 4, body: "後" };
@@ -832,9 +841,13 @@ test("#76 安いキーの値: 判定/コメントでは変わらず、判定フ�
     "verdict, version and comment are not part of the shape");
 
   const d = { id: 7, cardId: 1, kind: "md", ref: "a.md", title: "t", meta: { verdict: "pass", comment: "x" } };
-  const d2 = { ...d, meta: { verdict: "final", comment: "y" } };
+  const d2 = { ...d, meta: { verdict: "retake", comment: "y" } };
   assert.equal(keyOf({ ...base, deliverables: [d] }, []), keyOf({ ...base, deliverables: [d2] }, []),
-    "the orphan verdict and comment are synced, not rebuilt");
+    "the orphan verdict and comment are synced, not rebuilt while the archive set is unchanged");
+  // アーカイブ集合が変わる final への変更は、行が入れ替わるのでキーに乗る（#77）。
+  const d3 = { ...d, meta: { verdict: "final", comment: "z" } };
+  assert.notEqual(keyOf({ ...base, deliverables: [d] }, []), keyOf({ ...base, deliverables: [d3] }, []),
+    "an archive change rebuilds the rows");
 
   // 判定フィルタが判定を見る時は、行が入退場するのでキーに乗る。
   assert.notEqual(keyOf({ ...base, delivVerdict: "judged" }, [card]), keyOf({ ...base, delivVerdict: "judged" }, [judged]),

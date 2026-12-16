@@ -69,6 +69,8 @@ export interface Store {
   delivQuery: string;
   /** 判定フィルタ: すべて / 判定済 / 未判定。Persisted（kb.v2.ui）。並びは変えず、絞るだけ。 */
   delivVerdict: DelivVerdict;
+  /** アーカイブだけ表示（判定由来の派生状態）。Persisted（kb.v2.ui）。オフは除外、オンはそれだけ。 */
+  delivArchiveOnly: boolean;
   /** 中列の表示: 表（1 行 = 1 カード）か、サムネのグリッドか。Persisted（kb-deliv-mode）。 */
   delivMode: DelivMode;
   /** サムネの大きさ（縮小表示の 1 辺）。Persisted（kb-deliv-thumb-size）。 */
@@ -119,7 +121,7 @@ export function createStore(): Store {
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,
     delSort: 'new',
-    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '', delivVerdict: 'all', delivQuery: '', delivMode: 'table', delivThumbSize: 180,
+    gantt: false, ganttScale: 'week', deliv: false, delivFilter: '', delivVerdict: 'all', delivQuery: '', delivArchiveOnly: false, delivMode: 'table', delivThumbSize: 180,
     q: '', hits: null, searchAll: false, qFocus: false, notifications: [], attachments: [], locks: [], loop: null,
     generation: null, buildHash: null, version: null,
     loaded: false, loading: false, error: null, pending: new Set(), selection: new Set(), vanishing: new Set(),
@@ -264,6 +266,36 @@ export const verdictOf = (card: Card): Verdict | null => verdictIn(card.labels ?
 /** 紐付けの無い成果物の判定: 自分の meta.verdict（null もキー無しも「判定なし」）。 */
 export const deliverableVerdictOf = (d: Deliverable): Verdict | null => verdictIn([String(d.meta?.verdict ?? '')]);
 
+/** アーカイブの理由: 表示用に final（確定）と abort（中止）を区別する。 */
+export type ArchiveReason = 'final' | 'abort';
+export interface ArchiveState { archived: boolean; reason: ArchiveReason | null }
+
+const archiveReason = (v: Verdict | null): ArchiveReason | null => v === 'final' || v === 'abort' ? v : null;
+
+/** カードのアーカイブ判定: カード自身の verdict が final か abort ならアーカイブ済み。 */
+export function isArchivedCard(card: Card): ArchiveState {
+  const reason = archiveReason(verdictOf(card));
+  return { archived: reason !== null, reason };
+}
+
+/**
+ * 成果物のアーカイブ判定（保存フィールドではなく判定からの派生）:
+ * 自身の verdict が final/abort、または紐付け先カードの verdict が final/abort。
+ * 紐付け先カードが消えていれば自身の判定だけを見る。
+ */
+export function isArchivedDeliverable(d: Deliverable, cardsById: Record<CardKey, Card>): ArchiveState {
+  const own = archiveReason(deliverableVerdictOf(d));
+  if (own) return { archived: true, reason: own };
+  const card = d.cardId ? cardsById[cardKey(d.projectId, d.cardId)] : undefined;
+  const inherited = card ? archiveReason(verdictOf(card)) : null;
+  return { archived: inherited !== null, reason: inherited };
+}
+
+/** アーカイブ表示の当否: オフは通常だけ、オンはアーカイブだけ（判定フィルタ・検索とは直交）。 */
+export function archiveShown(archived: boolean, archiveOnly: boolean): boolean {
+  return archived === archiveOnly;
+}
+
 /** 判定フィルタの当否: 'all' は素通し、あとは判定の有無で分かれる。 */
 export function verdictShown(v: Verdict | null, pick: DelivVerdict): boolean {
   return pick === 'all' || Boolean(v) === (pick === 'judged');
@@ -279,6 +311,7 @@ export function reviewCards(s: Store): Card[] {
   return Object.values(s.cards)
     .filter(c => (c.labels ?? []).some(l => q ? l.toLowerCase().includes(q) : l.toLowerCase().startsWith('review:')))
     .filter(c => verdictShown(verdictOf(c), s.delivVerdict))
+    .filter(c => archiveShown(isArchivedCard(c).archived, s.delivArchiveOnly))
     .sort((a, b) => (a.id - b.id) * dir);
 }
 

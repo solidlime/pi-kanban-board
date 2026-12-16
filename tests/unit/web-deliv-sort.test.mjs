@@ -49,10 +49,10 @@ test("一致0件は空、空白だけの検索語は絞り込まない", () => {
 // 先頭に寄る、という実機報告（#57）の再発をここで止める。
 const { reviewCards, verdictShown } = await import("../../web/src/store.ts");
 
-const card = (id, labels = []) => ({ projectId: "demo", id, columnId: "todo", title: "c" + id, labels });
+const card = (id, labels = []) => ({ projectId: "demo", id, columnId: "todo", title: `c${id}`, labels });
 const board = (cards, extra = {}) => Object.assign(createStore(), {
   projectId: "demo",
-  cards: Object.fromEntries(cards.map(c => ["demo#" + c.id, c])),
+  cards: Object.fromEntries(cards.map(c => [`demo#${c.id}`, c])),
 }, extra);
 const ids = s => reviewCards(s).map(c => c.id);
 
@@ -69,8 +69,8 @@ test("レビュー盤: 判定の有無は並びに影響しない（回帰）", 
   // 真ん中に判定を入れる: 同じカード集合のまま1枚だけ書き換える
   const one = [plain[0], { ...plain[1], labels: ["review:qa", "pass"] }, plain[2]];
   assert.deepEqual(ids(board(one)), before);
-  // 全員判定済みでも混在でも、並びは id の順のまま
-  assert.deepEqual(ids(board(plain.map(c => ({ ...c, labels: ["review:qa", "final"] })))), before);
+  // 全員判定済みでも混在でも、並びは id の順のまま（final/abort はアーカイブなので pass で見る）
+  assert.deepEqual(ids(board(plain.map(c => ({ ...c, labels: ["review:qa", "pass"] })))), before);
   assert.deepEqual(ids(board(one, { delSort: "old" })), [1, 2, 3]);
 });
 

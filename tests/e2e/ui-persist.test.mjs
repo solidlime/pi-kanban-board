@@ -97,7 +97,7 @@ test("成果物タブはツールバー 1 行が唯一の操作列で、タブ�
 
 test("ツールバーの追加欄は描き直しで消えない", () => {
   // The toolbar is built once, in mount(): rebuilding it on every poll would throw away a half-typed title.
-  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, modeGroup, delivThumbWrap\);/,
+  assert.match(render, /rvBar\.append\(delivAddForm, delivQuery, el\('div', 'grow'\), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap\);/,
     "the bar row is built once, in mount()");
   assert.doesNotMatch(render, /rvBar\.textContent = ''/, "a render must never clear the bar");
   assert.doesNotMatch(render, /delivAddForm\.textContent = ''/, "nor the add form");
@@ -312,3 +312,15 @@ test("判定フィルタは保存され、復元され、未知の値はすべ�
   assert.match(store, /deliv: false, delivFilter: '', delivVerdict: 'all',/, "a fresh store shows everything");
 });
 
+
+// #77: アーカイブだけ表示も kb.v2.ui に乗り、既定はオフ（通常表示）。壊れた値・欠落は false。
+test("アーカイブだけ表示は保存され、復元され、欠落・壊れた値はオフに落ちる", () => {
+  assert.match(store, /delivArchiveOnly: boolean;/);
+  assert.match(store, /delivArchiveOnly: false,/, "a fresh store excludes nothing");
+  assert.match(app, /delivArchiveOnly: false \};/, "the missing-value fallback is off");
+  assert.match(app, /delivArchiveOnly: o\.delivArchiveOnly === true,/, "only a stored true turns it on");
+  assert.match(app, /store\.delivArchiveOnly = savedUi\.delivArchiveOnly;/, "restored at boot");
+  assert.match(app, /delivArchiveOnly: s\.delivArchiveOnly,/, "saveUi writes it");
+  assert.match(app, /onToggleDelivArchive: \(\) => \{\s*store\.delivArchiveOnly = !store\.delivArchiveOnly;\s*saveUi\(store\);\s*render\(\);\s*\},/,
+    "set, save, redraw");
+});

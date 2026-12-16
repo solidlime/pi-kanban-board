@@ -166,6 +166,7 @@ function createStore() {
     delivFilter: "",
     delivVerdict: "all",
     delivQuery: "",
+    delivArchiveOnly: false,
     delivMode: "table",
     delivThumbSize: 180,
     q: "",
@@ -273,13 +274,28 @@ var VERDICTS = [
 var verdictIn = (values) => VERDICTS.find((v) => values.includes(v.label))?.label ?? null;
 var verdictOf = (card) => verdictIn(card.labels ?? []);
 var deliverableVerdictOf = (d) => verdictIn([String(d.meta?.verdict ?? "")]);
+var archiveReason = (v) => v === "final" || v === "abort" ? v : null;
+function isArchivedCard(card) {
+  const reason = archiveReason(verdictOf(card));
+  return { archived: reason !== null, reason };
+}
+function isArchivedDeliverable(d, cardsById) {
+  const own = archiveReason(deliverableVerdictOf(d));
+  if (own) return { archived: true, reason: own };
+  const card = d.cardId ? cardsById[cardKey(d.projectId, d.cardId)] : void 0;
+  const inherited = card ? archiveReason(verdictOf(card)) : null;
+  return { archived: inherited !== null, reason: inherited };
+}
+function archiveShown(archived, archiveOnly) {
+  return archived === archiveOnly;
+}
 function verdictShown(v, pick2) {
   return pick2 === "all" || Boolean(v) === (pick2 === "judged");
 }
 function reviewCards(s) {
   const q = s.delivFilter.trim().toLowerCase();
   const dir = s.delSort === "old" ? 1 : -1;
-  return Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => q ? l.toLowerCase().includes(q) : l.toLowerCase().startsWith("review:"))).filter((c) => verdictShown(verdictOf(c), s.delivVerdict)).sort((a, b) => (a.id - b.id) * dir);
+  return Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => q ? l.toLowerCase().includes(q) : l.toLowerCase().startsWith("review:"))).filter((c) => verdictShown(verdictOf(c), s.delivVerdict)).filter((c) => archiveShown(isArchivedCard(c).archived, s.delivArchiveOnly)).sort((a, b) => (a.id - b.id) * dir);
 }
 function delivMatches(d, cardTitle, q) {
   const needle = q.trim().toLowerCase();
@@ -1158,6 +1174,10 @@ function mount(root2, h) {
   }
   const rvVerdict = el3("div", "rv-mode");
   rvVerdict.append(...Object.values(rvVerdictSeg));
+  const delivArchive = el3("button", "rv-seg del-archive", "\u30A2\u30FC\u30AB\u30A4\u30D6\u3060\u3051");
+  delivArchive.type = "button";
+  delivArchive.title = "\u30A2\u30FC\u30AB\u30A4\u30D6\u6E08\u307F\u3060\u3051\u3092\u8868\u793A\uFF08\u30AA\u30D5\u306F\u4E00\u89A7\u304B\u3089\u9664\u5916\uFF09";
+  delivArchive.addEventListener("click", () => h.onToggleDelivArchive());
   const delivThumb = el3("input", "rv-tw");
   delivThumb.type = "range";
   delivThumb.min = "120";
@@ -1174,7 +1194,7 @@ function mount(root2, h) {
     delivThumbVal.textContent = delivThumb.valueAsNumber + "px";
     h.onDelivThumbSize(delivThumb.valueAsNumber);
   });
-  rvBar.append(delivAddForm, delivQuery, el3("div", "grow"), delivSort, rvVerdict, modeGroup, delivThumbWrap);
+  rvBar.append(delivAddForm, delivQuery, el3("div", "grow"), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap);
   const delivTable = el3("table", "rv-table");
   const rvThead = el3("thead");
   const rvHrow = el3("tr");
@@ -1274,6 +1294,7 @@ function mount(root2, h) {
     delivQuery,
     delivSort,
     delivVerdictSeg: rvVerdictSeg,
+    delivArchiveBtn: delivArchive,
     delivMode: { table: modeTable, thumb: modeThumb },
     delivThumbs,
     delivThumb,
@@ -1616,6 +1637,7 @@ function cardTitleOf(s, d) {
 }
 function noReviewCards(s, filter) {
   if (s.delivQuery.trim()) return "\u691C\u7D22\u8A9E\u306B\u5408\u3046\u6210\u679C\u7269\u304C\u7121\u3044" + (s.delivVerdict === "all" ? "" : "\uFF08\u5224\u5B9A\u30D5\u30A3\u30EB\u30BF: " + (s.delivVerdict === "judged" ? "\u5224\u5B9A\u6E08" : "\u672A\u5224\u5B9A") + "\uFF09");
+  if (s.delivArchiveOnly) return "\u30A2\u30FC\u30AB\u30A4\u30D6\u6E08\u307F\u306E\u6210\u679C\u7269\u304C\u7121\u3044" + (s.delivVerdict === "all" ? "" : "\uFF08\u5224\u5B9A\u30D5\u30A3\u30EB\u30BF: " + (s.delivVerdict === "judged" ? "\u5224\u5B9A\u6E08" : "\u672A\u5224\u5B9A") + "\uFF09");
   if (s.delivVerdict !== "all") return "\u5224\u5B9A\u30D5\u30A3\u30EB\u30BF\uFF08" + (s.delivVerdict === "judged" ? "\u5224\u5B9A\u6E08" : "\u672A\u5224\u5B9A") + "\uFF09\u306B\u5408\u3046\u30AB\u30FC\u30C9\u304C\u7121\u3044";
   return filter ? "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044" : "review: \u30E9\u30D9\u30EB\u306E\u30AB\u30FC\u30C9\u304C\u7121\u3044\u3002\u30AB\u30FC\u30C9\u306B review:<\u540D\u524D> \u3092\u4ED8\u3051\u308B\u3068\u4E26\u3076";
 }
@@ -1650,6 +1672,7 @@ function renderReview(view2, s) {
   markMode(view2.delivMode.table, !thumbs);
   markMode(view2.delivMode.thumb, thumbs);
   for (const v of ["all", "judged", "unjudged"]) markMode(view2.delivVerdictSeg[v], s.delivVerdict === v);
+  markMode(view2.delivArchiveBtn, s.delivArchiveOnly);
   view2.delivTable.hidden = thumbs;
   view2.delivThumbs.hidden = !thumbs;
   view2.delivThumbWrap.hidden = !thumbs;
@@ -1660,6 +1683,10 @@ function renderReview(view2, s) {
 }
 function cheapKeyOf(s, cards) {
   const withVerdict = s.delivVerdict !== "all";
+  const archived = [
+    Object.values(s.cards).filter((c) => isArchivedCard(c).archived).map((c) => c.id).sort((a, b) => a - b),
+    s.deliverables.filter((d) => isArchivedDeliverable(d, s.cards).archived).map((d) => d.id).sort((a, b) => a - b)
+  ];
   return JSON.stringify([
     s.projectId,
     s.delivFilter,
@@ -1667,6 +1694,8 @@ function cheapKeyOf(s, cards) {
     s.delivVerdict,
     s.delivMode,
     s.delivQuery,
+    s.delivArchiveOnly,
+    archived,
     cards.map((c) => [
       c.id,
       c.title,
@@ -1867,7 +1896,7 @@ function orphanGroups(s) {
     groups.push({ newest: all[all.length - 1], all });
   }
   const q = s.delivQuery.trim().toLowerCase();
-  return groups.filter((g) => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict)).filter((g) => !q || g.all.some((d) => delivMatches(d, cardTitleOf(s, d), q))).sort((a, b) => (a.newest.id - b.newest.id) * dir);
+  return groups.filter((g) => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict)).filter((g) => archiveShown(isArchivedDeliverable(g.newest, s.cards).archived, s.delivArchiveOnly)).filter((g) => !q || g.all.some((d) => delivMatches(d, cardTitleOf(s, d), q))).sort((a, b) => (a.newest.id - b.newest.id) * dir);
 }
 function versBadge(g) {
   return g.all.length > 1 ? el3("span", "chip rv-vers", "\u6700\u65B0 \xB7 \u5168" + g.all.length + "\u4EF6") : null;
@@ -3488,6 +3517,7 @@ store.delSort = savedUi.delSort;
 store.delivFilter = savedUi.delivFilter;
 store.delivQuery = savedUi.delivQuery;
 store.delivVerdict = savedUi.delivVerdict;
+store.delivArchiveOnly = savedUi.delivArchiveOnly;
 store.delivMode = readDelivMode();
 store.delivThumbSize = readDelivThumbSize();
 var root = document.getElementById("app");
@@ -3517,7 +3547,7 @@ function saveProject(slug) {
   }
 }
 function readSavedUi() {
-  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "" };
+  const none = { doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "", delivArchiveOnly: false };
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? "{}");
     if (!raw || typeof raw !== "object") return none;
@@ -3536,7 +3566,9 @@ function readSavedUi() {
       // 未知の値は「すべて」へ: 判定フィルタで全件が消えた画面から始めない。
       delivVerdict: o.delivVerdict === "judged" || o.delivVerdict === "unjudged" ? o.delivVerdict : "all",
       // 検索語は文字列だけ受ける: 壊れた値で全件が消えた画面から始めない。
-      delivQuery: typeof o.delivQuery === "string" ? o.delivQuery : ""
+      delivQuery: typeof o.delivQuery === "string" ? o.delivQuery : "",
+      // 既定はオフ（通常表示）: 壊れた値・欠落でアーカイブだけの画面から始めない。
+      delivArchiveOnly: o.delivArchiveOnly === true
     };
   } catch {
     return none;
@@ -3554,7 +3586,8 @@ function saveUi(s) {
       delivH: clampDelivH(parseFloat(document.documentElement.style.getPropertyValue("--deliv-h") ?? "")),
       delivFilter: s.delivFilter,
       delivVerdict: s.delivVerdict,
-      delivQuery: s.delivQuery
+      delivQuery: s.delivQuery,
+      delivArchiveOnly: s.delivArchiveOnly
     }));
   } catch {
   }
@@ -4383,6 +4416,11 @@ var view = mount(root, {
   },
   onDelivVerdict: (v) => {
     store.delivVerdict = v;
+    saveUi(store);
+    render();
+  },
+  onToggleDelivArchive: () => {
+    store.delivArchiveOnly = !store.delivArchiveOnly;
     saveUi(store);
     render();
   },

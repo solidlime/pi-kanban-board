@@ -10,6 +10,7 @@ import { deliverableItems, kindOf, mediaBox, sharedViewer } from './viewer.js';
 import {
   acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed,
   isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf, delivMatches,
+  isArchivedCard, isArchivedDeliverable, archiveShown,
   verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivVerdict, type Store, type Verdict,
 } from './store.js';
 export type { Verdict } from './store.js';
@@ -43,6 +44,8 @@ export interface Handlers {
   onToggleDelSort(): void;
   /** 判定フィルタ（すべて / 判定済 / 未判定）。並びは変えず、出すものだけを絞る。 */
   onDelivVerdict(v: DelivVerdict): void;
+  /** アーカイブだけ表示の切替（保存も呼び出し側）。 */
+  onToggleDelivArchive(): void;
   /** 帯の列幅を離した時/キーで動かした時に保存する（幅の真実は CSS 変数）。 */
   onDelivWidth(): void;
   /** 帯の高さを離した時/キーで動かした時に保存する（高さの真実は CSS 変数）。 */
@@ -164,6 +167,7 @@ export interface View {
   delivSort: HTMLButtonElement;
   /** すべて / 判定済 / 未判定 の 3 ボタン。.on が今のフィルタ（並びには効かない）。 */
   delivVerdictSeg: Record<DelivVerdict, HTMLButtonElement>;
+  delivArchiveBtn: HTMLButtonElement;
   /** 詳細 / サムネの 2 ボタン。.on が今の表示。 */
   delivMode: { table: HTMLButtonElement; thumb: HTMLButtonElement };
   delivThumbs: HTMLElement;
@@ -654,6 +658,11 @@ export function mount(root: HTMLElement, h: Handlers): View {
   }
   const rvVerdict = el('div', 'rv-mode');
   rvVerdict.append(...Object.values(rvVerdictSeg));
+  // アーカイブだけ表示: 判定からの派生状態。判定フィルタ・検索とは直交し、両方の条件を AND で使う。
+  const delivArchive = el('button', 'rv-seg del-archive', 'アーカイブだけ');
+  delivArchive.type = 'button';
+  delivArchive.title = 'アーカイブ済みだけを表示（オフは一覧から除外）';
+  delivArchive.addEventListener('click', () => h.onToggleDelivArchive());
 
   // サムネの大きさ: 真実はコンテナの CSS 変数 --rv-tw。input は変数を書いて保存を頼むだけで、
   // 描き直しはしない（組み直すと書きかけのコメントとスライダーのドラッグが飛ぶ）。
@@ -674,7 +683,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
     delivThumbVal.textContent = delivThumb.valueAsNumber + 'px';
     h.onDelivThumbSize(delivThumb.valueAsNumber);
   });
-  rvBar.append(delivAddForm, delivQuery, el('div', 'grow'), delivSort, rvVerdict, modeGroup, delivThumbWrap);
+  rvBar.append(delivAddForm, delivQuery, el('div', 'grow'), delivSort, rvVerdict, delivArchive, modeGroup, delivThumbWrap);
 
   // 中央: 詳細は 1 行 = 1 カード。見出しは sticky なので、長い列でも何の列か見失わない。
   const delivTable = el('table', 'rv-table');
@@ -746,7 +755,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
-    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '', delivEvSig: '',
+    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivArchiveBtn: delivArchive, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '', delivEvSig: '',
     q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
@@ -1090,6 +1099,8 @@ function noReviewCards(s: Store, filter: string): string {
   // 検索は絞る軸が違う: 「review: ラベルが無い」と言うと、絞込のせいだと嘘になる。
   if (s.delivQuery.trim()) return '検索語に合う成果物が無い'
     + (s.delivVerdict === 'all' ? '' : '（判定フィルタ: ' + (s.delivVerdict === 'judged' ? '判定済' : '未判定') + '）');
+  if (s.delivArchiveOnly) return 'アーカイブ済みの成果物が無い'
+    + (s.delivVerdict === 'all' ? '' : '（判定フィルタ: ' + (s.delivVerdict === 'judged' ? '判定済' : '未判定') + '）');
   if (s.delivVerdict !== 'all') return '判定フィルタ（' + (s.delivVerdict === 'judged' ? '判定済' : '未判定') + '）に合うカードが無い';
   return filter ? '一致するカードが無い' : 'review: ラベルのカードが無い。カードに review:<名前> を付けると並ぶ';
 }
@@ -1134,6 +1145,7 @@ function renderReview(view: View, s: Store): void {
   markMode(view.delivMode.table, !thumbs);
   markMode(view.delivMode.thumb, thumbs);
   for (const v of ['all', 'judged', 'unjudged'] as const) markMode(view.delivVerdictSeg[v], s.delivVerdict === v);
+  markMode(view.delivArchiveBtn, s.delivArchiveOnly);
   view.delivTable.hidden = thumbs;
   view.delivThumbs.hidden = !thumbs;
   // サムネの大きさはサムネ表示でしか意味を持たない（#61）。詳細モードでは帯ごと隠す。
@@ -1151,10 +1163,17 @@ function renderReview(view: View, s: Store): void {
  * 作り直される事故は、ここで止まる（#76）。
  * ただし判定フィルタが判定を見る時（判定済 / 未判定）は行が入退場するので、判定も含める。
  */
-function cheapKeyOf(s: Store, cards: Card[]): string {
+export function cheapKeyOf(s: Store, cards: Card[]): string {
   const withVerdict = s.delivVerdict !== 'all';
+  // アーカイブ集合（カード id / 成果物 id の一覧）: 行が入れ替わる final/abort 変更だけ拾い、
+  // pass⇄retake のような集合が変わらない判定変更は syncReview のままにする。
+  const archived = [
+    Object.values(s.cards).filter(c => isArchivedCard(c).archived).map(c => c.id).sort((a, b) => a - b),
+    s.deliverables.filter(d => isArchivedDeliverable(d, s.cards).archived).map(d => d.id).sort((a, b) => a - b),
+  ];
   return JSON.stringify([
-    s.projectId, s.delivFilter, s.delSort, s.delivVerdict, s.delivMode, s.delivQuery,
+    s.projectId, s.delivFilter, s.delSort, s.delivVerdict, s.delivMode, s.delivQuery, s.delivArchiveOnly,
+    archived,
     cards.map(c => [c.id, c.title, c.columnId, c.ref ?? '',
       (c.labels ?? []).filter(l => !VERDICTS.some(v => v.label === l)),
       withVerdict ? verdictOf(c) : '']),
@@ -1354,9 +1373,9 @@ function groupKey(d: Deliverable): string {
 }
 
 /** 束ねたセルの 1 グループ: 出すのは最新（id 最大）、ビューアには全件を id 昇順で渡す。 */
-interface OrphanGroup { newest: Deliverable; all: Deliverable[] }
+export interface OrphanGroup { newest: Deliverable; all: Deliverable[] }
 
-function orphanGroups(s: Store): OrphanGroup[] {
+export function orphanGroups(s: Store): OrphanGroup[] {
   const byKey = new Map<string, Deliverable[]>();
   for (const d of orphanDeliverables(s)) {
     const k = groupKey(d);
@@ -1372,6 +1391,8 @@ function orphanGroups(s: Store): OrphanGroup[] {
   // 束ねた代表（最新）の判定で絞る: 見えている行と判定が食い違わないように。
   const q = s.delivQuery.trim().toLowerCase();
   return groups.filter(g => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict))
+    // アーカイブは代表（最新版）の判定で見る: 古い版だけ final でも通常表示のまま。
+    .filter(g => archiveShown(isArchivedDeliverable(g.newest, s.cards).archived, s.delivArchiveOnly))
     // 検索は版グループ単位: どの版が当たっても、束の代表（最新）を 1 行だけ出す。
     .filter(g => !q || g.all.some(d => delivMatches(d, cardTitleOf(s, d), q)))
     .sort((a, b) => (a.newest.id - b.newest.id) * dir);
