@@ -71,6 +71,8 @@ export interface Handlers {
   onLoop(action: 'start' | 'stop' | 'tick'): void;
   /** 成果物タブ（Review Board）。板・全体・依存マップ・時間と同じく排他の表示面。 */
   onToggleDeliv(): void;
+  /** イベントドロワーの開閉。通知ペインとは独立。 */
+  onToggleEvents(): void;
   /** 左列のラベル絞込。保存は呼び出し側（saveUi）。 */
   onDelivFilter(text: string): void;
   /** 成果物検索（#id / タイトル / ref / 種別 / 紐付け先カード名）。保存は呼び出し側（saveUi）。 */
@@ -181,13 +183,15 @@ export interface View {
   delivCards: HTMLElement;
   delivTable: HTMLTableElement;
   delivBody: HTMLElement;
-  delivEvents: HTMLElement;
   delivSig: string;
-  delivEvSig: string;
   locks: HTMLElement;
   locksText: HTMLElement;
   locksSig: string;
   paneNotif: HTMLElement;
+  evPane: HTMLElement;
+  evBtn: HTMLButtonElement;
+  evBody: HTMLElement;
+  evSig: string;
   paneSig: { notif: string };
 }
 
@@ -476,6 +480,10 @@ export function mount(root: HTMLElement, h: Handlers): View {
   delivBtn.type = 'button';
   delivBtn.title = '成果物の帯と Review Board（成果物・判定・コメント・イベント）';
   delivBtn.addEventListener('click', () => h.onToggleDeliv());
+  const evBtn = el('button', 'toggle', 'イベント');
+  evBtn.type = 'button';
+  evBtn.title = 'イベントを開閉';
+  evBtn.addEventListener('click', () => h.onToggleEvents());
 
   // ---- notifications: per-level counts on the button itself
   const notifBtn = el('button', 'toggle notif', '通知');
@@ -526,7 +534,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const sep = (): HTMLElement => el('span', 'sep');
   const tools = el('div', 'tools');
   tools.append(newForm, focusBtn, staleWrap, sep(),
-    graphBtn, ganttBtn, delivBtn);
+    graphBtn, ganttBtn, delivBtn, evBtn);
   // build/version は板の下に流す（ツールバーの右端だと狭い画面でラベルを食う）。
   const foot = el('div', 'foot');
   foot.append(status);
@@ -688,13 +696,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const rvMain = el('section', 'rv-main');
   rvMain.append(rvBar, delivTable, delivThumbs);
 
-  const rvEvents = el('section', 'rv-events');
-  const rvEventsHead = el('div', 'rv-h');
-  rvEventsHead.append(el('h2', undefined, 'イベント'));
-  const delivEvents = el('div', 'rv-ev');
-  rvEvents.append(rvEventsHead, delivEvents);
-
-  review.append(rvMain, rvSide, rvEvents);
+  review.append(rvMain, rvSide);
   deliv.append(review);
 
   // Outside click / Escape close the search overlay (the box keeps its text).
@@ -737,17 +739,20 @@ export function mount(root: HTMLElement, h: Handlers): View {
     return { aside, body };
   };
   const notifPane = mkPane('通知', () => h.onTogglePane('notifications'));
+  const evPane = mkPane('イベント', () => h.onToggleEvents());
+  const evBody = el('div', 'rv-ev');
+  evPane.body.append(evBody);
 
   root.append(top, errBar, loopBar, locksBar, empty, board, overview, graph, gantt, focus,
-    notifPane.aside, deliv, toast, foot);
+    notifPane.aside, evPane.aside, deliv, toast, foot);
   return {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
-    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivArchiveBtn: delivArchive, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivEvents, delivSig: '', delivEvSig: '',
+    deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivArchiveBtn: delivArchive, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivSig: '',
     q, qres, searchAllBtn, notifBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
-    paneNotif: notifPane.aside,
+    paneNotif: notifPane.aside, evPane: evPane.aside, evBtn, evBody, evSig: '',
     paneSig: { notif: '' },
     cols: new Map(), cards: new Map(), focusRows: new Map(), projectSig: '', focusSig: '',
   };
@@ -1094,7 +1099,7 @@ function noReviewCards(s: Store, filter: string): string {
   if (s.delivArchiveOnly) return 'アーカイブ済みの成果物が無い'
     + (s.delivVerdict === 'all' ? '' : '（判定フィルタ: ' + (s.delivVerdict === 'judged' ? '判定済' : '未判定') + '）');
   if (s.delivVerdict !== 'all') return '判定フィルタ（' + (s.delivVerdict === 'judged' ? '判定済' : '未判定') + '）に合うカードが無い';
-  return filter ? '一致するカードが無い' : 'review: ラベルのカードが無い。カードに review:<名前> を付けると並ぶ';
+  return filter ? '一致するカードが無い' : '成果物か review: ラベルのカードが無い。成果物を紐付けるか review:<名前> を付けると並ぶ';
 }
 
 /** 'stage:qa' -> 'qa'。レビューが持たないラベルは板の仕事なので触らない。 */
@@ -1110,8 +1115,6 @@ function renderReview(view: View, s: Store): void {
   // 空欄は review: ラベルのカードだけ。ラベル無しの全件を並べても、レビューする列は見えない。
   // 絞込と並びは store の純関数: 判定は絞るだけで、順序の式には入らない。
   const cards = reviewCards(s).filter(c => delivShowsCard(s, c, q));
-  // イベント列はガードの外: 自前のキーで差分する（判定を押しても 1 行増えるだけ）。
-  renderReviewEvents(view, s);
   const key = cheapKeyOf(s, cards);
   // 安いキーが同じ = 骨格は変わっていない。作り直さず、判定とコメントだけを合わせる（#76）。
   // 打っている最中の欄は paintComment が触らないので、ここで止めてよい。
@@ -1865,8 +1868,10 @@ function eventRow(e: TimelineEvent): HTMLElement {
   const fields = pl.patches ?? pl.changed ?? [];
   const row = el('div', 'rv-ev-row');
   row.append(el('span', 'rv-ev-k', e.kind));
-  // entityId は 'projectId#id'。表示に要るのは id だけなので最後の # 以降を取る。
-  row.append(el('span', 'cid', '#' + e.entityId.slice(e.entityId.lastIndexOf('#') + 1)));
+  // entityId は 'projectId#id'。'#' が無いイベント（loop 等）には番号を出さない。
+  if (e.entityId.includes('#')) {
+    row.append(el('span', 'cid', '#' + e.entityId.slice(e.entityId.lastIndexOf('#') + 1)));
+  }
   if (typeof pl.version === 'number') row.append(el('span', 'rv-v', 'v' + pl.version));
   if (fields.length) row.append(el('span', 'rv-ev-f', fields.join(' ')));
   if (e.actor) row.append(el('span', 'rv-ev-a', e.actor));
@@ -1874,19 +1879,19 @@ function eventRow(e: TimelineEvent): HTMLElement {
   return row;
 }
 
-/** SSE が届く前の「何が起きたか」: timeline のカードイベントを新しい順に、等幅で並べるだけ。 */
-function renderReviewEvents(view: View, s: Store): void {
+/** イベントドロワー: timeline 全種（loop.tick だけ防御で除外）を新しい順に最大100件。 */
+function renderEvents(view: View, s: Store): void {
+  if (!s.eventsOpen) return;
   const events = s.timeline
-    .filter(e => e.entityType === 'card')
+    .filter(e => e.kind !== 'loop.tick')
     .sort((a, b) => (a.at === b.at ? (b.seq ?? 0) - (a.seq ?? 0) : a.at < b.at ? 1 : -1))
-    .slice(0, 40);
-  // ガードの外なので、ここにも自分用のキーを置く（毎回 40 行を組まない）。
+    .slice(0, 100);
   const sig = '#' + events.map(e => [e.seq ?? 0, e.kind, e.at].join(':')).join('|');
-  if (view.delivEvSig === sig) return;
-  view.delivEvSig = sig;
-  view.delivEvents.textContent = '';
-  if (!events.length) { view.delivEvents.append(el('div', 'rv-empty', 'イベントなし')); return; }
-  for (const e of events) view.delivEvents.append(eventRow(e));
+  if (view.evSig === sig) return;
+  view.evSig = sig;
+  view.evBody.textContent = '';
+  if (!events.length) { view.evBody.append(el('div', 'rv-empty', 'イベントなし')); return; }
+  for (const e of events) view.evBody.append(eventRow(e));
 }
 
 
@@ -2603,6 +2608,8 @@ export function renderView(view: View, s: Store): void {
     });
   }
   view.paneNotif.hidden = s.pane !== 'notifications' || !s.projectId;
+  view.evPane.hidden = !s.eventsOpen;
+  renderEvents(view, s);
   renderNotifications(view, s);
   renderFocus(view, s);
   if (s.focus || s.graph || s.overview || s.gantt || s.deliv) view.board.hidden = true;
@@ -2616,6 +2623,7 @@ export function renderView(view: View, s: Store): void {
   toggle(view.graphBtn, s.graph && !s.overview);
   toggle(view.ganttBtn, s.gantt && !s.overview && !s.graph);
   toggle(view.delivBtn, delivOn);
+  toggle(view.evBtn, s.eventsOpen);
   toggle(view.searchAllBtn, s.searchAll);
   toggle(view.notifBtn, s.pane === 'notifications');
   if (view.q.value !== s.q) view.q.value = s.q;

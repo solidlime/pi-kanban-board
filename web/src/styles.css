@@ -178,9 +178,9 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-mode .rv-seg:first-child{border-radius:999px 0 0 999px}
 .rv-mode .rv-seg:last-child{border-radius:0 999px 999px 0}
 
-/* Review Board: 左=ラベルで絞ったカード、中=成果物と判定の表、右=イベント。
-   3 列は 1100px で畳む（下の @media）。 */
-.rv{display:grid;grid-template-columns:minmax(220px,230px) minmax(0,1fr) minmax(190px,270px);gap:12px;align-items:start}
+/* Review Board: 左=ラベルで絞ったカード、中=成果物と判定の表。イベントは右ドロワー。
+   2 列は 1100px で畳む（下の @media）。 */
+.rv{display:grid;grid-template-columns:minmax(220px,230px) minmax(0,1fr);gap:12px;align-items:start}
 /* 先に読むのは成果物一覧: DOM は rvMain が先で、狭いカード一覧だけ order で左へ送る。 */
 .rv-side{order:-1}
 .rv > section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
@@ -265,7 +265,7 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .rv-fname{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rv-attach{width:100%;font-size:11.5px;min-width:0}
 .rv-tmeta{display:flex;flex-wrap:wrap;gap:4px}
-.rv-ev{display:flex;flex-direction:column;gap:4px;max-height:60vh;overflow-y:auto;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+.rv-ev{display:flex;flex-direction:column;gap:4px;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
 .rv-ev-row{display:flex;flex-wrap:wrap;gap:6px;padding:4px 6px;border-radius:6px;background:var(--card-2)}
 .rv-ev-k{color:var(--accent)}
 .rv-ev-f{color:var(--muted);overflow-wrap:anywhere}
@@ -666,7 +666,7 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .rv{grid-template-columns:minmax(0,1fr)}
   /* 積むときは DOM 順（成果物一覧 -> カード一覧 -> イベント）。 */
   .rv-side{order:0}
-  .rv-cards,.rv-ev{max-height:34vh}
+  .rv-cards{max-height:34vh}
   .rv-main{max-height:none}
 }
 

@@ -65,7 +65,7 @@ var moveCard = (project, id, body) => req("POST", `${cardPath(project, id)}/move
 var patchCard = (project, id, body) => req("PATCH", cardPath(project, id), body);
 var getSessions = (project) => req("GET", `/api/sessions?project=${p(project)}`);
 var deleteCard = (project, id, body) => req("DELETE", cardPath(project, id), body);
-var getTimeline = (project, limit = 200) => req("GET", `/api/timeline?project=${p(project)}&limit=${p(String(limit))}`);
+var getTimeline = (project, limit = 200) => req("GET", `/api/timeline?project=${p(project)}&limit=${p(String(limit))}&order=desc&exclude=loop.tick`);
 var getDeliverables = (project) => req("GET", `/api/deliverables?project=${p(project)}`);
 var createDeliverable = (body) => req("POST", "/api/deliverables", body);
 var updateDeliverable = (project, id, patch) => req("PATCH", `/api/deliverables/${p(project)}/${p(String(id))}`, patch);
@@ -160,6 +160,7 @@ function createStore() {
     timeline: [],
     focus: false,
     pane: "none",
+    eventsOpen: false,
     overview: false,
     overviewRows: [],
     graph: false,
@@ -293,7 +294,8 @@ function verdictShown(v, pick2) {
 function reviewCards(s) {
   const q = s.delivFilter.trim().toLowerCase();
   const dir = s.delSort === "old" ? 1 : -1;
-  return Object.values(s.cards).filter((c) => (c.labels ?? []).some((l) => q ? l.toLowerCase().includes(q) : l.toLowerCase().startsWith("review:"))).filter((c) => verdictShown(verdictOf(c), s.delivVerdict)).sort((a, b) => (a.id - b.id) * dir);
+  const hasDeliv = new Set(s.deliverables.map((d) => d.cardId).filter((id) => id != null));
+  return Object.values(s.cards).filter((c) => q ? (c.labels ?? []).some((l) => l.toLowerCase().includes(q)) : (c.labels ?? []).some((l) => l.toLowerCase().startsWith("review:")) || hasDeliv.has(c.id)).filter((c) => verdictShown(verdictOf(c), s.delivVerdict)).sort((a, b) => (a.id - b.id) * dir);
 }
 function delivMatches(d, cardTitle, q) {
   const needle = q.trim().toLowerCase();
@@ -1029,6 +1031,10 @@ function mount(root2, h) {
   delivBtn.type = "button";
   delivBtn.title = "\u6210\u679C\u7269\u306E\u5E2F\u3068 Review Board\uFF08\u6210\u679C\u7269\u30FB\u5224\u5B9A\u30FB\u30B3\u30E1\u30F3\u30C8\u30FB\u30A4\u30D9\u30F3\u30C8\uFF09";
   delivBtn.addEventListener("click", () => h.onToggleDeliv());
+  const evBtn = el3("button", "toggle", "\u30A4\u30D9\u30F3\u30C8");
+  evBtn.type = "button";
+  evBtn.title = "\u30A4\u30D9\u30F3\u30C8\u3092\u958B\u9589";
+  evBtn.addEventListener("click", () => h.onToggleEvents());
   const notifBtn = el3("button", "toggle notif", "\u901A\u77E5");
   notifBtn.type = "button";
   notifBtn.title = "\u8B66\u544A\u30FB\u901A\u77E5\u3092\u958B\u304F";
@@ -1084,7 +1090,8 @@ function mount(root2, h) {
     sep(),
     graphBtn,
     ganttBtn,
-    delivBtn
+    delivBtn,
+    evBtn
   );
   const foot = el3("div", "foot");
   foot.append(status);
@@ -1218,12 +1225,7 @@ function mount(root2, h) {
   delivThumbs.style.setProperty("--rv-tw", delivThumb.valueAsNumber + "px");
   const rvMain = el3("section", "rv-main");
   rvMain.append(rvBar, delivTable, delivThumbs);
-  const rvEvents = el3("section", "rv-events");
-  const rvEventsHead = el3("div", "rv-h");
-  rvEventsHead.append(el3("h2", void 0, "\u30A4\u30D9\u30F3\u30C8"));
-  const delivEvents = el3("div", "rv-ev");
-  rvEvents.append(rvEventsHead, delivEvents);
-  review.append(rvMain, rvSide, rvEvents);
+  review.append(rvMain, rvSide);
   deliv.append(review);
   document.addEventListener("pointerdown", (ev) => {
     const target = ev.target;
@@ -1262,6 +1264,9 @@ function mount(root2, h) {
     return { aside, body };
   };
   const notifPane = mkPane("\u901A\u77E5", () => h.onTogglePane("notifications"));
+  const evPane = mkPane("\u30A4\u30D9\u30F3\u30C8", () => h.onToggleEvents());
+  const evBody = el3("div", "rv-ev");
+  evPane.body.append(evBody);
   root2.append(
     top,
     errBar,
@@ -1274,6 +1279,7 @@ function mount(root2, h) {
     gantt,
     focus,
     notifPane.aside,
+    evPane.aside,
     deliv,
     toast,
     foot
@@ -1315,9 +1321,7 @@ function mount(root2, h) {
     delivCards,
     delivTable,
     delivBody,
-    delivEvents,
     delivSig: "",
-    delivEvSig: "",
     q,
     qres,
     searchAllBtn,
@@ -1342,6 +1346,10 @@ function mount(root2, h) {
     locksText,
     locksSig: "",
     paneNotif: notifPane.aside,
+    evPane: evPane.aside,
+    evBtn,
+    evBody,
+    evSig: "",
     paneSig: { notif: "" },
     cols: /* @__PURE__ */ new Map(),
     cards: /* @__PURE__ */ new Map(),
@@ -1653,7 +1661,7 @@ function noReviewCards(s, filter) {
   if (s.delivQuery.trim()) return "\u691C\u7D22\u8A9E\u306B\u5408\u3046\u6210\u679C\u7269\u304C\u7121\u3044" + (s.delivVerdict === "all" ? "" : "\uFF08\u5224\u5B9A\u30D5\u30A3\u30EB\u30BF: " + (s.delivVerdict === "judged" ? "\u5224\u5B9A\u6E08" : "\u672A\u5224\u5B9A") + "\uFF09");
   if (s.delivArchiveOnly) return "\u30A2\u30FC\u30AB\u30A4\u30D6\u6E08\u307F\u306E\u6210\u679C\u7269\u304C\u7121\u3044" + (s.delivVerdict === "all" ? "" : "\uFF08\u5224\u5B9A\u30D5\u30A3\u30EB\u30BF: " + (s.delivVerdict === "judged" ? "\u5224\u5B9A\u6E08" : "\u672A\u5224\u5B9A") + "\uFF09");
   if (s.delivVerdict !== "all") return "\u5224\u5B9A\u30D5\u30A3\u30EB\u30BF\uFF08" + (s.delivVerdict === "judged" ? "\u5224\u5B9A\u6E08" : "\u672A\u5224\u5B9A") + "\uFF09\u306B\u5408\u3046\u30AB\u30FC\u30C9\u304C\u7121\u3044";
-  return filter ? "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044" : "review: \u30E9\u30D9\u30EB\u306E\u30AB\u30FC\u30C9\u304C\u7121\u3044\u3002\u30AB\u30FC\u30C9\u306B review:<\u540D\u524D> \u3092\u4ED8\u3051\u308B\u3068\u4E26\u3076";
+  return filter ? "\u4E00\u81F4\u3059\u308B\u30AB\u30FC\u30C9\u304C\u7121\u3044" : "\u6210\u679C\u7269\u304B review: \u30E9\u30D9\u30EB\u306E\u30AB\u30FC\u30C9\u304C\u7121\u3044\u3002\u6210\u679C\u7269\u3092\u7D10\u4ED8\u3051\u308B\u304B review:<\u540D\u524D> \u3092\u4ED8\u3051\u308B\u3068\u4E26\u3076";
 }
 function labelValue(card, prefix) {
   const hit = (card.labels ?? []).find((l) => l.startsWith(prefix));
@@ -1664,7 +1672,6 @@ function renderReview(view2, s) {
   const filter = s.delivFilter.trim().toLowerCase();
   const q = s.delivQuery.trim().toLowerCase();
   const cards = reviewCards(s).filter((c) => delivShowsCard(s, c, q));
-  renderReviewEvents(view2, s);
   const key = cheapKeyOf(s, cards);
   if (view2.delivSig === key) {
     syncReview(view2, s, cards);
@@ -2291,24 +2298,27 @@ function eventRow(e) {
   const fields = pl.patches ?? pl.changed ?? [];
   const row = el3("div", "rv-ev-row");
   row.append(el3("span", "rv-ev-k", e.kind));
-  row.append(el3("span", "cid", "#" + e.entityId.slice(e.entityId.lastIndexOf("#") + 1)));
+  if (e.entityId.includes("#")) {
+    row.append(el3("span", "cid", "#" + e.entityId.slice(e.entityId.lastIndexOf("#") + 1)));
+  }
   if (typeof pl.version === "number") row.append(el3("span", "rv-v", "v" + pl.version));
   if (fields.length) row.append(el3("span", "rv-ev-f", fields.join(" ")));
   if (e.actor) row.append(el3("span", "rv-ev-a", e.actor));
   row.append(el3("span", "rv-ev-at", atText(e.at)));
   return row;
 }
-function renderReviewEvents(view2, s) {
-  const events2 = s.timeline.filter((e) => e.entityType === "card").sort((a, b) => a.at === b.at ? (b.seq ?? 0) - (a.seq ?? 0) : a.at < b.at ? 1 : -1).slice(0, 40);
+function renderEvents(view2, s) {
+  if (!s.eventsOpen) return;
+  const events2 = s.timeline.filter((e) => e.kind !== "loop.tick").sort((a, b) => a.at === b.at ? (b.seq ?? 0) - (a.seq ?? 0) : a.at < b.at ? 1 : -1).slice(0, 100);
   const sig = "#" + events2.map((e) => [e.seq ?? 0, e.kind, e.at].join(":")).join("|");
-  if (view2.delivEvSig === sig) return;
-  view2.delivEvSig = sig;
-  view2.delivEvents.textContent = "";
+  if (view2.evSig === sig) return;
+  view2.evSig = sig;
+  view2.evBody.textContent = "";
   if (!events2.length) {
-    view2.delivEvents.append(el3("div", "rv-empty", "\u30A4\u30D9\u30F3\u30C8\u306A\u3057"));
+    view2.evBody.append(el3("div", "rv-empty", "\u30A4\u30D9\u30F3\u30C8\u306A\u3057"));
     return;
   }
-  for (const e of events2) view2.delivEvents.append(eventRow(e));
+  for (const e of events2) view2.evBody.append(eventRow(e));
 }
 function versionsOf(s, d) {
   return s.deliverables.filter((o) => groupKey(o) === groupKey(d)).sort((a, b) => b.id - a.id);
@@ -2960,6 +2970,8 @@ function renderView(view2, s) {
     });
   }
   view2.paneNotif.hidden = s.pane !== "notifications" || !s.projectId;
+  view2.evPane.hidden = !s.eventsOpen;
+  renderEvents(view2, s);
   renderNotifications(view2, s);
   renderFocus(view2, s);
   if (s.focus || s.graph || s.overview || s.gantt || s.deliv) view2.board.hidden = true;
@@ -2973,6 +2985,7 @@ function renderView(view2, s) {
   toggle(view2.graphBtn, s.graph && !s.overview);
   toggle(view2.ganttBtn, s.gantt && !s.overview && !s.graph);
   toggle(view2.delivBtn, delivOn);
+  toggle(view2.evBtn, s.eventsOpen);
   toggle(view2.searchAllBtn, s.searchAll);
   toggle(view2.notifBtn, s.pane === "notifications");
   if (view2.q.value !== s.q) view2.q.value = s.q;
@@ -3664,6 +3677,7 @@ store.delivFilter = savedUi.delivFilter;
 store.delivQuery = savedUi.delivQuery;
 store.delivVerdict = savedUi.delivVerdict;
 store.delivArchiveOnly = savedUi.delivArchiveOnly;
+store.eventsOpen = savedUi.eventsOpen;
 store.delivMode = readDelivMode();
 store.delivThumbSize = readDelivThumbSize();
 var root = document.getElementById("app");
@@ -3693,7 +3707,7 @@ function saveProject(slug) {
   }
 }
 function readSavedUi() {
-  const none = { view: "board", doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "", delivArchiveOnly: false };
+  const none = { view: "board", doneOpen: false, staleDays: STALE_DAYS_DEFAULT, delSort: "new", delivW: clampDelivW(NaN), delivH: clampDelivH(NaN), delivFilter: "", delivVerdict: "all", delivQuery: "", delivArchiveOnly: false, eventsOpen: false };
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? "{}");
     if (!raw || typeof raw !== "object") return none;
@@ -3715,6 +3729,8 @@ function readSavedUi() {
       delivQuery: typeof o.delivQuery === "string" ? o.delivQuery : "",
       // 既定はオフ（通常表示）: 壊れた値・欠落でアーカイブだけの画面から始めない。
       delivArchiveOnly: o.delivArchiveOnly === true,
+      // 既定は閉じている: 欠落・壊れた値でドロワーが開いた画面から始めない。
+      eventsOpen: o.eventsOpen === true,
       // 未知値・欠落・非文字列は板へ: 壊れた値で存在しない面を開こうとしない。
       view: o.view === "deliv" || o.view === "overview" || o.view === "graph" || o.view === "gantt" ? o.view : "board"
     };
@@ -3736,6 +3752,7 @@ function saveUi(s) {
       delivVerdict: s.delivVerdict,
       delivQuery: s.delivQuery,
       delivArchiveOnly: s.delivArchiveOnly,
+      eventsOpen: s.eventsOpen,
       view: currentView(s)
     }));
   } catch {
@@ -4455,7 +4472,7 @@ async function doDeleteAttachment(projectId, id) {
 var events = null;
 var eventsProject = null;
 function syncEvents() {
-  const want = store.deliv && store.projectId ? store.projectId : null;
+  const want = (store.deliv || store.eventsOpen) && store.projectId ? store.projectId : null;
   if (events && eventsProject === want) return;
   events?.close();
   events = null;
@@ -4577,6 +4594,12 @@ var view = mount(root, {
   onEditColumn: (columnId, patch) => doEditColumn(columnId, patch),
   onLoop: (action) => {
     void doLoop(action);
+  },
+  onToggleEvents: () => {
+    store.eventsOpen = !store.eventsOpen;
+    saveUi(store);
+    syncEvents();
+    render();
   },
   onToggleDeliv: () => {
     store.deliv = !store.deliv;

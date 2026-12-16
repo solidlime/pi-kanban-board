@@ -36,7 +36,7 @@ test("左ペインの絞り込みは kb.v2.ui に乗り、壊れた値は空に�
 test("SSE はタブが開いている間だけ張り、2回切れたら1度だけトーストして諦める", () => {
   assert.match(api, /new EventSource\('\/api\/events\/stream\?project=' \+ p\(project\)\)/);
   assert.match(api, /es\.addEventListener\('card_changed'/, "the stream is read through one event name");
-  assert.match(app, /const want = store\.deliv && store\.projectId \? store\.projectId : null;/,
+  assert.match(app, /const want = \(store\.deliv \|\| store\.eventsOpen\) && store\.projectId \? store\.projectId : null;/,
     "closing the tab or switching project closes the stream");
   assert.match(app, /events\?\.close\(\);/);
   assert.match(app, /showToast\(view, 'リアルタイム接続が切れたのでポーリング表示に切り替えます'\)/);
@@ -515,7 +515,7 @@ test("成果物ダイアログの中身: 素性・紐付け・版・履歴・判
   assert.match(render, /e\.entityType === 'deliverable' && e\.entityId\.slice\(e\.entityId\.lastIndexOf\('#'\) \+ 1\) === String\(id\)/,
     "filtered on the target id");
   assert.match(render, /function eventRow\(e: TimelineEvent\): HTMLElement/, "the pane and the dialog share one row");
-  assert.match(render, /for \(const e of events\) view\.delivEvents\.append\(eventRow\(e\)\);/, "the pane uses it too");
+  assert.match(render, /for \(const e of events\) view\.evBody\.append\(eventRow\(e\)\);/, "the pane uses it too");
   assert.match(render, /import type \{ TimelineEvent \} from '\.\.\/\.\.\/src\/shared\/events\.js';/);
   // 判定とコメント: カードがあればカードの判定/コメント、無ければ成果物の meta.verdict。
   assert.match(render, /vd = card \? verdictOf\(card\) : deliverableVerdictOf\(d\)/, "the verdict follows the target");
@@ -526,8 +526,8 @@ test("成果物ダイアログの中身: 素性・紐付け・版・履歴・判
 });
 
 // #56(3): 何を作ったか（成果物一覧）を先に読み、カード一覧は後。モバイルでもこの順。
-test("成果物タブのカラム順は 成果物一覧 → カード一覧 → イベント（デスクトップもモバイルも）", () => {
-  assert.match(render, /review\.append\(rvMain, rvSide, rvEvents\);/, "DOM order puts the deliverables first");
+test("成果物タブのカラム順は 成果物一覧 → カード一覧（イベントは右ドロワー）", () => {
+  assert.match(render, /review\.append\(rvMain, rvSide\);/, "DOM order puts the deliverables first");
   assert.match(css, /\.rv-side\{order:-1\}/, "the narrow card pane still takes the left grid column on desktop");
   assert.match(css, /@media \(max-width:1100px\)\{[\s\S]*\.rv-side\{order:0\}/, "and stacks under the deliverables on mobile");
 });
@@ -805,10 +805,11 @@ test("#76 同じ安いキーなら組み直さず、セグメント・点・件�
   assert.match(render, /cell\.dataset\.did = String\(d\.id\);/, "and so can the orphan thumb cell");
   assert.match(render, /dl\.dataset\.did = String\(d\.id\);/, "the open dialog knows its subject");
   assert.match(render, /if \(ver && card\) ver\.textContent = 'v' \+ card\.version;/, "the 更新 column follows the save");
-  // イベント列はガードの外: 自前のキーで差分する（判定の保存でも 1 行増えるだけ）。
-  assert.ok(body.indexOf("renderReviewEvents(view, s)") < body.indexOf("cheapKeyOf(s, cards)"),
-    "the events column is refreshed before the guard");
-  assert.match(render, /if \(view\.delivEvSig === sig\) return;/);
+  // イベントはドロワーで本体レンダーから描く（成果物タブのガードの外）。
+  assert.doesNotMatch(body, /renderReviewEvents/);
+  assert.ok(render.indexOf("renderEvents(view, s)") > render.indexOf("export function renderView"),
+    "the drawer is refreshed by the normal render path");
+  assert.match(render, /if \(view\.evSig === sig\) return;/);
   // holdRender / scroll 保持はそのまま: 保留の解除は render() を通るので、このガードも効く。
   assert.match(app, /if \(holdRender\(\)\) \{ renderPending = true; return; \}/);
   assert.match(app, /keep\.forEach\(\(n, i\) => \{ if \(n\.scrollTop !== tops\[i\]\) n\.scrollTop = tops\[i\]; \}\);/);
@@ -888,4 +889,19 @@ test("#83 モバイル詳細行の密度（padding / サムネ / 1行タイト�
   assert.match(block, /\.rv-row \.rv-upd\{[^}]*font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis/, "更新メタも 11px で省略可能");
   assert.match(render, /open\.title = text;/, "タイトルボタンの title 属性に全文");
   assert.match(render, /div\.title = text;/, "成果物なしのタイトルにも全文");
+});
+
+
+// #92: イベントドロワーは全種を新しい順（loop.tick だけ防御で除外）に最大100件。
+test("イベントドロワーは loop.tick を出さず、card 以外も出し、右ドロワーとして開閉する", () => {
+  assert.match(render, /\.filter\(e => e\.kind !== 'loop\.tick'\)/, "loop.tick is dropped defensively");
+  assert.match(render, /\.slice\(0, 100\)/, "up to 100 newest events");
+  assert.doesNotMatch(render, /renderEvents[\s\S]{0,400}entityType === 'card'/, "no entityType narrows the drawer");
+  assert.match(render, /const evPane = mkPane\('イベント', \(\) => h\.onToggleEvents\(\)\);/, "the drawer uses the shared pane");
+  assert.match(render, /const evBtn = el\('button', 'toggle', 'イベント'\);/, "the title bar has the toggle");
+  assert.match(render, /evBtn\.title = 'イベントを開閉';/);
+  assert.match(render, /delivBtn, evBtn\);/, "the toolbar carries it");
+  assert.match(render, /if \(s\.eventsOpen\) return;|if \(!s\.eventsOpen\) return;/, "closed drawer does not draw");
+  // entityId に '#' が無いイベント（loop 等）は cid を出さない。
+  assert.match(render, /if \(e\.entityId\.includes\('#'\)\) \{[\s\S]{0,120}el\('span', 'cid'/);
 });

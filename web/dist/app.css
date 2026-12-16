@@ -776,7 +776,7 @@ a.chip:hover {
 }
 .rv {
   display: grid;
-  grid-template-columns: minmax(220px, 230px) minmax(0, 1fr) minmax(190px, 270px);
+  grid-template-columns: minmax(220px, 230px) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 }
@@ -1174,8 +1174,6 @@ a.chip:hover {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 60vh;
-  overflow-y: auto;
   font:
     11.5px/1.4 ui-monospace,
     SFMono-Regular,
@@ -2882,8 +2880,7 @@ button.chip {
   .rv-side {
     order: 0;
   }
-  .rv-cards,
-  .rv-ev {
+  .rv-cards {
     max-height: 34vh;
   }
   .rv-main {

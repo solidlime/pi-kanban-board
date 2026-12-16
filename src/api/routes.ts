@@ -323,7 +323,14 @@ function getTimeline(ctx: Ctx): void {
   if (!Number.isFinite(limit) || !Number.isFinite(sinceSeq)) {
     throw new HttpError(400, "BAD_REQUEST", "limit and since must be numbers");
   }
-  sendJson(ctx, 200, ok({ events: listTimeline(db, project.projectId, { limit, sinceSeq }) }));
+  const rawOrder = ctx.url.searchParams.get("order");
+  if (rawOrder !== null && rawOrder !== "asc" && rawOrder !== "desc") {
+    throw new HttpError(400, "BAD_REQUEST", "order must be asc or desc");
+  }
+  const order = rawOrder === "desc" ? "desc" : "asc";
+  const excludeKinds = (ctx.url.searchParams.get("exclude") ?? "")
+    .split(",").map(s => s.trim()).filter(s => s !== "").slice(0, 20);
+  sendJson(ctx, 200, ok({ events: listTimeline(db, project.projectId, { limit, sinceSeq, order, excludeKinds }) }));
 }
 
 /** A single label from the wire: trimmed, length-capped, never empty. */

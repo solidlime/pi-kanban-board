@@ -131,11 +131,14 @@ export function appendTimeline(db: Db, e: AppendEventInput): TimelineEvent {
   return { projectId: e.projectId, seq: r.lastInsertRowid, entityType: e.entityType, entityId: e.entityId, kind: e.kind, actor: e.actor ?? "system", payload: e.payload ?? {}, at };
 }
 
-export function listTimeline(db: Db, projectId: ProjectId, opts: { limit?: number; sinceSeq?: number } = {}): TimelineEvent[] {
+export function listTimeline(db: Db, projectId: ProjectId, opts: { limit?: number; sinceSeq?: number; order?: "asc" | "desc"; excludeKinds?: readonly string[] } = {}): TimelineEvent[] {
   const limit = Math.max(1, Math.min(1000, Math.trunc(opts.limit ?? 100)));
+  const dir = opts.order === "desc" ? "DESC" : "ASC";
+  const exclude = (opts.excludeKinds ?? []).filter(k => k !== "");
+  const notIn = exclude.length ? ` AND kind NOT IN (${exclude.map(() => "?").join(",")})` : "";
   return all<TimelineRow>(db,
-    "SELECT * FROM timeline_event WHERE project_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?",
-    projectId, Math.trunc(opts.sinceSeq ?? 0), limit).map(toEvent);
+    `SELECT * FROM timeline_event WHERE project_id = ? AND seq > ?${notIn} ORDER BY seq ${dir} LIMIT ?`,
+    projectId, Math.trunc(opts.sinceSeq ?? 0), ...exclude, limit).map(toEvent);
 }
 
 // ---------- id sequencing ----------

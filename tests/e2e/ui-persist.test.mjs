@@ -88,7 +88,7 @@ test("成果物タブはツールバー 1 行が唯一の操作列で、タブ�
   assert.doesNotMatch(css, /\.band\{/, "and gone from styles.css");
   assert.match(render, /const rvBar = el\('div', 'rv-bar'\);/);
   assert.match(render, /deliv\.append\(review\);/, "the tab holds the review surface and nothing above it");
-  assert.match(render, /root\.append\([\s\S]*?notifPane\.aside, deliv, toast, foot\);/, "the tab is the last surface; only the build footer follows it");
+  assert.match(render, /root\.append\([\s\S]*?notifPane\.aside, evPane\.aside, deliv, toast, foot\);/, "the tab is the last surface; only the build footer follows it");
   assert.match(render, /const delivOn = s\.deliv && !s\.overview && !s\.graph && !s\.gantt && Boolean\(s\.projectId\);/);
   assert.match(render, /view\.deliv\.hidden = !delivOn;/, "the toolbar lives and dies with the tab");
   // 全面表示の間は板も焦点も引っ込む: ツールバーだけ残すとタブの裏で板が覗く。
@@ -174,14 +174,14 @@ test("表示モードは専用キーに乗り、kb.v2.ui には混ぜない", ()
   assert.match(app, /catch \{ return 'table'; \}/, "a denied store means the table, not a crash on load");
 });
 
-test("1100px 以下ではレビュー 3 列を 1 列に積み、中列の高さ上限を外す", () => {
+test("1100px 以下ではレビュー 2 列を 1 列に積み、中列の高さ上限を外す", () => {
   const css = read("styles.css");
   const at = css.indexOf("@media (max-width:1100px)");
   assert.notEqual(at, -1);
   const block = css.slice(at);
   // 3 列のまま狭くすると表が潰れて読めない。狭いときは積む。
   assert.match(block, /\.rv\{grid-template-columns:minmax\(0,1fr\)\}/);
-  assert.match(block, /\.rv-cards,\.rv-ev\{max-height:34vh\}/);
+  assert.match(block, /\.rv-cards\{max-height:34vh\}/);
   assert.match(block, /\.rv-main\{max-height:none\}/, "the column gives its height back when it is stacked");
 });
 
@@ -315,7 +315,7 @@ test("判定フィルタは保存され、復元され、未知の値はすべ�
 test("アーカイブだけ表示は保存され、復元され、欠落・壊れた値はオフに落ちる", () => {
   assert.match(store, /delivArchiveOnly: boolean;/);
   assert.match(store, /delivArchiveOnly: false,/, "a fresh store excludes nothing");
-  assert.match(app, /delivArchiveOnly: false \};/, "the missing-value fallback is off");
+  assert.match(app, /delivArchiveOnly: false, eventsOpen: false \};/, "the missing-value fallback is off");
   assert.match(app, /delivArchiveOnly: o\.delivArchiveOnly === true,/, "only a stored true turns it on");
   assert.match(app, /store\.delivArchiveOnly = savedUi\.delivArchiveOnly;/, "restored at boot");
   assert.match(app, /delivArchiveOnly: s\.delivArchiveOnly,/, "saveUi writes it");
@@ -344,4 +344,25 @@ test("ビューも保存され、起動後にプロジェクト選択の後で�
   assert.match(app, /case 'gantt': store\.gantt = true; store\.pane = 'none'; render\(\); break;/);
   assert.match(app, /await Promise\.allSettled\(\[loadMeta\(\), loadProjects\(\)\]\);[\s\S]{0,300}?if \(store\.projectId\) \{[\s\S]{0,600}?switch \(savedUi\.view\)/,
     "restore happens after loadProjects and only when a project exists");
+});
+
+
+// #92: イベントドロワーの開閉は kb.v2.ui に乗り、既定は閉じている。
+test("イベントドロワーは kb.v2.ui で保存・復元され、ls の want 条件に乗る", () => {
+  assert.match(store, /eventsOpen: boolean;/);
+  assert.match(store, /pane: 'none', eventsOpen: false,/);
+  assert.match(app, /eventsOpen: false \};/);
+  assert.match(app, /eventsOpen: o\.eventsOpen === true,/);
+  assert.match(app, /store\.eventsOpen = savedUi\.eventsOpen;/);
+  assert.match(app, /eventsOpen: s\.eventsOpen,/);
+  assert.match(app, /onToggleEvents: \(\) => \{\s*store\.eventsOpen = !store\.eventsOpen;\s*saveUi\(store\);\s*syncEvents\(\);\s*render\(\);\s*\},/, "set, save, resubscribe, redraw");
+  assert.match(app, /const want = \(store\.deliv \|\| store\.eventsOpen\) && store\.projectId \? store\.projectId : null;/, "the drawer also keeps SSE open");
+  assert.match(render, /view\.evPane\.hidden = !s\.eventsOpen;/);
+  assert.match(render, /toggle\(view\.evBtn, s\.eventsOpen\);/);
+});
+
+test("#92 web の getTimeline は最新200件を loop.tick 抜きで取る", () => {
+  assert.match(app, /getTimeline\(project\)/);
+  const api = read("api.ts");
+  assert.match(api, /api\/timeline\?project=\$\{p\(project\)\}&limit=\$\{p\(String\(limit\)\)\}&order=desc&exclude=loop\.tick/);
 });

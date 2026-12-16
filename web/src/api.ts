@@ -106,7 +106,7 @@ export const deleteCard = (project: string, id: number, body?: DeleteCardReq) =>
   req<{ deleted: { projectId: string; id: number } }>('DELETE', cardPath(project, id), body);
 
 export const getTimeline = (project: string, limit = 200) =>
-  req<{ events: TimelineEvent[] }>('GET', `/api/timeline?project=${p(project)}&limit=${p(String(limit))}`);
+  req<{ events: TimelineEvent[] }>('GET', `/api/timeline?project=${p(project)}&limit=${p(String(limit))}&order=desc&exclude=loop.tick`);
 
 export const getDeliverables = (project: string) =>
   req<{ deliverables: Deliverable[] }>('GET', `/api/deliverables?project=${p(project)}`);

@@ -43,6 +43,8 @@ export interface Store {
   focus: boolean;
   /** Right-hand overlay pane; never two at once (opening one closes `panel`). */
   pane: Pane;
+  /** イベントドロワー (right drawer). 通知ペインとは独立。Persisted. */
+  eventsOpen: boolean;
   /** Done column expanded past its newest few cards. Persisted: a long done list is the reason. */
   doneOpen: boolean;
   /** Days in DOING before a card is flagged as stalled; 0 turns the flag off. Persisted. */
@@ -125,7 +127,7 @@ export function createStore(): Store {
     projectId: null, projectName: null, projects: [],
     columns: {}, columnOrder: [], cards: {},
     dependencies: [], deliverables: [], timeline: [], focus: false,
-    pane: 'none', overview: false, overviewRows: [], graph: false, graphLayout: null,
+    pane: 'none', eventsOpen: false, overview: false, overviewRows: [], graph: false, graphLayout: null,
     doneOpen: false,
     staleDays: STALE_DAYS_DEFAULT,
     delSort: 'new',
@@ -290,14 +292,18 @@ export function verdictShown(v: Verdict | null, pick: DelivVerdict): boolean {
 }
 
 /**
- * レビュー盤に並べるカード: 検索語が空なら review: ラベルのカードだけ。並びは id と向きだけで
- * 決まり、判定の有無は位置に影響しない（delivVerdict は絞るだけで、順序の式には入らない）。
+ * レビュー盤に並べるカード: 検索語が空なら review: ラベルか紐付く成果物があるカード。検索語が
+ * あるときはラベルの部分一致だけ。並びは id と向きだけで決まり、判定の有無は位置に影響しない
+ * （delivVerdict は絞るだけで、順序の式には入らない）。
  */
 export function reviewCards(s: Store): Card[] {
   const q = s.delivFilter.trim().toLowerCase();
   const dir = s.delSort === 'old' ? 1 : -1;
+  const hasDeliv = new Set(s.deliverables.map(d => d.cardId).filter((id): id is number => id != null));
   return Object.values(s.cards)
-    .filter(c => (c.labels ?? []).some(l => q ? l.toLowerCase().includes(q) : l.toLowerCase().startsWith('review:')))
+    .filter(c => q
+      ? (c.labels ?? []).some(l => l.toLowerCase().includes(q))
+      : (c.labels ?? []).some(l => l.toLowerCase().startsWith('review:')) || hasDeliv.has(c.id))
     .filter(c => verdictShown(verdictOf(c), s.delivVerdict))
     .sort((a, b) => (a.id - b.id) * dir);
 }
