@@ -643,3 +643,84 @@ test("forgetProject frees the board without a card to match", async (t) => {
   const woken = await wakeCardSession(db, again, fresh, { spawn, fetch: noPiWeb });
   assert.equal(woken?.via, "pi", "the recreated board wakes its own card");
 });
+
+
+// #78: pi-web delivery is remembered so the supervisor's retry does not re-send the same prompt
+// to an idle session. Fingerprint = updatedAt|version; cooldown = 15 min.
+test("同一カード・同一指紋・同一セッションの2回目 wake は duplicate（POST は1回だけ）", async (t) => {
+  const db = memDb(t);
+  const sid = "11112222-3333-4444-5555-666677778888";
+  const { project, card } = withSession(db, "dup-same", sid);
+  const { calls, fetch } = fakePiWebState(idleAgent());
+  const opts = { spawn: fakeSpawn().spawn, fetch, now: () => 1_000_000 };
+
+  const first = await wakeCardSession(db, project, card, opts);
+  assert.equal(first?.via, "pi-web");
+  assert.equal(posts(calls).length, 1);
+
+  assert.deepEqual(await wakeCardSession(db, project, card, opts), { refused: "duplicate" });
+  assert.equal(posts(calls).length, 1, "no second POST to the same idle session");
+});
+
+test("指紋が変われば（updatedAt/version 変更）duplicate にせず wake する", async (t) => {
+  const db = memDb(t);
+  const sid = "22223333-4444-5555-6666-777788889999";
+  const { project, card } = withSession(db, "dup-fingerprint", sid);
+  const { calls, fetch } = fakePiWebState(idleAgent());
+  const opts = { spawn: fakeSpawn().spawn, fetch, now: () => 1_000_000 };
+
+  assert.equal((await wakeCardSession(db, project, card, opts))?.via, "pi-web");
+  assert.equal(posts(calls).length, 1);
+
+  repos.updateCard(db, project.projectId, card.id, { title: "仕様変更" }, { actor: "test" });
+  const updated = getCard(db, project.projectId, card.id);
+  assert.equal((await wakeCardSession(db, project, updated, opts))?.via, "pi-web");
+  assert.equal(posts(calls).length, 2, "a changed card is a new wake");
+});
+
+test("forgetCard の後は同じ指紋でも再 wake できる", async (t) => {
+  const db = memDb(t);
+  const sid = "33334444-5555-6666-7777-888899990000";
+  const { project, card } = withSession(db, "dup-forget", sid);
+  const { calls, fetch } = fakePiWebState(idleAgent());
+  const opts = { spawn: fakeSpawn().spawn, fetch, now: () => 1_000_000 };
+  const { forgetCard } = await import("../../src/agent/driver.ts");
+
+  assert.equal((await wakeCardSession(db, project, card, opts))?.via, "pi-web");
+  assert.deepEqual(await wakeCardSession(db, project, card, opts), { refused: "duplicate" });
+  forgetCard(project.projectId, card.id);
+  assert.equal((await wakeCardSession(db, project, card, opts))?.via, "pi-web");
+  assert.equal(posts(calls).length, 2);
+});
+
+test("REWAKE_COOLDOWN_MS 経過後は duplicate にならず wake する", async (t) => {
+  const db = memDb(t);
+  const sid = "44445555-6666-7777-8888-999900001111";
+  const { project, card } = withSession(db, "dup-cooldown", sid);
+  const { calls, fetch } = fakePiWebState(idleAgent());
+  let now = 10_000_000;
+  const opts = { spawn: fakeSpawn().spawn, fetch, now: () => now };
+
+  assert.equal((await wakeCardSession(db, project, card, opts))?.via, "pi-web");
+  now += 899_999;
+  assert.deepEqual(await wakeCardSession(db, project, card, opts), { refused: "duplicate" },
+    "just under 15 minutes is still the cooldown");
+  now += 1;
+  assert.equal((await wakeCardSession(db, project, card, opts))?.via, "pi-web", "at 15 minutes the retry is allowed");
+  assert.equal(posts(calls).length, 2);
+});
+
+test("pi spawn 成功も記録され、同一指紋の再 wake は duplicate になる", async (t) => {
+  const db = memDb(t);
+  const { project, card } = board(db, "dup-spawn");
+  const { calls, child, spawn } = fakeSpawn(process.pid + 900001);
+  const opts = { spawn, fetch: noPiWeb, now: () => 1_000_000 };
+
+  const first = await wakeCardSession(db, project, card, opts);
+  assert.equal(first?.via, "pi");
+  assert.equal(calls.length, 1);
+  child.emit("exit", 0, null); // release the board (running entry + lock)
+  const stored = getCard(db, project.projectId, card.id);
+  assert.deepEqual(await wakeCardSession(db, project, stored, opts), { refused: "duplicate" });
+  assert.equal(calls.length, 1, "no second process for the same fingerprint");
+});

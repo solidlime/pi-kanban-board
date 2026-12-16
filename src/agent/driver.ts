@@ -84,6 +84,7 @@ const running = new Map<ProjectId, { child: ChildProcess; startedAt: number; car
  */
 export function forgetCard(projectId: ProjectId, cardId: EntityId): void {
   if (running.get(projectId)?.cardId === cardId) running.delete(projectId);
+  lastWake.delete(wakeKey(projectId, cardId));
 }
 
 /**
@@ -92,6 +93,8 @@ export function forgetCard(projectId: ProjectId, cardId: EntityId): void {
  */
 export function forgetProject(projectId: ProjectId): void {
   running.delete(projectId);
+  const prefix = `${projectId}#`;
+  for (const key of [...lastWake.keys()]) if (key.startsWith(prefix)) lastWake.delete(key);
 }
 
 /** Diagnostics for GET /api/loop: who this process believes it is running, and since when. */
@@ -101,6 +104,16 @@ export function runningWakes(): Array<{ projectId: string; cardId: EntityId; pid
 /** A wake already in flight. `/api/agent/new` mints the id on the pi-web side, so two
  *  concurrent calls would create two sessions the card can never reconcile. */
 const waking = new Set<ProjectId>();
+
+/**
+ * Last delivered wake per card: pi-web answers 2xx but a session between turns probes idle, so
+ * without this the supervisor's retry re-sends the same prompt to the same session. The
+ * fingerprint (updatedAt|version) is what makes a changed card a new wake.
+ */
+const lastWake = new Map<string, { sessionId: string; fingerprint: string; at: number }>();
+const wakeKey = (projectId: ProjectId, cardId: EntityId): string => `${projectId}#${cardId}`;
+/** Same prompt to the same idle session inside this window is a duplicate, not a retry. */
+const REWAKE_COOLDOWN_MS = 15 * 60 * 1000;
 /**
  * A child whose exit we never saw keeps a board's wakes dead for good. After this long the entry
  * is a leftover and is swept — the process itself is never killed, that would throw a turn away.
@@ -127,7 +140,7 @@ export interface WakeResult {
 }
 
 /** Why a wake delivered nothing. The caller decides what to retry from the reason alone. */
-export type WakeRefusal = { refused: "busy" | "in-flight" | "unclear" | "not-doing" | "locked" | "spawn-failed" };
+export type WakeRefusal = { refused: "busy" | "in-flight" | "unclear" | "not-doing" | "locked" | "spawn-failed" | "duplicate" };
 
 export type BusyProbe = "busy" | "idle" | "unknown";
 
@@ -235,6 +248,9 @@ async function wakeInPiWeb(project: Project, sessionId: string | null, prompt: s
  * belongs to the session file, which pi-web reads.
  */
 export async function wakeCardSession(db: Db, project: Project, card: Card, opts: WakeOptions = {}): Promise<WakeResult | WakeRefusal> {
+  // Sweep entries no delivery could still be retried against; the map is process-wide.
+  const sweepAt = opts.now?.() ?? Date.now();
+  for (const [key, e] of lastWake) if (sweepAt - e.at > WAKE_CHILD_TTL_MS) lastWake.delete(key);
   const entry = running.get(project.projectId);
   if (entry && (opts.now?.() ?? Date.now()) - entry.startedAt > WAKE_CHILD_TTL_MS
     && (entry.child.exitCode !== null || entry.child.killed)) {
@@ -267,6 +283,18 @@ async function startSession(db: Db, project: Project, card: Card, opts: WakeOpti
   // A stale snapshot would resume a session the board no longer answers to, and rows wake from
   // queued prompts long after the card moved: read both the column and the session from fresh.
   const existing = fresh.sessionId ?? card.sessionId ?? null;
+  const fingerprint = `${fresh.updatedAt}|${fresh.version}`;
+  const key = wakeKey(project.projectId, card.id);
+  const prevWake = lastWake.get(key);
+  // A delivered prompt inside the cooldown is a duplicate, not a retry: pi-web's 2xx does not
+  // mean the turn ran, and an idle session would take the same prompt again. No console.error —
+  // same as busy, the supervisor retries and logs the streak itself.
+  if (existing !== null && prevWake
+    && prevWake.sessionId === existing
+    && prevWake.fingerprint === fingerprint
+    && (opts.now?.() ?? Date.now()) - prevWake.at < REWAKE_COOLDOWN_MS) {
+    return { refused: "duplicate" };
+  }
   const prompt = buildCardPrompt(project, fresh);
   // pi-web goes first. It owns the sessions it started, and a card pointed at a live session has
   // to reach that session — asking the local gate first would call pi-web's own run a second
@@ -285,6 +313,7 @@ async function startSession(db: Db, project: Project, card: Card, opts: WakeOpti
     if (existing === null) {
       updateCard(db, project.projectId, card.id, { sessionId: viaPiWeb.sessionId }, { actor: "loop", touch: false });
     }
+    lastWake.set(key, { sessionId: viaPiWeb.sessionId, fingerprint, at: opts.now?.() ?? Date.now() });
     return { sessionId: viaPiWeb.sessionId, pid: undefined, via: "pi-web" };
   }
   // pi-web is not there: we own the run, so the local gates decide and the lock is held until
@@ -330,5 +359,6 @@ async function startSession(db: Db, project: Project, card: Card, opts: WakeOpti
   held.bind(child.pid);
   // Only a started session is worth remembering, or the next wake reuses a dead id.
   if (existing === null) updateCard(db, project.projectId, card.id, { sessionId }, { actor: "loop", touch: false });
+  lastWake.set(key, { sessionId, fingerprint, at: opts.now?.() ?? Date.now() });
   return { sessionId, pid: child.pid, via: "pi" };
 }
