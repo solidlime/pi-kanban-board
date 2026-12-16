@@ -408,7 +408,7 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 		if ((event as { messageType?: string }).messageType !== "user") return;
 		try {
 			const m = await load();
-			pending.set(key, (await m.refreshInjection(cwdOfCtx(ctx))) ?? "");
+			pending.set(key, (await m.refreshInjection(cwdOfCtx(ctx), { markReactionsSeen: true })) ?? "");
 		} catch {
 			// no DB / unreadable home: no injection beats a wrong one
 		}

@@ -36,7 +36,7 @@ test("updateCard: verdict ラベルを 1 個に正規化し、紐付く成果物
   const tl = P.listTimeline(db, "vs-card");
   const ev = tl.find(e => e.entityType === "deliverable" && e.entityId === "vs-card#" + d.id && e.kind === "deliverable.updated");
   assert.ok(ev);
-  assert.deepEqual(ev.payload, { id: d.id, patches: ["meta"] });
+  assert.deepEqual(ev.payload, { id: d.id, patches: ["meta"], changes: { verdict: [null, "retake"] } });
 });
 
 test("updateDeliverable: 紐付く成果物の meta 変更がカードのラベルと他の成果物へ伝播する", (t) => {

@@ -141,6 +141,18 @@ export function listTimeline(db: Db, projectId: ProjectId, opts: { limit?: numbe
     projectId, Math.trunc(opts.sinceSeq ?? 0), ...exclude, limit).map(toEvent);
 }
 
+/** 注入の反応抽出用: actor='ui' の deliverable.updated を seq 昇順で全件（上限なし）。 */
+export function listDeliverableReactionEvents(db: Db, projectId: ProjectId, sinceSeq = 0): TimelineEvent[] {
+  return all<TimelineRow>(db,
+    "SELECT * FROM timeline_event WHERE project_id = ? AND seq > ? AND kind = 'deliverable.updated' AND actor = 'ui' ORDER BY seq ASC",
+    projectId, Math.trunc(sinceSeq)).map(toEvent);
+}
+
+/** 既読水位の前進先: そのプロジェクトの最新 seq（イベント無しは 0）。 */
+export function maxTimelineSeq(db: Db, projectId: ProjectId): number {
+  return Number(one<{ m: number }>(db, "SELECT COALESCE(MAX(seq), 0) AS m FROM timeline_event WHERE project_id = ?", projectId)?.m ?? 0);
+}
+
 // ---------- id sequencing ----------
 
 /**
@@ -542,6 +554,17 @@ function applyArchiveCompletionInTx(
   }
 }
 
+/** payload.changes: meta の verdict / comment 差分だけ（archived 等は含めない）。変化なしは undefined。 */
+function metaChanges(prev: Record<string, unknown> | undefined, next: Record<string, unknown>): { verdict?: [Verdict | null, Verdict | null]; comment?: string } | undefined {
+  const pv = metaVerdict(prev), nv = metaVerdict(next);
+  const pc = typeof prev?.comment === "string" ? prev.comment : "";
+  const nc = typeof next.comment === "string" ? next.comment : "";
+  const changes: { verdict?: [Verdict | null, Verdict | null]; comment?: string } = {};
+  if (pv !== nv) changes.verdict = [pv, nv];
+  if (pc !== nc) changes.comment = Array.from(nc).slice(0, 200).join("");
+  return Object.keys(changes).length > 0 ? changes : undefined;
+}
+
 /** 紐付く全成果物の meta.verdict を nextV に揃える（変化した行だけ更新 + deliverable.updated）。 */
 function syncCardDeliverablesInTx(
   db: Db, projectId: ProjectId, cardId: EntityId,
@@ -555,9 +578,10 @@ function syncCardDeliverablesInTx(
     if (JSON.stringify(nextMeta) === JSON.stringify(meta)) continue;
     run(db, "UPDATE deliverable SET meta_json = ?, updated_at = ? WHERE project_id = ? AND id = ?",
       JSON.stringify(nextMeta), at, projectId, row.id);
+    const changes = metaChanges(meta, nextMeta);
     appendTimeline(db, {
       projectId, entityType: "deliverable", entityId: formatCid({ projectId, id: row.id }),
-      kind: "deliverable.updated", actor, payload: { id: row.id, patches: ["meta"] }, at
+      kind: "deliverable.updated", actor, payload: { id: row.id, patches: ["meta"], ...(changes ? { changes } : {}) }, at
     });
   }
 }
@@ -588,9 +612,10 @@ function clearCardVerdictInTx(db: Db, projectId: ProjectId, cardId: EntityId, ac
     if (JSON.stringify(nextMeta) === JSON.stringify(meta)) continue;
     run(db, "UPDATE deliverable SET meta_json = ?, updated_at = ? WHERE project_id = ? AND id = ?",
       JSON.stringify(nextMeta), at, projectId, row.id);
+    const changes = metaChanges(meta, nextMeta);
     appendTimeline(db, {
       projectId, entityType: "deliverable", entityId: formatCid({ projectId, id: row.id }),
-      kind: "deliverable.updated", actor, payload: { id: row.id, patches: ["meta"] }, at
+      kind: "deliverable.updated", actor, payload: { id: row.id, patches: ["meta"], ...(changes ? { changes } : {}) }, at
     });
   }
 }
@@ -678,9 +703,10 @@ export function updateDeliverable(db: Db, projectId: ProjectId, id: EntityId, pa
       patch.cardId === undefined ? (cur.cardId ?? null) : patch.cardId,
       JSON.stringify(writtenMeta),
       at, projectId, id);
+    const changes = patch.meta ? metaChanges(cur.meta, writtenMeta) : undefined;
     appendTimeline(db, {
       projectId, entityType: "deliverable", entityId: formatCid({ projectId, id }),
-      kind: "deliverable.updated", actor, payload: { id, patches: Object.keys(patch) }, at
+      kind: "deliverable.updated", actor, payload: { id, patches: Object.keys(patch), ...(changes ? { changes } : {}) }, at
     });
     if (patch.cardId !== undefined && patch.cardId !== null && patch.cardId !== cur.cardId) {
       clearCardVerdictInTx(db, projectId, patch.cardId, actor, at);

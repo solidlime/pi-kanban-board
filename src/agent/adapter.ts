@@ -9,12 +9,12 @@ import { PORT_DEFAULT } from "../shared/constants.js";
 import type { Card, ColumnDef, Deliverable } from "../shared/dto.js";
 import { DomainError } from "../shared/errors.js";
 import type { Db } from "../persistence/db.js";
-import { closeDb, one } from "../persistence/db.js";
+import { closeDb, one, run } from "../persistence/db.js";
 import { detectState, initHomeIfNeeded, kanbanHome, openHomeDatabase, readToken, type HomeState } from "../persistence/init.js";
 import { schemaVersion } from "../persistence/migrations.js";
 import {
   createAttachment, createCard, createDeliverable, createProject, deleteCard, deleteDeliverable, digestInput,
-  getCard, getDeliverable, getLoop, getProject, getProjectBySlug, listCards, listColumns, listDeliverables, listProjects, moveCard, peekNextId,
+  getCard, getDeliverable, getLoop, getProject, getProjectBySlug, listCards, listColumns, listDeliverableReactionEvents, listDeliverables, listProjects, maxTimelineSeq, moveCard, peekNextId,
   saveLoop, updateCard, updateDeliverable, type UpdateCardPatch,
 } from "../persistence/repos.js";
 import type { RunningServer } from "../api/start.js";
@@ -29,6 +29,7 @@ import { startLoop } from "../core/loop.js";
 import { buildDigest, parseSince } from "../core/digest.js";
 import { storeBlob } from "../media.js";
 import { isVerdict, type Verdict } from "../core/verdict.js";
+import { reactionFromEvent, renderReactionLines, type ReactionItem } from "../core/reactions.js";
 
 export type Scope = "project" | "global";
 
@@ -402,21 +403,41 @@ const INJECT_DONE = 3;
  * await can hold onto it (the extension keeps one per session).
  * Deliberately the project board only: global counts are not actionable. Empty -> null.
  */
-export async function refreshInjection(cwd: string): Promise<string | null> {
+export async function refreshInjection(cwd: string, opts: { markReactionsSeen?: boolean } = {}): Promise<string | null> {
   try {
     const { rt, db } = await dbOf();
     const slug = projectSlugOf(cwd);
     if (!getProjectBySlug(db, slug)) return null;
-    return renderInjection(rt, slug, listColumns(db, slug), listCards(db, slug));
+    const seenKey = `kanban.reactionSeen.${slug}`;
+    const seenRow = one<{ v: string }>(db, "SELECT v FROM kv_meta WHERE k = ?", seenKey);
+    const maxSeq = maxTimelineSeq(db, slug);
+    let reactionLines: string[] = [];
+    if (seenRow === undefined) {
+      // 初回は既存イベントを既読にして何も出さない（溢れ防止）。
+      run(db, "INSERT INTO kv_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", seenKey, String(maxSeq));
+    } else {
+      const seen = Number.parseInt(seenRow.v, 10);
+      const reactions = listDeliverableReactionEvents(db, slug, Number.isFinite(seen) ? seen : 0)
+        .map(reactionFromEvent)
+        .filter((r): r is ReactionItem => r !== null);
+      if (reactions.length > 0) {
+        const titles = new Map(listDeliverables(db, slug).map((d) => [d.id, d.title]));
+        reactionLines = renderReactionLines(reactions, (id) => titles.get(id) ?? "");
+      }
+      if (opts.markReactionsSeen) {
+        run(db, "INSERT INTO kv_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", seenKey, String(maxSeq));
+      }
+    }
+    return renderInjection(rt, slug, listColumns(db, slug), listCards(db, slug), reactionLines);
   } catch {
     // not initialized / unreadable: no injection beats a wrong one
     return null;
   }
 }
 
-export function renderInjection(rt: Runtime, projectId: string, columns: ColumnDef[], cards: Card[]): string | null {
+export function renderInjection(rt: Runtime, projectId: string, columns: ColumnDef[], cards: Card[], reactionLines: readonly string[] = []): string | null {
   if (cards.length === 0) return null;
-  const out = [`=== KANBAN (this project: ${projectId}) ===`];
+  const out = [`=== KANBAN (this project: ${projectId}) ===`, ...reactionLines];
   for (const col of columnsByOrd(columns)) {
     const list = sortCards(cards.filter((c) => c.columnId === col.id));
     if (col.kind === "done") {

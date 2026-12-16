@@ -74,7 +74,7 @@ test("updateCard: ラベルが abort になると紐付く成果物をアーカ�
   const tl = P.listTimeline(db, "arch-card");
   const ev = tl.filter(e => e.entityType === "deliverable" && e.entityId === "arch-card#" + linked.id && e.kind === "deliverable.updated").at(-1);
   assert.ok(ev, "deliverable.updated が同じ tx で出る");
-  assert.deepEqual(ev.payload, { id: linked.id, patches: ["meta"] });
+  assert.deepEqual(ev.payload, { id: linked.id, patches: ["meta"], changes: { verdict: ["pass", "abort"] } });
   assert.equal(ev.actor, "ui");
   assert.equal(ev.at, afterLinked.updatedAt, "card 書き込みと同じ時刻");
 
