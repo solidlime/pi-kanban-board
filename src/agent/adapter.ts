@@ -14,7 +14,7 @@ import { detectState, initHomeIfNeeded, kanbanHome, openHomeDatabase, readToken,
 import { schemaVersion } from "../persistence/migrations.js";
 import {
   createAttachment, createCard, createDeliverable, createProject, deleteCard, deleteDeliverable, digestInput,
-  getCard, getDeliverable, getLoop, getProject, getProjectBySlug, listCards, listColumns, listDeliverableReactionEvents, listDeliverables, listProjects, maxTimelineSeq, moveCard, peekNextId,
+  getCard, getDeliverable, getLoop, getProject, getProjectBySlug, listCards, listColumns, listDeliverables, listTimelineSince, listProjects, maxTimelineSeq, moveCard, peekNextId,
   saveLoop, updateCard, updateDeliverable, type UpdateCardPatch,
 } from "../persistence/repos.js";
 import type { RunningServer } from "../api/start.js";
@@ -399,11 +399,18 @@ const INJECT_MAX = 2000;
 const INJECT_DONE = 3;
 
 /**
+ * 反応の既読水位を seq まで進める。呼ぶのは deliverable ツール実行時だけ（注入配信では進めない）。
+ */
+function markReactionsSeen(db: Db, slug: string, seq: number): void {
+  run(db, "INSERT INTO kv_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", `kanban.reactionSeen.${slug}`, String(seq));
+}
+
+/**
  * Rebuild the injection from this cwd's project board and return it, so a host that cannot
  * await can hold onto it (the extension keeps one per session).
  * Deliberately the project board only: global counts are not actionable. Empty -> null.
  */
-export async function refreshInjection(cwd: string, opts: { markReactionsSeen?: boolean } = {}): Promise<string | null> {
+export async function refreshInjection(cwd: string): Promise<string | null> {
   try {
     const { rt, db } = await dbOf();
     const slug = projectSlugOf(cwd);
@@ -414,18 +421,27 @@ export async function refreshInjection(cwd: string, opts: { markReactionsSeen?: 
     let reactionLines: string[] = [];
     if (seenRow === undefined) {
       // 初回は既存イベントを既読にして何も出さない（溢れ防止）。
-      run(db, "INSERT INTO kv_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", seenKey, String(maxSeq));
+      markReactionsSeen(db, slug, maxSeq);
     } else {
-      const seen = Number.parseInt(seenRow.v, 10);
-      const reactions = listDeliverableReactionEvents(db, slug, Number.isFinite(seen) ? seen : 0)
-        .map(reactionFromEvent)
-        .filter((r): r is ReactionItem => r !== null);
+      const parsed = Number.parseInt(seenRow.v, 10);
+      const seen = Number.isFinite(parsed) ? parsed : 0;
+      const events = listTimelineSince(db, slug, seen);
+      const reactions = events.map(reactionFromEvent).filter((r): r is ReactionItem => r !== null);
       if (reactions.length > 0) {
-        const titles = new Map(listDeliverables(db, slug).map((d) => [d.id, d.title]));
-        reactionLines = renderReactionLines(reactions, (id) => titles.get(id) ?? "");
-      }
-      if (opts.markReactionsSeen) {
-        run(db, "INSERT INTO kv_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", seenKey, String(maxSeq));
+        const rows = listDeliverables(db, slug);
+        const titles = new Map(rows.map((d) => [d.id, d.title]));
+        const live = new Set(rows.map((d) => d.id));
+        // 反応より後に actor!=ui のイベントがある成果物は処理中/対応済みとして出さない。
+        const handledSeq = new Map<number, number>();
+        for (const ev of events) {
+          if (ev.actor === "ui" || ev.entityType !== "deliverable") continue;
+          const id = Number(ev.entityId.slice(ev.entityId.lastIndexOf("#") + 1));
+          if (Number.isInteger(id)) handledSeq.set(id, ev.seq ?? 0);
+        }
+        const unread = reactions.filter(
+          (r) => live.has(r.deliverableId) && !((handledSeq.get(r.deliverableId) ?? 0) > r.seq),
+        );
+        if (unread.length > 0) reactionLines = renderReactionLines(unread, (id) => titles.get(id) ?? "");
       }
     }
     return renderInjection(rt, slug, listColumns(db, slug), listCards(db, slug), reactionLines);
@@ -437,7 +453,7 @@ export async function refreshInjection(cwd: string, opts: { markReactionsSeen?: 
 
 export function renderInjection(rt: Runtime, projectId: string, columns: ColumnDef[], cards: Card[], reactionLines: readonly string[] = []): string | null {
   if (cards.length === 0) return null;
-  const out = [`=== KANBAN (this project: ${projectId}) ===`, ...reactionLines];
+  const out = [`=== KANBAN (this project: ${projectId}) ===`];
   for (const col of columnsByOrd(columns)) {
     const list = sortCards(cards.filter((c) => c.columnId === col.id));
     if (col.kind === "done") {
@@ -451,6 +467,7 @@ export function renderInjection(rt: Runtime, projectId: string, columns: ColumnD
   // One line for both facts: every LLM request carries it, so the wording stays short.
   // The token value never enters the prompt (it would be replayed to the model as text).
   out.push(`GUI: ${rt.url} (token link: /kanban url).`);
+  out.push(...reactionLines);
   const text = out.join("\n");
   if (text.length <= INJECT_MAX) return text;
   return `${Array.from(text).slice(0, INJECT_MAX).join("")}…`;
@@ -687,6 +704,9 @@ export async function executeDeliverable(args: DeliverableArgs, env: Env): Promi
   const scope: Scope = args.scope ?? "project";
   const actor = env.actor ?? "agent";
   const { db, rt } = await dbOf();
+  // 反応の既読は deliverable ツールが呼ばれた時点で進める（成功・失敗どちらでも）。
+  const seenSlug = projectSlugOf(env.cwd);
+  markReactionsSeen(db, seenSlug, maxTimelineSeq(db, seenSlug));
 
   if (scope === "global") {
     if (args.action !== "list") return { ok: false, text: "global board is read-only; pass scope=project", details: { scope, deliverables: [] } };

@@ -141,10 +141,10 @@ export function listTimeline(db: Db, projectId: ProjectId, opts: { limit?: numbe
     projectId, Math.trunc(opts.sinceSeq ?? 0), ...exclude, limit).map(toEvent);
 }
 
-/** 注入の反応抽出用: actor='ui' の deliverable.updated を seq 昇順で全件（上限なし）。 */
-export function listDeliverableReactionEvents(db: Db, projectId: ProjectId, sinceSeq = 0): TimelineEvent[] {
+/** 注入の反応判定用: sinceSeq 以降のイベントを seq 昇順で全件（上限なし）。 */
+export function listTimelineSince(db: Db, projectId: ProjectId, sinceSeq = 0): TimelineEvent[] {
   return all<TimelineRow>(db,
-    "SELECT * FROM timeline_event WHERE project_id = ? AND seq > ? AND kind = 'deliverable.updated' AND actor = 'ui' ORDER BY seq ASC",
+    "SELECT * FROM timeline_event WHERE project_id = ? AND seq > ? ORDER BY seq ASC",
     projectId, Math.trunc(sinceSeq)).map(toEvent);
 }
 

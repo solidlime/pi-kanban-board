@@ -1,4 +1,4 @@
-// #99: kanban 注入の「⚠ 成果物へのユーザーの反応（未読N）:」を純関数で検証する。
+// #99/#100: kanban 注入の「⚠ 成果物へのユーザーの反応（未読N）— 作業の前に必ず確認し、対応すること:」を純関数で検証する。
 import "./_load.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -33,7 +33,7 @@ test("未読0なら行自体を出さない", () => {
 test("1件 + verdict は日本語ラベル（未判定も含む）", () => {
   assert.equal(
     renderReactionLines([reactionFromEvent(ev())], titleOf).join("\n"),
-    "⚠ 成果物へのユーザーの反応（未読1）:\n- #58「クリップ動画」判定: 未判定 → 要修正",
+    "⚠ 成果物へのユーザーの反応（未読1）— 作業の前に必ず確認し、対応すること:\n- #58「クリップ動画」判定: 未判定 → 要修正",
   );
   const passToRetake = reactionFromEvent(ev({ payload: { id: 58, changes: { verdict: ["pass", "retake"] } } }));
   assert.match(renderReactionLines([passToRetake], titleOf)[1], /判定: 通過 → 要修正/);
@@ -62,7 +62,7 @@ test("最大3件・古い順・超過は「ほかN件（GUIで確認）」", () 
     mk(5, 41, "final"),
   ];
   const lines = renderReactionLines(items, titleOf);
-  assert.equal(lines[0], "⚠ 成果物へのユーザーの反応（未読5）:");
+  assert.equal(lines[0], "⚠ 成果物へのユーザーの反応（未読5）— 作業の前に必ず確認し、対応すること:");
   assert.equal(lines.length, 5);
   assert.match(lines[1], /#58「クリップ動画」/);
   assert.match(lines[2], /#58「クリップ動画」判定: 通過 → 確定/);

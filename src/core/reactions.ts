@@ -56,7 +56,7 @@ function clipComment(comment: string): string {
 /** 反応ヘッダー + 最大3行（古い順）+ 超過行。未読0なら空配列。 */
 export function renderReactionLines(reactions: readonly ReactionItem[], titleOf: (id: number) => string): string[] {
   if (reactions.length === 0) return [];
-  const out = [`⚠ 成果物へのユーザーの反応（未読${reactions.length}）:`];
+  const out = [`⚠ 成果物へのユーザーの反応（未読${reactions.length}）— 作業の前に必ず確認し、対応すること:`];
   for (const r of reactions.slice(0, 3)) {
     const title = titleOf(r.deliverableId);
     const head = `#${r.deliverableId}${title === "" ? "" : `「${title}」`}`;
