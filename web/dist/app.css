@@ -1131,6 +1131,10 @@ a.chip:hover {
   min-width: 120px;
   font-size: 12px;
 }
+.rv-body.need-cm {
+  border-color: var(--warn-line);
+  outline: 1px solid var(--warn-line);
+}
 .rv-upd {
   white-space: nowrap;
   font-size: 11.5px;

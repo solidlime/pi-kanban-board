@@ -285,6 +285,9 @@ var VERDICTS = [
 var verdictIn = (values) => VERDICTS.find((v) => values.includes(v.label))?.label ?? null;
 var verdictOf = (card) => verdictIn(card.labels ?? []);
 var deliverableVerdictOf = (d) => verdictIn([String(d.meta?.verdict ?? "")]);
+function needsComment(v) {
+  return v === "retake" || v === "abort";
+}
 function isArchivedDeliverable(d) {
   return d.meta?.archived === true;
 }
@@ -298,7 +301,7 @@ function reviewCards(s) {
   const q = s.delivFilter.trim().toLowerCase();
   const dir = s.delSort === "old" ? 1 : -1;
   const hasDeliv = new Set(s.deliverables.map((d) => d.cardId).filter((id) => id != null));
-  return Object.values(s.cards).filter((c) => q ? (c.labels ?? []).some((l) => l.toLowerCase().includes(q)) : (c.labels ?? []).some((l) => l.toLowerCase().startsWith("review:")) || hasDeliv.has(c.id)).filter((c) => verdictShown(verdictOf(c), s.delivVerdict)).sort((a, b) => (a.id - b.id) * dir);
+  return Object.values(s.cards).filter((c) => q ? (c.labels ?? []).some((l) => l.toLowerCase().includes(q)) : (c.labels ?? []).some((l) => l.toLowerCase().startsWith("review:")) || hasDeliv.has(c.id)).filter((c) => verdictShown(verdictOf(c), s.delivVerdict)).filter((c) => s.delivVerdict !== "unjudged" || hasDeliv.has(c.id)).sort((a, b) => (a.id - b.id) * dir);
 }
 var plainTitle = (s) => String(s ?? "").replace(/<[^>]*>/g, "").replace(/\*\*|__|[*_`]/g, "").trim();
 var textOrder = (a, b, dir) => {
@@ -1939,12 +1942,13 @@ function renderReviewTable(view2, s, cards, filter) {
       const key = cardKey(card.projectId, card.id);
       const tr = el3("tr", "rv-row" + (rvPicked === key ? " picked" : ""));
       tr.dataset.key = key;
+      const cm = bodyInput(view2, card, key);
       tr.append(
         delivCell(s, card),
         whatCell(view2, s, card),
         stageCell(s, card),
-        verdictCell(view2, card, key),
-        bodyCell(view2, card, key),
+        verdictCell(view2, card, key, cm),
+        bodyCell(view2, card, key, cm),
         updatedCell(card)
       );
       rvRows.set(key, tr);
@@ -1981,8 +1985,9 @@ function renderReviewThumbs(view2, s, cards, filter) {
     if (run) meta.append(el3("span", "chip run", run));
     meta.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
     const segs = el3("div", "rv-verdict");
-    segs.append(...verdictSegs(verdictOf(card), (v) => view2.h.onVerdict(key, v)));
-    cell.append(title, ...name ? [name] : [], meta, segs, bodyInput(view2, card, key));
+    const cm = bodyInput(view2, card, key);
+    segs.append(...verdictSegs(verdictOf(card), verdictGate(view2, cm, (v) => view2.h.onVerdict(key, v))));
+    cell.append(title, ...name ? [name] : [], meta, segs, cm);
     rvRows.set(key, cell);
     view2.delivThumbs.append(cell);
   }
@@ -1994,11 +1999,12 @@ function renderReviewThumbs(view2, s, cards, filter) {
     const title = titleButton(view2, d.title, s, d);
     const name = refRow(d.ref);
     const segs = el3("div", "rv-verdict");
-    segs.append(...verdictSegs(deliverableVerdictOf(d), (v) => view2.h.onDeliverableVerdict(d.id, v)));
+    const cm = delivCommentInput(view2, d);
+    segs.append(...verdictSegs(deliverableVerdictOf(d), verdictGate(view2, cm, (v) => view2.h.onDeliverableVerdict(d.id, v))));
     const badge = versBadge(g);
     const meta = el3("div", "rv-tmeta");
     meta.append(el3("span", "chip cid dcid", "\u6210\u679C\u7269#" + d.id));
-    cell.append(title, ...name ? [name] : [], thumbButton(d, g.all, g.all.length - 1), ...badge ? [badge] : [], meta, segs, attachSelect(view2, s, g.all), delivCommentInput(view2, d));
+    cell.append(title, ...name ? [name] : [], thumbButton(d, g.all, g.all.length - 1), ...badge ? [badge] : [], meta, segs, attachSelect(view2, s, g.all), cm);
     view2.delivThumbs.append(cell);
   }
 }
@@ -2073,9 +2079,10 @@ function orphanRow(view2, s, g) {
   const stage = el3("td", "rv-stage");
   stage.append(el3("span", "chip", "\u672A\u7D10\u4ED8\u3051"), attachSelect(view2, s, g.all));
   const verdict = el3("td", "rv-verdict");
-  verdict.append(...verdictSegs(deliverableVerdictOf(d), (v) => view2.h.onDeliverableVerdict(d.id, v)));
+  const cmInput = delivCommentInput(view2, d);
+  verdict.append(...verdictSegs(deliverableVerdictOf(d), verdictGate(view2, cmInput, (v) => view2.h.onDeliverableVerdict(d.id, v))));
   const cm = el3("td");
-  cm.append(delivCommentInput(view2, d));
+  cm.append(cmInput);
   cm.classList.add("rv-cm");
   const upd = el3("td", "rv-upd");
   upd.append(el3("span", "cid", "#" + d.id));
@@ -2346,6 +2353,17 @@ function verdictSegs(active, pick2) {
     return b;
   });
 }
+function verdictGate(view2, input, pick2) {
+  return (v) => {
+    if (needsComment(v) && !input.value.trim()) {
+      input.focus();
+      input.classList.add("need-cm");
+      showToast(view2, (VERDICTS.find((x) => x.label === v)?.text ?? "") + "\u306F\u30B3\u30E1\u30F3\u30C8\u3092\u66F8\u3044\u3066\u304B\u3089");
+      return;
+    }
+    pick2(v);
+  };
+}
 function archivedChip() {
   return el3("span", "rv-archchip", "\u30A2\u30FC\u30AB\u30A4\u30D6\u6E08\u307F");
 }
@@ -2389,9 +2407,9 @@ function paintDot(dot, v) {
   dot.classList.toggle("none", !v);
   if (v) dot.classList.add(v);
 }
-function verdictCell(view2, card, key) {
+function verdictCell(view2, card, key, cm) {
   const td = el3("td", "rv-verdict");
-  td.append(...verdictSegs(verdictOf(card), (v) => view2.h.onVerdict(key, v)));
+  td.append(...verdictSegs(verdictOf(card), verdictGate(view2, cm, (v) => view2.h.onVerdict(key, v))));
   return td;
 }
 function commentInput(value, label, save) {
@@ -2412,6 +2430,7 @@ function commentInput(value, label, save) {
     }
   });
   input.addEventListener("blur", commit);
+  input.addEventListener("input", () => input.classList.remove("need-cm"));
   return input;
 }
 function bodyInput(view2, card, key) {
@@ -2424,9 +2443,9 @@ function delivCommentInput(view2, d) {
     (text) => view2.h.onDeliverableComment(d.id, text)
   );
 }
-function bodyCell(view2, card, key) {
+function bodyCell(view2, card, key, cm) {
   const td = el3("td", "rv-cm");
-  td.append(bodyInput(view2, card, key));
+  td.append(cm);
   return td;
 }
 function updatedCell(card) {

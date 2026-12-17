@@ -163,10 +163,10 @@ test("表示切替は kb-deliv-mode に乗り、欠けた値は詳細へ戻る",
 test("サムネ表示: 1 セル = 1 カードで、判定とコメントは詳細表と同じ部品", () => {
   assert.match(render, /const linked = previewFor\(card, s\.deliverables\);[\s\S]{0,200}thumbButton\(linked\[0\], linked, 0\)/, "the first linked file is the cover");
   assert.match(render, /if \(thumbs\) renderReviewThumbs\(view, s, cards, filter\);[\s\S]{0,60}else renderReviewTable\(view, s, cards, filter\);/, "only the visible view is built");
-  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, bodyInput\(view, card, key\)\);/,
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, cm\);/,
     "the file name sits between the title and the meta row");
-  assert.match(render, /td\.append\(bodyInput\(view, card, key\)\);/, "the table reads the same comment helper");
-  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(verdictOf\(card\), v => view\.h\.onVerdict\(key, v\)\)\);/, "no second copy of the verdict segments");
+  assert.match(render, /const cm = bodyInput\(view, card, key\);/, "the table reads the same comment helper");
+  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(verdictOf\(card\), verdictGate\(view, cm, v => view\.h\.onVerdict\(key, v\)\)\)\);/, "no second copy of the verdict segments");
   assert.match(render, /if \(used\.has\(d\.id\)\) continue;/, "orphan deliverables are the ones no card previews");
   assert.match(render, /el\('div', 'rv-dim', '成果物なし'\)/);
   assert.match(css, /\.rv-thumbs\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(min\(var\(--rv-tw,180px\),100%\),1fr\)\)/, "the column min is the slider's variable");
@@ -367,8 +367,8 @@ test("サムネセルはカード番号とファイル名を出し、タイト�
   assert.match(render, /function refRow\(ref: string\): HTMLElement \| null \{\s*const name = refName\(ref\);/, "a missing name adds no empty line");
   assert.match(render, /row\.title = name;/, "the full name survives the ellipsis in title");
   assert.match(render, /refRow\(linked\[0\]\?\.ref \|\| card\.ref \|\| ''\)/, "the cell names the deliverable it shows, else the card's ref");
-  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, bodyInput\(view, card, key\)\);/);
-  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, g\.all, g\.all\.length - 1\), \.\.\.\(badge \? \[badge\] : \[\]\), meta, segs, attachSelect\(view, s, g\.all\), delivCommentInput\(view, d\)\);/, "an orphan names its file too, and one cell stands for its versions (#52 added the meta row, #88 the comment box)");
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, cm\);/);
+  assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), thumbButton\(d, g\.all, g\.all\.length - 1\), \.\.\.\(badge \? \[badge\] : \[\]\), meta, segs, attachSelect\(view, s, g\.all\), cm\);/, "an orphan names its file too, and one cell stands for its versions (#52 added the meta row, #88 the comment box)");
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*display:-webkit-box/);
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*webkit-line-clamp:2/);
   assert.match(css, /\.rv-tc \.rv-title\{[^}]*overflow-wrap:anywhere/);
@@ -393,9 +393,9 @@ test("孤立成果物の判定は成果物自身の meta.verdict に乗り、カ
     "the orphan verdict is read from the deliverable's own meta");
   assert.match(render, /function verdictSegs\(active: Verdict \| null, pick: \(v: Verdict \| null\) => void\)/,
     "one segment builder serves card and orphan");
-  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\);/,
+  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(deliverableVerdictOf\(d\), verdictGate\(view, cm, v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\)\);/,
     "the orphan cell aims the segments at the deliverable");
-  assert.match(render, /segs, attachSelect\(view, s, g\.all\), delivCommentInput\(view, d\)\);/, "the verdict sits above the attach select, which reaches every version");
+  assert.match(render, /segs, attachSelect\(view, s, g\.all\), cm\);/, "the verdict sits above the attach select, which reaches every version");
   assert.match(render, /onDeliverableVerdict\(deliverableId: number, verdict: Verdict \| null\): void;/,
     "the handler is declared on the Handlers type");
   assert.match(render, /withVerdict \? String\(d\.meta\?\.verdict \?\? ''\) : ''/,
@@ -444,7 +444,7 @@ test("版違いの孤立セルは 1 つ: 最新を出し、全N件バッジ・�
   assert.match(render, /open\.addEventListener\(oneClick \? 'click' : video \? 'dblclick' : 'click',\s*\(\) => theViewer\(\)\.open\(deliverableItems\(list\), index\), oneClick\);/,
     "thumbButton hands the list it was given to the viewer, opened at index, on one click when asked");
   assert.match(render, /el\('span', 'chip rv-vers', '最新 · 全' \+ g\.all\.length \+ '件'\)/, "the badge says the cell stands for the newest of N");
-  assert.match(render, /verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)/,
+  assert.match(render, /verdictSegs\(deliverableVerdictOf\(d\), verdictGate\(view, cm, v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\)/,
     "the segments write to the newest deliverable's own meta");
   assert.match(render, /attachSelect\(view, s, g\.all\)/, "the attach select carries the whole group");
   assert.match(css, /\.chip\.rv-vers\{/, "the badge has a style of its own");
@@ -460,7 +460,7 @@ test("詳細表の末尾にも孤立成果物が 1 行（グループ最新）�
   assert.match(row, /'未紐付け'/, "the stage cell says the file has no card");
   assert.match(row, /attachSelect\(view, s, g\.all\)/, "the select rides in the stage cell");
   assert.doesNotMatch(row, /bodyInput/, "no card means no card comment box");
-  assert.match(row, /cm\.append\(delivCommentInput\(view, d\)\);/, "an orphan writes its own meta.comment instead (#75)");
+  assert.match(row, /cm\.append\(cmInput\);/, "an orphan writes its own meta.comment instead (#75)");
   assert.doesNotMatch(row, /cardRefThumb/, "an orphan shows its own file, never the card's ref");
   assert.match(row, /upd\.append\(el\('span', 'cid', '#' \+ d\.id\)\)/, "the 更新 cell stands the deliverable id in for the card's");
   assert.match(row, /tr\.append\(deliv, what, stage, verdict, cm, upd\);/, "six cells, the comment one is the deliverable's own");
@@ -780,10 +780,9 @@ test("#75 孤立成果物のコメントは meta.comment に保存する（孤�
     "the shown value is meta.comment");
   assert.match(render, /text => view\.h\.onDeliverableComment\(d\.id, text\)/, "and the save goes to the deliverable handler");
   // 詳細の孤立行 + モーダル + サムネの孤立セル（#88 でサムネにも付けた）。
-  assert.match(render, /const cm = el\('td'\);\s*cm\.append\(delivCommentInput\(view, d\)\);/, "the orphan row gets the box");
+  assert.match(render, /const cmInput = delivCommentInput\(view, d\);[\s\S]{0,400}?const cm = el\('td'\);\s*cm\.append\(cmInput\);/, "the orphan row gets the box");
   assert.match(render, /if \(!card\) box\.append\(dvdSection\('コメント', delivCommentInput\(view, d\)\)\);/, "so does the dialog when nothing is attached");
-  assert.match(render, /segs\.append\(\.\.\.verdictSegs\(deliverableVerdictOf\(d\), v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\);[\s\S]{0,600}?attachSelect\(view, s, g\.all\), delivCommentInput\(view, d\)\);/,
-    "the thumb cell keeps its verdict and gets the comment box too");
+  assert.match(render, /verdictSegs\(deliverableVerdictOf\(d\), verdictGate\(view, cm, v => view\.h\.onDeliverableVerdict/, "the thumb cell keeps its verdict and gets the comment box too");
   assert.match(render, /rv-tc orphan[\s\S]{0,900}delivCommentInput/, "the orphan thumb has a comment box");
   // 保存は同じ deliverable PATCH に meta を丸ごと差し替えて載せる。
   assert.match(app, /onDeliverableComment: \(deliverableId, comment\) => \{ void doDeliverableComment\(deliverableId, comment\); \},/);
@@ -1000,4 +999,24 @@ test("#95 アーカイブ済みはチップと弱めのサムネで識別でき�
   assert.match(css, /\.rv-archchip\{[^}]*var\(--[a-z-]+\)[^}]*\}/,
     "the chip uses theme tokens only");
   assert.match(css, /\.rv-tc\.archived\{opacity:0\.6\}/, "archived thumbnails are dimmed");
+});
+
+test("#104 要修正・中止はコメントを書いてから押せる（空ならコメント欄へ促す）", () => {
+  assert.match(store, /export function needsComment\(v: Verdict \| null\): boolean \{\s*return v === 'retake' \|\| v === 'abort';/,
+    "only retake and abort need a reason");
+  assert.match(render, /function verdictGate\(view: View, input: HTMLInputElement, pick: \(v: Verdict \| null\) => void\): \(v: Verdict \| null\) => void/);
+  assert.match(render, /if \(needsComment\(v\) && !input\.value\.trim\(\)\) \{[\s\S]{0,120}?input\.focus\(\);[\s\S]{0,120}?input\.classList\.add\('need-cm'\);/,
+    "an empty comment blocks the verdict and focuses the box");
+  assert.match(render, /verdictSegs\(verdictOf\(card\), verdictGate\(view, cm, v => view\.h\.onVerdict\(key, v\)\)\)\)/,
+    "the card cell gates its segments");
+  assert.match(render, /verdictSegs\(deliverableVerdictOf\(d\), verdictGate\(view, cm, v => view\.h\.onDeliverableVerdict\(d\.id, v\)\)\)\)/,
+    "the orphan cell gates its segments too");
+  assert.match(render, /input\.addEventListener\('input', \(\) => input\.classList\.remove\('need-cm'\)\);/,
+    "typing clears the prompt");
+  assert.match(css, /\.rv-body\.need-cm\{/, "the prompt has a visible style");
+});
+
+test("#105 成果物なしは未判定フィルタに出さない（判定対象がない）", () => {
+  assert.match(store, /\.filter\(c => s\.delivVerdict !== 'unjudged' \|\| hasDeliv\.has\(c\.id\)\)/,
+    "cards without deliverables stay out of the unjudged filter");
 });

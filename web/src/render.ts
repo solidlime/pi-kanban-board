@@ -10,7 +10,7 @@ import { deliverableItems, kindOf, meanLuma, mediaBox, posterCandidates, sharedV
 import {
   acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed, staleDays,
   isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf, delivMatches,
-  isArchivedDeliverable, archiveShown, sortReviewRows,
+  isArchivedDeliverable, archiveShown, sortReviewRows, needsComment,
   verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivSortCol, type DelivVerdict, type Pane, type ReviewSortRow, type Store, type Verdict,
 } from './store.js';
 export type { Verdict } from './store.js';
@@ -1361,9 +1361,10 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
       const key = cardKey(card.projectId, card.id);
       const tr = el('tr', 'rv-row' + (rvPicked === key ? ' picked' : ''));
       tr.dataset.key = key;
+      const cm = bodyInput(view, card, key);
       tr.append(
         delivCell(s, card), whatCell(view, s, card), stageCell(s, card),
-        verdictCell(view, card, key), bodyCell(view, card, key), updatedCell(card),
+        verdictCell(view, card, key, cm), bodyCell(view, card, key, cm), updatedCell(card),
       );
       rvRows.set(key, tr);
       view.delivBody.append(tr);
@@ -1403,8 +1404,9 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     if (run) meta.append(el('span', 'chip run', run));
     meta.append(el('span', 'chip', labelValue(card, 'stage:') ?? s.columns[card.columnId]?.name ?? card.columnId));
     const segs = el('div', 'rv-verdict');
-    segs.append(...verdictSegs(verdictOf(card), v => view.h.onVerdict(key, v)));
-    cell.append(title, ...(name ? [name] : []), meta, segs, bodyInput(view, card, key));
+    const cm = bodyInput(view, card, key);
+    segs.append(...verdictSegs(verdictOf(card), verdictGate(view, cm, v => view.h.onVerdict(key, v))));
+    cell.append(title, ...(name ? [name] : []), meta, segs, cm);
     rvRows.set(key, cell);
     view.delivThumbs.append(cell);
   }
@@ -1419,12 +1421,13 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     const name = refRow(d.ref);
     // 紐付けの有無に関わらず判定は書ける: 対象がカードではなく成果物自身なので、meta に持たせる。
     const segs = el('div', 'rv-verdict');
-    segs.append(...verdictSegs(deliverableVerdictOf(d), v => view.h.onDeliverableVerdict(d.id, v)));
+    const cm = delivCommentInput(view, d);
+    segs.append(...verdictSegs(deliverableVerdictOf(d), verdictGate(view, cm, v => view.h.onDeliverableVerdict(d.id, v))));
     const badge = versBadge(g);
     const meta = el('div', 'rv-tmeta');
     meta.append(el('span', 'chip cid dcid', '成果物#' + d.id));
     // カードセルと同じく孤立セルにもコメント欄を出す（#88: #75 では表の行とモーダルだけだった）。
-    cell.append(title, ...(name ? [name] : []), thumbButton(d, g.all, g.all.length - 1), ...(badge ? [badge] : []), meta, segs, attachSelect(view, s, g.all), delivCommentInput(view, d));
+    cell.append(title, ...(name ? [name] : []), thumbButton(d, g.all, g.all.length - 1), ...(badge ? [badge] : []), meta, segs, attachSelect(view, s, g.all), cm);
     view.delivThumbs.append(cell);
   }
 }
@@ -1527,9 +1530,10 @@ function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   const stage = el('td', 'rv-stage');
   stage.append(el('span', 'chip', '未紐付け'), attachSelect(view, s, g.all));
   const verdict = el('td', 'rv-verdict');
-  verdict.append(...verdictSegs(deliverableVerdictOf(d), v => view.h.onDeliverableVerdict(d.id, v)));
+  const cmInput = delivCommentInput(view, d);
+  verdict.append(...verdictSegs(deliverableVerdictOf(d), verdictGate(view, cmInput, v => view.h.onDeliverableVerdict(d.id, v))));
   const cm = el('td');
-  cm.append(delivCommentInput(view, d));
+  cm.append(cmInput);
   cm.classList.add('rv-cm');
   const upd = el('td', 'rv-upd');
   upd.append(el('span', 'cid', '#' + d.id));
@@ -1875,6 +1879,22 @@ function verdictSegs(active: Verdict | null, pick: (v: Verdict | null) => void):
   });
 }
 
+/**
+ * 要修正・中止は理由が本体: コメントが空なら判定を書かず、コメント欄へフォーカスして促す（#104）。
+ * 通過・確定はコメント無しで押せる。
+ */
+function verdictGate(view: View, input: HTMLInputElement, pick: (v: Verdict | null) => void): (v: Verdict | null) => void {
+  return v => {
+    if (needsComment(v) && !input.value.trim()) {
+      input.focus();
+      input.classList.add('need-cm');
+      showToast(view, (VERDICTS.find(x => x.label === v)?.text ?? '') + 'はコメントを書いてから');
+      return;
+    }
+    pick(v);
+  };
+}
+
 /** アーカイブ済みの目印: 表の行・サムネセル・モーダルの 3 箇所で同じチップを使う。 */
 function archivedChip(): HTMLElement {
   return el('span', 'rv-archchip', 'アーカイブ済み');
@@ -1927,9 +1947,9 @@ function paintDot(dot: Element, v: Verdict | null): void {
   if (v) dot.classList.add(v);
 }
 
-function verdictCell(view: View, card: Card, key: CardKey): HTMLElement {
+function verdictCell(view: View, card: Card, key: CardKey, cm: HTMLInputElement): HTMLElement {
   const td = el('td', 'rv-verdict');
-  td.append(...verdictSegs(verdictOf(card), v => view.h.onVerdict(key, v)));
+  td.append(...verdictSegs(verdictOf(card), verdictGate(view, cm, v => view.h.onVerdict(key, v))));
   return td;
 }
 
@@ -1951,6 +1971,7 @@ function commentInput(value: string, label: string, save: (text: string) => void
   };
   input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); commit(); } });
   input.addEventListener('blur', commit);
+  input.addEventListener('input', () => input.classList.remove('need-cm'));
   return input;
 }
 
@@ -1965,9 +1986,9 @@ function delivCommentInput(view: View, d: Deliverable): HTMLInputElement {
     text => view.h.onDeliverableComment(d.id, text));
 }
 
-function bodyCell(view: View, card: Card, key: CardKey): HTMLElement {
+function bodyCell(view: View, card: Card, key: CardKey, cm: HTMLInputElement): HTMLElement {
   const td = el('td', 'rv-cm');
-  td.append(bodyInput(view, card, key));
+  td.append(cm);
   return td;
 }
 function updatedCell(card: Card): HTMLElement {

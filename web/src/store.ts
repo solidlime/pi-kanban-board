@@ -284,6 +284,11 @@ export const verdictOf = (card: Card): Verdict | null => verdictIn(card.labels ?
 /** 紐付けの無い成果物の判定: 自分の meta.verdict（null もキー無しも「判定なし」）。 */
 export const deliverableVerdictOf = (d: Deliverable): Verdict | null => verdictIn([String(d.meta?.verdict ?? '')]);
 
+/** 理由が要る判定: 要修正・中止はコメントが空のまま押せない（#104）。 */
+export function needsComment(v: Verdict | null): boolean {
+  return v === 'retake' || v === 'abort';
+}
+
 /** 成果物のアーカイブ判定: 明示フラグ meta.archived === true のときだけ。判定は影響しない。 */
 export function isArchivedDeliverable(d: Deliverable): boolean {
   return d.meta?.archived === true;
@@ -313,6 +318,8 @@ export function reviewCards(s: Store): Card[] {
       ? (c.labels ?? []).some(l => l.toLowerCase().includes(q))
       : (c.labels ?? []).some(l => l.toLowerCase().startsWith('review:')) || hasDeliv.has(c.id))
     .filter(c => verdictShown(verdictOf(c), s.delivVerdict))
+    // 成果物なしは判定対象がない: 未判定フィルタに出さない（すべて・判定済は判定の有無だけで見る）。
+    .filter(c => s.delivVerdict !== 'unjudged' || hasDeliv.has(c.id))
     .sort((a, b) => (a.id - b.id) * dir);
 }
 

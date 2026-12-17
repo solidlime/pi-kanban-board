@@ -254,6 +254,8 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 /* サムネはアーカイブ済みなら弱めて見せる（チップで識別は残る）。 */
 .rv-tc.archived{opacity:0.6}
 .rv-body{width:100%;min-width:120px;font-size:12px}
+/* 要修正・中止をコメントなしで押したときの促し: フォーカスと一緒に枠を光らせる。 */
+.rv-body.need-cm{border-color:var(--warn-line);outline:1px solid var(--warn-line)}
 .rv-upd{white-space:nowrap;font-size:11.5px;color:var(--muted)}
 .rv-upd .cid{margin-right:6px}
 .rv-v{font-variant-numeric:tabular-nums;color:var(--muted)}

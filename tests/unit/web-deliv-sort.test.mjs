@@ -79,15 +79,24 @@ test("レビュー盤: 判定フィルタは絞るだけで、残りの並びは
     card(1, ["review:qa", "pass"]), card(2, ["review:qa"]),
     card(3, ["review:qa", "retake"]), card(4, ["review:qa"]),
   ];
-  assert.deepEqual(ids(board(cards, { delivVerdict: "all" })), [4, 3, 2, 1]);
-  assert.deepEqual(ids(board(cards, { delivVerdict: "judged" })), [3, 1]);
-  assert.deepEqual(ids(board(cards, { delivVerdict: "unjudged" })), [4, 2]);
+  const dl = cards.map(c => ({ ...del(100 + c.id, "x"), cardId: c.id }));
+  assert.deepEqual(ids(board(cards, { delivVerdict: "all", deliverables: dl })), [4, 3, 2, 1]);
+  assert.deepEqual(ids(board(cards, { delivVerdict: "judged", deliverables: dl })), [3, 1]);
+  assert.deepEqual(ids(board(cards, { delivVerdict: "unjudged", deliverables: dl })), [4, 2]);
 });
 
 test("レビュー盤: 判定フィルタは絞込語と重ねて効く", () => {
   const cards = [card(1, ["review:qa", "pass"]), card(2, ["review:ui"]), card(3, ["review:qa"])];
-  assert.deepEqual(ids(board(cards, { delivFilter: "qa", delivVerdict: "unjudged" })), [3]);
-  assert.deepEqual(ids(board(cards, { delivFilter: "QA", delivVerdict: "judged" })), [1]);
+  const dl = cards.map(c => ({ ...del(100 + c.id, "x"), cardId: c.id }));
+  assert.deepEqual(ids(board(cards, { delivFilter: "qa", delivVerdict: "unjudged", deliverables: dl })), [3]);
+  assert.deepEqual(ids(board(cards, { delivFilter: "QA", delivVerdict: "judged", deliverables: dl })), [1]);
+});
+
+test("レビュー盤: 成果物なしは未判定フィルタに出さない（判定対象がない）", () => {
+  const cards = [card(1, ["review:qa"]), card(2, ["review:qa"])];
+  const dl = [{ ...del(101, "x"), cardId: 1 }];
+  assert.deepEqual(ids(board(cards, { delivVerdict: "all", deliverables: dl })), [2, 1], "すべて では今までどおり両方");
+  assert.deepEqual(ids(board(cards, { delivVerdict: "unjudged", deliverables: dl })), [1], "未判定には成果物があるものだけ");
 });
 
 test("verdictShown: all は素通し、judged/unjudged は判定の有無で分かれる", () => {
@@ -113,4 +122,14 @@ test("判定は 通過 → 要修正 → 確定 → 別カード → 中止 の 
   assert.equal(deliverableVerdictOf({ meta: { verdict: "spin" } }), "spin");
   assert.equal(verdictOf(card(1, ["abort", "spin"])), "spin", "別カード は中止 より先");
   assert.equal(verdictOf(card(1, ["spin", "final"])), "final", "確定 は別カード より先");
+});
+
+test("理由が要る判定は 要修正・中止 だけ（#104 コメント必須）", async () => {
+  const { needsComment } = await import("../../web/src/store.ts");
+  assert.equal(needsComment("retake"), true);
+  assert.equal(needsComment("abort"), true);
+  assert.equal(needsComment("pass"), false);
+  assert.equal(needsComment("final"), false);
+  assert.equal(needsComment("spin"), false);
+  assert.equal(needsComment(null), false);
 });
