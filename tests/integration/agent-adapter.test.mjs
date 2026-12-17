@@ -437,12 +437,21 @@ test("#87 deliverable add/edit clears the linked card verdict", async () => {
 test("injection: bounded, board-scoped, and it never carries the token", async () => {
   const text = await A.refreshInjection(cwd);
   assert.ok(text !== null);
-  assert.match(text, new RegExp(`=== KANBAN \\(this project: ${slug}\\) ===`));
+  assert.match(text, new RegExp(`=== KANBAN \\(this project: ${slug}\\) — TODO \\d+ / DOING \\d+ / DONE \\d+ ===`));
   assert.match(text, /\(token link: \/kanban url\)/);
   assert.match(text, /^WORK: track your work as cards/m);
   const token = (await A.executeKanban({ action: "url" }, env)).text.split("token=")[1];
   assert.ok(!text.includes(token), "the token must not enter the prompt");
   assert.ok(text.length <= 2000);
+
+  // first turn carries the full block; later turns keep only the counts and the live columns
+  const short = await A.refreshInjection(cwd, false);
+  assert.ok(short !== null);
+  assert.match(short, new RegExp(`=== KANBAN \\(this project: ${slug}\\) — `));
+  assert.ok(!short.includes("WORK:"), "no static instruction line after the first turn");
+  assert.ok(!short.includes("GUI:"), "no GUI line after the first turn");
+  assert.ok(!short.includes("DONE 最新"), "no done listing after the first turn");
+  assert.ok(!short.includes("(none)"), "an empty column is omitted, the header count says it");
 
   // an empty board injects nothing (no header-only noise in every prompt)
   assert.equal(await A.refreshInjection(path.join(root, "empty-project")), null);
@@ -465,8 +474,11 @@ test("injection: the done column shows the newest, not the highest priority", as
     done(4, "older-p9", 9, "2026-01-01T00:00:00.000Z"),
   ];
   const text = A.renderInjection({ url: "http://127.0.0.1:1/" }, slug, columns, cards);
-  assert.match(text, /DONE\(計4件\) #2 newest-but-p1/);
+  assert.match(text, /DONE 最新: #2 newest-but-p1/);
   assert.ok(!text.includes("oldest-but-p9"), "a long-finished high-priority card must not hold the slot");
+  const later = A.renderInjection({ url: "http://127.0.0.1:1/" }, slug, columns, cards, [], false);
+  assert.ok(!later.includes("DONE 最新"), "done listings are first-turn only");
+  assert.match(later, /Done 4 ===/, "the count stays in the header");
 });
 
 test("withInjection: one-request block just before the newest user message", async () => {

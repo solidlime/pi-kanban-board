@@ -56,6 +56,8 @@ function cwdOfCtx(ctx: ExtensionContext): string {
 
 // One pending block per session: pi shares this module scope across every session.
 const pending = new Map<string, string>();
+// Sessions whose full board (DONE list + WORK/GUI lines) has already been injected once.
+const injected = new Set<string>();
 
 const WIDGET_POLL_MS = 15_000;
 
@@ -408,7 +410,11 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 		if ((event as { messageType?: string }).messageType !== "user") return;
 		try {
 			const m = await load();
-			pending.set(key, (await m.refreshInjection(cwdOfCtx(ctx))) ?? "");
+			const first = !injected.has(key);
+			pending.set(key, (await m.refreshInjection(cwdOfCtx(ctx), first)) ?? "");
+			if (!first) return;
+			// Only mark it after a successful refresh so a failed turn still gets the full board next time.
+			injected.add(key);
 		} catch {
 			// no DB / unreadable home: no injection beats a wrong one
 		}
@@ -428,5 +434,6 @@ export default function kanbanV2Extension(pi: ExtensionAPI): void {
 		footers.get(key)?.stop();
 		footers.delete(key);
 		pending.delete(key);
+		injected.delete(key);
 	});
 }

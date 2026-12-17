@@ -410,7 +410,7 @@ function markReactionsSeen(db: Db, slug: string, seq: number): void {
  * await can hold onto it (the extension keeps one per session).
  * Deliberately the project board only: global counts are not actionable. Empty -> null.
  */
-export async function refreshInjection(cwd: string): Promise<string | null> {
+export async function refreshInjection(cwd: string, firstTurn = true): Promise<string | null> {
   try {
     const { rt, db } = await dbOf();
     const slug = projectSlugOf(cwd);
@@ -444,29 +444,38 @@ export async function refreshInjection(cwd: string): Promise<string | null> {
         if (unread.length > 0) reactionLines = renderReactionLines(unread, (id) => titles.get(id) ?? "");
       }
     }
-    return renderInjection(rt, slug, listColumns(db, slug), listCards(db, slug), reactionLines);
+    return renderInjection(rt, slug, listColumns(db, slug), listCards(db, slug), reactionLines, firstTurn);
   } catch {
     // not initialized / unreadable: no injection beats a wrong one
     return null;
   }
 }
 
-export function renderInjection(rt: Runtime, projectId: string, columns: ColumnDef[], cards: Card[], reactionLines: readonly string[] = []): string | null {
+export function renderInjection(rt: Runtime, projectId: string, columns: ColumnDef[], cards: Card[], reactionLines: readonly string[] = [], firstTurn = true): string | null {
   if (cards.length === 0) return null;
-  const out = [`=== KANBAN (this project: ${projectId}) ===`];
-  for (const col of columnsByOrd(columns)) {
+  const ordered = columnsByOrd(columns);
+  const counts = ordered.map((c) => `${c.name} ${cards.filter((k) => k.columnId === c.id).length}`).join(" / ");
+  const out = [`=== KANBAN (this project: ${projectId}) — ${counts} ===`];
+  for (const col of ordered) {
     const list = sortCards(cards.filter((c) => c.columnId === col.id));
     if (col.kind === "done") {
-      out.push(list.length === 0 ? "DONE(計0件)" : `DONE(計${list.length}件) ${newestFirst(list).slice(0, INJECT_DONE).map(cardLine).join(" / ")}`);
-    } else {
-      out.push(`${col.name.toUpperCase()}${list.length === 0 ? "(none)" : ` ${list.map(cardLine).join(" / ")}`}`);
+      // 中身は初回だけ: 終わらせたカードは自分が一番知っている。2回目以降は件数のみ。
+      if (firstTurn && list.length > 0) {
+        out.push(`${col.name.toUpperCase()} 最新: ${newestFirst(list).slice(0, INJECT_DONE).map(cardLine).join(" / ")}`);
+      }
+      continue;
     }
+    if (list.length === 0) continue;
+    out.push(`${col.name.toUpperCase()} ${list.map(cardLine).join(" / ")}`);
   }
   // The board alone does not say what to do with it: one static rule line, kept to a few words.
-  out.push("WORK: track your work as cards (add → doing → done).");
-  // One line for both facts: every LLM request carries it, so the wording stays short.
-  // The token value never enters the prompt (it would be replayed to the model as text).
-  out.push(`GUI: ${rt.url} (token link: /kanban url).`);
+  // 読まれ方と GUI の開き方はセッションの初回だけ。二回目以降は同じことを繰り返さない。
+  if (firstTurn) {
+    out.push("WORK: track your work as cards (add → doing → done).");
+    // One line for both facts: every LLM request carries it, so the wording stays short.
+    // The token value never enters the prompt (it would be replayed to the model as text).
+    out.push(`GUI: ${rt.url} (token link: /kanban url).`);
+  }
   out.push(...reactionLines);
   const text = out.join("\n");
   if (text.length <= INJECT_MAX) return text;

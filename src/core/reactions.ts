@@ -48,23 +48,60 @@ export function reactionFromEvent(ev: TimelineEvent): ReactionItem | null {
   return { seq: ev.seq ?? 0, deliverableId: rawId, ...(verdict ? { verdict } : {}), ...(comment !== undefined ? { comment } : {}) };
 }
 
-function clipComment(comment: string): string {
-  const chars = Array.from(comment.replace(/\r?\n/g, " "));
-  return chars.length > 40 ? `${chars.slice(0, 40).join("")}…` : chars.join("");
+const TITLE_MAX = 24;
+const COMMENT_MAX = 60;
+
+function clipText(text: string, max: number): string {
+  const chars = Array.from(text.replace(/\r?\n/g, " "));
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
+}
+
+/**
+ * 同じ成果物への複数反応は 1 行に畳む: 判定は最初の from → 最後の to、コメントは最新だけ。
+ * 畳んで差し引きゼロ（判定が元に戻った）なら判定は出さない。
+ */
+export function mergeReactions(reactions: readonly ReactionItem[]): ReactionItem[] {
+  const by = new Map<number, { seq: number; deliverableId: number; from: Verdict | null; to: Verdict | null; hasVerdict: boolean; comment: string | undefined }>();
+  for (const r of reactions) {
+    const cur = by.get(r.deliverableId);
+    if (cur === undefined) {
+      by.set(r.deliverableId, {
+        seq: r.seq, deliverableId: r.deliverableId,
+        from: r.verdict ? r.verdict[0] : null, to: r.verdict ? r.verdict[1] : null, hasVerdict: r.verdict !== undefined,
+        comment: r.comment,
+      });
+      continue;
+    }
+    cur.seq = Math.max(cur.seq, r.seq);
+    if (r.verdict !== undefined) {
+      if (!cur.hasVerdict) { cur.from = r.verdict[0]; cur.hasVerdict = true; }
+      cur.to = r.verdict[1];
+    }
+    if (r.comment !== undefined) cur.comment = r.comment;
+  }
+  const out: ReactionItem[] = [];
+  for (const m of by.values()) {
+    const item: ReactionItem = { seq: m.seq, deliverableId: m.deliverableId };
+    if (m.hasVerdict && m.from !== m.to) item.verdict = [m.from, m.to];
+    if (m.comment !== undefined) item.comment = m.comment;
+    if (item.verdict !== undefined || item.comment !== undefined) out.push(item);
+  }
+  return out.sort((a, b) => a.seq - b.seq);
 }
 
 /** 反応ヘッダー + 最大3行（古い順）+ 超過行。未読0なら空配列。 */
 export function renderReactionLines(reactions: readonly ReactionItem[], titleOf: (id: number) => string): string[] {
-  if (reactions.length === 0) return [];
-  const out = [`⚠ 成果物へのユーザーの反応（未読${reactions.length}）— 作業の前に必ず確認し、対応すること:`];
-  for (const r of reactions.slice(0, 3)) {
-    const title = titleOf(r.deliverableId);
+  const merged = mergeReactions(reactions);
+  if (merged.length === 0) return [];
+  const out = [`⚠ 成果物へのユーザーの反応（未読${merged.length}）— 作業の前に必ず確認し、対応すること:`];
+  for (const r of merged.slice(0, 3)) {
+    const title = clipText(titleOf(r.deliverableId), TITLE_MAX);
     const head = `#${r.deliverableId}${title === "" ? "" : `「${title}」`}`;
     const parts: string[] = [];
     if (r.verdict) parts.push(`判定: ${verdictLabel(r.verdict[0])} → ${verdictLabel(r.verdict[1])}`);
-    if (r.comment !== undefined) parts.push(`コメント: 「${clipComment(r.comment)}」`);
+    if (r.comment !== undefined) parts.push(`コメント: 「${clipText(r.comment, COMMENT_MAX)}」`);
     out.push(`- ${head}${title === "" ? " " : ""}${parts.join(" / ")}`);
   }
-  if (reactions.length > 3) out.push(`ほか${reactions.length - 3}件（GUIで確認）`);
+  if (merged.length > 3) out.push(`ほか${merged.length - 3}件（GUIで確認）`);
   return out;
 }
