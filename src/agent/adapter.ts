@@ -343,10 +343,22 @@ function clip(text: string, max = CARD_TEXT_MAX): string {
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : text;
 }
 
+/**
+ * One line, and never able to close the `<kanban>` frame early: control characters become
+ * spaces and angle brackets are escaped, so a card title cannot forge a line or a tag.
+ */
+function inlineText(text: string): string {
+  return text
+    .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .trim();
+}
+
 /** `#12 buy milk [bug] p5` — one card, one line. */
 function cardLine(card: Card): string {
-  const bits = [`#${card.id}`, clip(card.title ?? card.body ?? "")];
-  if (card.labels && card.labels.length > 0) bits.push(`[${card.labels.join(",")}]`);
+  const bits = [`#${card.id}`, clip(inlineText(card.title ?? card.body ?? ""))];
+  if (card.labels && card.labels.length > 0) bits.push(`[${card.labels.map(inlineText).join(",")}]`);
   if (card.blockedReason) bits.push("🚫");
   if (card.priority) bits.push(`p${card.priority}`);
   if (card.due) bits.push(`due:${card.due}`);
@@ -457,32 +469,46 @@ export async function refreshInjection(cwd: string, firstTurn = true): Promise<s
 export function renderInjection(rt: Runtime, projectId: string, columns: ColumnDef[], cards: Card[], reactionLines: readonly string[] = [], firstTurn = true): string | null {
   if (cards.length === 0) return null;
   const ordered = columnsByOrd(columns);
-  const counts = ordered.map((c) => `${c.name} ${cards.filter((k) => k.columnId === c.id).length}`).join(" / ");
-  const out = [`=== KANBAN (this project: ${projectId}) — ${counts} ===`];
+  const counts = ordered.map((c) => `${inlineText(c.name)} ${cards.filter((k) => k.columnId === c.id).length}`).join(" / ");
+  // ボードは XML 風の 1 タグに包む: データの始まりと終わりがモデルに見える。
+  const lines = [counts];
   for (const col of ordered) {
     const list = sortCards(cards.filter((c) => c.columnId === col.id));
     if (col.kind === "done") {
       // 中身は初回だけ: 終わらせたカードは自分が一番知っている。2回目以降は件数のみ。
       if (firstTurn && list.length > 0) {
-        out.push(`${col.name.toUpperCase()} 最新: ${newestFirst(list).slice(0, INJECT_DONE).map(cardLine).join(" / ")}`);
+        lines.push(`${inlineText(col.name).toUpperCase()} 最新: ${newestFirst(list).slice(0, INJECT_DONE).map(cardLine).join(" / ")}`);
       }
       continue;
     }
     if (list.length === 0) continue;
-    out.push(`${col.name.toUpperCase()} ${list.map(cardLine).join(" / ")}`);
+    lines.push(`${inlineText(col.name).toUpperCase()} ${list.map(cardLine).join(" / ")}`);
   }
   // The board alone does not say what to do with it: one static rule line, kept to a few words.
   // 読まれ方と GUI の開き方はセッションの初回だけ。二回目以降は同じことを繰り返さない。
   if (firstTurn) {
-    out.push("WORK: track your work as cards (add → doing → done).");
+    lines.push("WORK: track your work as cards (add → doing → done).");
     // One line for both facts: every LLM request carries it, so the wording stays short.
     // The token value never enters the prompt (it would be replayed to the model as text).
-    out.push(`GUI: ${rt.url} (token link: /kanban url).`);
+    lines.push(`GUI: ${rt.url} (token link: /kanban url).`);
   }
-  out.push(...reactionLines);
-  const text = out.join("\n");
-  if (text.length <= INJECT_MAX) return text;
-  return `${Array.from(text).slice(0, INJECT_MAX).join("")}…`;
+  const open = `<kanban project="${inlineText(projectId)}">`;
+  // 反応行はブロックの外: ボードのデータと、それへの指示を混ぜない。
+  const build = (body: readonly string[]): string => [open, ...body, "</kanban>", ...reactionLines].join("\n");
+  let text = build(lines);
+  // 上限は切ってもタグを閉じる: 行ごと落とし、1 行だけで超えるときだけ文字で切る。
+  while (text.length > INJECT_MAX && lines.length > 1) {
+    lines.pop();
+    text = build(lines);
+  }
+  if (text.length > INJECT_MAX) {
+    const last = lines.length - 1;
+    const chars = Array.from(lines[last] ?? "");
+    const over = text.length - INJECT_MAX;
+    lines[last] = `${chars.slice(0, Math.max(0, chars.length - over - 1)).join("")}…`;
+    text = build(lines);
+  }
+  return text;
 }
 
 /**

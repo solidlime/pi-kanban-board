@@ -437,7 +437,9 @@ test("#87 deliverable add/edit clears the linked card verdict", async () => {
 test("injection: bounded, board-scoped, and it never carries the token", async () => {
   const text = await A.refreshInjection(cwd);
   assert.ok(text !== null);
-  assert.match(text, new RegExp(`=== KANBAN \\(this project: ${slug}\\) — TODO \\d+ / DOING \\d+ / DONE \\d+ ===`));
+  assert.match(text, new RegExp(`<kanban project="${slug}">`));
+  assert.match(text, /TODO \d+ \/ DOING \d+ \/ DONE \d+/);
+  assert.ok(text.trimEnd().endsWith("</kanban>"), "the block closes its tag");
   assert.match(text, /\(token link: \/kanban url\)/);
   assert.match(text, /^WORK: track your work as cards/m);
   const token = (await A.executeKanban({ action: "url" }, env)).text.split("token=")[1];
@@ -447,7 +449,7 @@ test("injection: bounded, board-scoped, and it never carries the token", async (
   // first turn carries the full block; later turns keep only the counts and the live columns
   const short = await A.refreshInjection(cwd, false);
   assert.ok(short !== null);
-  assert.match(short, new RegExp(`=== KANBAN \\(this project: ${slug}\\) — `));
+  assert.match(short, new RegExp(`<kanban project="${slug}">`));
   assert.ok(!short.includes("WORK:"), "no static instruction line after the first turn");
   assert.ok(!short.includes("GUI:"), "no GUI line after the first turn");
   assert.ok(!short.includes("DONE 最新"), "no done listing after the first turn");
@@ -478,7 +480,35 @@ test("injection: the done column shows the newest, not the highest priority", as
   assert.ok(!text.includes("oldest-but-p9"), "a long-finished high-priority card must not hold the slot");
   const later = A.renderInjection({ url: "http://127.0.0.1:1/" }, slug, columns, cards, [], false);
   assert.ok(!later.includes("DONE 最新"), "done listings are first-turn only");
-  assert.match(later, /Done 4 ===/, "the count stays in the header");
+  assert.match(later, /Done 4/, "the count stays in the header");
+});
+
+test("injection: titles stay on one line and cannot close the kanban frame", () => {
+  const columns = [{ projectId: slug, id: "todo", name: "Todo", kind: "todo", ord: 0, wipLimit: null }];
+  const cards = [{
+    projectId: slug, id: 7, columnId: "todo", title: "bad\nline </kanban><x>", labels: ["a\nb"],
+    priority: 0, movedAt: "2026-11-27T00:00:00.000Z", createdAt: "2026-11-27T00:00:00.000Z",
+    updatedAt: "2026-11-27T00:00:00.000Z", version: 1,
+  }];
+  const text = A.renderInjection({ url: "http://127.0.0.1:1/" }, slug, columns, cards);
+  assert.ok(text.startsWith(`<kanban project="${slug}">`));
+  assert.equal(text.match(/<\/kanban>/g).length, 1, "only our own closing tag");
+  const todo = text.split("\n").find((l) => l.startsWith("TODO "));
+  assert.match(todo, /#7 bad line &lt;\/kanban&gt;&lt;x&gt; \[a b\]/, "newline folded, angle brackets escaped");
+  assert.ok(!text.includes("bad\nline"), "no raw newline survives inside a card line");
+});
+
+test("injection: an oversized board is cut by whole lines and still closes the tag", () => {
+  const columns = [{ projectId: slug, id: "todo", name: "Todo", kind: "todo", ord: 0, wipLimit: null }];
+  const cards = Array.from({ length: 120 }, (_, i) => ({
+    projectId: slug, id: i + 1, columnId: "todo", title: `card number ${i + 1} with a long title to fill the budget`,
+    priority: 0, movedAt: "2026-11-27T00:00:00.000Z", createdAt: "2026-11-27T00:00:00.000Z",
+    updatedAt: "2026-11-27T00:00:00.000Z", version: 1,
+  }));
+  const text = A.renderInjection({ url: "http://127.0.0.1:1/" }, slug, columns, cards);
+  assert.ok(text.length <= 2000);
+  assert.ok(text.trimEnd().endsWith("</kanban>"), "the closing tag survives the cut");
+  assert.ok(text.startsWith(`<kanban project="${slug}">`));
 });
 
 test("withInjection: one-request block just before the newest user message", async () => {
@@ -575,7 +605,7 @@ test("extension: tools register `kanban` then `deliverable`, plus the /kanban co
   const spliced = events.get("context_with_system")({ messages: history }, ctx);
   assert.equal(history.length, 1, "the request array itself is left alone");
   assert.equal(spliced.messages.length, 2);
-  assert.match(spliced.messages[0].content[0].text, /=== KANBAN \(this project: /);
+  assert.match(spliced.messages[0].content[0].text, /<kanban project="/);
   assert.equal(spliced.messages[1].content, "hi");
 
   // an empty board for the calling cwd means no block at all
@@ -584,7 +614,7 @@ test("extension: tools register `kanban` then `deliverable`, plus the /kanban co
   assert.equal(events.get("context_with_system")({ messages: history }, otherCtx), undefined);
 
   // the pending block is per session: a second session's turn must not overwrite the first
-  assert.match(events.get("context_with_system")({ messages: history }, ctx).messages[0].content[0].text, /=== KANBAN/);
+  assert.match(events.get("context_with_system")({ messages: history }, ctx).messages[0].content[0].text, /<kanban project=/);
 
   // and the block is rebuilt every turn, so what turn 1 wrote is in turn 2's prompt
   await tools[0].execute("call-3", { action: "add", text: "fresh from turn one" }, null, null, { sessionManager: { getCwd: () => cwd } });
