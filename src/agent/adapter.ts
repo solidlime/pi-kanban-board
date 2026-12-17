@@ -390,6 +390,9 @@ function deliverableLine(d: Deliverable, prefix = ""): string {
   if (d.cardId !== null && d.cardId !== undefined) bits.push(`card:#${d.cardId}`);
   if (isVerdict(d.meta?.verdict)) bits.push(`verdict:${d.meta.verdict}`);
   if (d.meta?.archived === true) bits.push("arch");
+  // 反応のコメントは一覧から読めるようにする（注入のクリップの続きもここで見える）。
+  const comment = typeof d.meta?.comment === "string" ? d.meta.comment.replace(/\r?\n/g, " ").trim() : "";
+  if (comment !== "") bits.push(`comment:「${clip(comment, 60)}」`);
   return bits.join(" ");
 }
 
@@ -709,13 +712,27 @@ function refAbsolutized(env: Env, raw: string): { ok: true; path: string } | { o
   return { ok: true, path: abs };
 }
 
+/**
+ * 反応の既読は成功した呼び出しだけで進める（失敗・未知 action では未読を保つ）。
+ */
 export async function executeDeliverable(args: DeliverableArgs, env: Env): Promise<Result> {
+  const res = await runDeliverable(args, env);
+  if (res.ok) {
+    try {
+      const { db } = await dbOf();
+      const slug = projectSlugOf(env.cwd);
+      markReactionsSeen(db, slug, maxTimelineSeq(db, slug));
+    } catch {
+      // no DB / unreadable home: nothing to mark
+    }
+  }
+  return res;
+}
+
+async function runDeliverable(args: DeliverableArgs, env: Env): Promise<Result> {
   const scope: Scope = args.scope ?? "project";
   const actor = env.actor ?? "agent";
   const { db, rt } = await dbOf();
-  // 反応の既読は deliverable ツールが呼ばれた時点で進める（成功・失敗どちらでも）。
-  const seenSlug = projectSlugOf(env.cwd);
-  markReactionsSeen(db, seenSlug, maxTimelineSeq(db, seenSlug));
 
   if (scope === "global") {
     if (args.action !== "list") return { ok: false, text: "global board is read-only; pass scope=project", details: { scope, deliverables: [] } };

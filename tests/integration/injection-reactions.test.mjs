@@ -83,8 +83,8 @@ test("注入配信だけでは既読が進まず、同じ未読が毎回出る",
   react(d.id, { verdict: "pass", comment: "直った" });
   for (let i = 0; i < 2; i++) {
     const out = await A.refreshInjection(cwd);
-    assert.ok(out.includes(`${HEAD}1）— 作業の前に必ず確認し、対応すること:`));
-    assert.match(out, /- #\d+「ログイン画面」判定: 未判定 → 通過 \/ コメント: 「直った」/);
+    assert.ok(out.includes(`${HEAD}1）— 返信前に必ず確認、要修正・中止は直して報告:`));
+    assert.match(out, /- #\d+「ログイン画面」判定: 通過 \/ コメント: 「直った」/);
   }
   assert.notEqual(seenValue(), maxSeq(), "配信だけでは既読が進まない");
 });
@@ -137,4 +137,25 @@ test("未読0件なら反応行なし", async () => {
   await consumeUnread();
   const out = await A.refreshInjection(cwd);
   assert.ok(!out.includes(HEAD));
+});
+
+test("失敗した呼び出しでは既読が進まない", async () => {
+  await consumeUnread();
+  const d = newDeliverable("失敗しても残る成果物");
+  react(d.id, { verdict: "pass" });
+  const before = seenValue();
+  const bad = await A.executeDeliverable({ action: "edit" }, { cwd, actor: "agent" });
+  assert.equal(bad.ok, false);
+  assert.equal(seenValue(), before, "失敗では既読が進まない");
+  const out = await A.refreshInjection(cwd);
+  assert.match(out, new RegExp(`${HEAD}1）`));
+});
+
+test("deliverable list の行にコメントが出る", async () => {
+  await consumeUnread();
+  const d = newDeliverable("コメント付き");
+  react(d.id, { verdict: "retake", comment: "ここ直して" });
+  const res = await A.executeDeliverable({ action: "list" }, { cwd, actor: "agent" });
+  assert.equal(res.ok, true);
+  assert.match(res.text, /comment:「ここ直して」/);
 });

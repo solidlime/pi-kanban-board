@@ -1,4 +1,4 @@
-// #99/#100: kanban 注入の「⚠ 成果物へのユーザーの反応（未読N）— 作業の前に必ず確認し、対応すること:」を純関数で検証する。
+// #99/#100/#107: kanban 注入の「⚠ 成果物へのユーザーの反応（未読N）— 返信前に必ず確認、要修正・中止は直して報告:」を純関数で検証する。
 import "./_load.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -33,7 +33,7 @@ test("未読0なら行自体を出さない", () => {
 test("1件 + verdict は日本語ラベル（未判定も含む）", () => {
   assert.equal(
     renderReactionLines([reactionFromEvent(ev())], titleOf).join("\n"),
-    "⚠ 成果物へのユーザーの反応（未読1）— 作業の前に必ず確認し、対応すること:\n- #58「クリップ動画」判定: 未判定 → 要修正",
+    "⚠ 成果物へのユーザーの反応（未読1）— 返信前に必ず確認、要修正・中止は直して報告:\n- #58「クリップ動画」判定: 要修正",
   );
   const passToRetake = reactionFromEvent(ev({ payload: { id: 58, changes: { verdict: ["pass", "retake"] } } }));
   assert.match(renderReactionLines([passToRetake], titleOf)[1], /判定: 通過 → 要修正/);
@@ -64,7 +64,7 @@ test("同じ成果物への複数反応は 1 行に畳む（判定は最初の f
     mk(4, 58, { verdict: ["retake", "final"] }),
     mk(5, 41, { verdict: ["pass", "final"] }),
   ], titleOf);
-  assert.equal(lines[0], "⚠ 成果物へのユーザーの反応（未読2）— 作業の前に必ず確認し、対応すること:");
+  assert.equal(lines[0], "⚠ 成果物へのユーザーの反応（未読2）— 返信前に必ず確認、要修正・中止は直して報告:");
   assert.match(lines[1], /#58「クリップ動画」判定: 通過 → 確定 \/ コメント: 「ここ直して」/);
   assert.match(lines[2], /#41「ログイン画面」判定: 通過 → 確定/);
   assert.equal(lines.length, 3);
@@ -84,14 +84,18 @@ test("1イベントで verdict と comment の両方なら 1 行にまとめる"
   assert.match(renderReactionLines([r], titleOf)[1], /判定: 通過 → 要修正 \/ コメント: 「ここ直して」/);
 });
 
-test("最大3件・古い順・超過は「ほかN件（GUIで確認）」", () => {
+test("最大10件・古い順・超過は「ほかN件は deliverable list で確認」", () => {
   const mk = (seq, id, to) => reactionFromEvent(ev({ seq, payload: { id, changes: { verdict: ["pass", to] } } }));
-  const items = [mk(1, 58, "retake"), mk(2, 41, "final"), mk(3, 42, "retake"), mk(4, 43, "final"), mk(5, 44, "retake")];
+  const items = Array.from({ length: 12 }, (_, i) => mk(i + 1, 100 + i, "retake"));
   const lines = renderReactionLines(items, (id) => `成果物${id}`);
-  assert.equal(lines[0], "⚠ 成果物へのユーザーの反応（未読5）— 作業の前に必ず確認し、対応すること:");
-  assert.equal(lines.length, 5);
-  assert.match(lines[1], /#58「成果物58」/);
-  assert.match(lines[2], /#41「成果物41」判定: 通過 → 確定/);
-  assert.match(lines[3], /#42「成果物42」判定: 通過 → 要修正/);
-  assert.equal(lines[4], "ほか2件（GUIで確認）");
+  assert.equal(lines[0], "⚠ 成果物へのユーザーの反応（未読12）— 返信前に必ず確認、要修正・中止は直して報告:");
+  assert.equal(lines.length, 12, "見出し + 10行 + 超過1行");
+  assert.match(lines[1], /#100「成果物100」/);
+  assert.match(lines[10], /#109「成果物109」/);
+  assert.equal(lines[11], "ほか2件は deliverable list で確認");
+
+  const five = items.slice(0, 5);
+  const few = renderReactionLines(five, (id) => `成果物${id}`);
+  assert.equal(few.length, 6, "10件以下なら全件出て超過行なし");
+  assert.match(few[2], /#101「成果物101」判定: 通過 → 要修正/);
 });

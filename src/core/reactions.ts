@@ -50,6 +50,7 @@ export function reactionFromEvent(ev: TimelineEvent): ReactionItem | null {
 
 const TITLE_MAX = 24;
 const COMMENT_MAX = 60;
+const REACTION_MAX = 10;
 
 function clipText(text: string, max: number): string {
   const chars = Array.from(text.replace(/\r?\n/g, " "));
@@ -89,19 +90,22 @@ export function mergeReactions(reactions: readonly ReactionItem[]): ReactionItem
   return out.sort((a, b) => a.seq - b.seq);
 }
 
-/** 反応ヘッダー + 最大3行（古い順）+ 超過行。未読0なら空配列。 */
+/** 反応ヘッダー + 最大10行（古い順）+ 超過行。未読0なら空配列。 */
 export function renderReactionLines(reactions: readonly ReactionItem[], titleOf: (id: number) => string): string[] {
   const merged = mergeReactions(reactions);
   if (merged.length === 0) return [];
-  const out = [`⚠ 成果物へのユーザーの反応（未読${merged.length}）— 作業の前に必ず確認し、対応すること:`];
-  for (const r of merged.slice(0, 3)) {
+  const out = [`⚠ 成果物へのユーザーの反応（未読${merged.length}）— 返信前に必ず確認、要修正・中止は直して報告:`];
+  for (const r of merged.slice(0, REACTION_MAX)) {
     const title = clipText(titleOf(r.deliverableId), TITLE_MAX);
     const head = `#${r.deliverableId}${title === "" ? "" : `「${title}」`}`;
     const parts: string[] = [];
-    if (r.verdict) parts.push(`判定: ${verdictLabel(r.verdict[0])} → ${verdictLabel(r.verdict[1])}`);
+    if (r.verdict) {
+      const [from, to] = r.verdict;
+      parts.push(from === null ? `判定: ${verdictLabel(to)}` : `判定: ${verdictLabel(from)} → ${verdictLabel(to)}`);
+    }
     if (r.comment !== undefined) parts.push(`コメント: 「${clipText(r.comment, COMMENT_MAX)}」`);
     out.push(`- ${head}${title === "" ? " " : ""}${parts.join(" / ")}`);
   }
-  if (merged.length > 3) out.push(`ほか${merged.length - 3}件（GUIで確認）`);
+  if (merged.length > REACTION_MAX) out.push(`ほか${merged.length - REACTION_MAX}件は deliverable list で確認`);
   return out;
 }
