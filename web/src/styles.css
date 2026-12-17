@@ -425,7 +425,7 @@ div.gantt-row:hover,div.gantt-row:focus-visible{background:var(--card);border-co
 /* loop strip */
 /* loop strip: a quiet status line, not a card. It used to share the drawer's panel colour and
    card shape, which made two surfaces fight for the same corner. */
-.loop{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0;padding:5px 16px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;font-size:12px}
+.loop{position:sticky;top:var(--top-h,45px);z-index:5;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0;padding:5px 16px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:var(--bg);font-size:12px}
 .loop-st{font-weight:700;letter-spacing:.04em;border-radius:999px;padding:1px 9px;border:1px solid var(--line);color:var(--muted)}
 .loop-st.running{color:var(--ink);background:var(--ok);border-color:var(--ok)}
 .loop-st.halted{color:var(--danger);border-color:var(--danger-line);background:var(--danger-bg)}
@@ -435,6 +435,8 @@ div.gantt-row:hover,div.gantt-row:focus-visible{background:var(--card);border-co
 /* overview (総合管理) */
 .ov{padding:16px;display:flex;flex-direction:column;gap:10px;min-height:calc(100vh - var(--top-h,45px) - 62px - var(--band-h,0px))}
 .ov-h{display:flex;gap:10px;align-items:baseline;margin:0}
+/* 各タブの頭（見出しと週/月切替）もスクロールで流れない: ヘッダーと loop 帯の下に貼り付く。 */
+.ov > .ov-h,.graph > .ov-h,.gantt > .ov-h,.focus > .focus-h{position:sticky;top:calc(var(--top-h,45px) + var(--loop-h,0px));z-index:2;background:var(--bg)}
 .ov-h h2{margin:0;font-size:15px;letter-spacing:.03em}
 .ov-n{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .ov-rows{display:flex;flex-direction:column;gap:8px}
@@ -700,7 +702,12 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   /* 積むときは DOM 順（成果物一覧 -> カード一覧 -> イベント）。 */
   .rv-side{order:0}
   .rv-cards{max-height:34vh}
-  .rv-main{max-height:none}
+  /* 縦積みはページスクロール: .rv-main 自身をスクロール容にすると sticky がそこに吸われるので外し、
+     ツールバーはヘッダー+loop 帯の下に貼り付ける。 */
+  .rv-main{max-height:none;overflow:visible}
+  .rv-bar{top:calc(var(--top-h,45px) + var(--loop-h,0px))}
+  /* 表の見出しはスクロール容が外れたので同じ位置に貼らない（ヘッダーの下に潜む）。 */
+  .rv-table th{position:static}
 }
 
 /* #60: 390px のヘッダーは折り返すと 1 行 1 要素になり、入力欄が切れて読めない。

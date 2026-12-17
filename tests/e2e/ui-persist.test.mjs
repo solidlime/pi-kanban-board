@@ -198,7 +198,18 @@ test("1100px 以下ではレビュー 2 列を 1 列に積み、中列の高さ�
   // 3 列のまま狭くすると表が潰れて読めない。狭いときは積む。
   assert.match(block, /\.rv\{grid-template-columns:minmax\(0,1fr\)\}/);
   assert.match(block, /\.rv-cards\{max-height:34vh\}/);
-  assert.match(block, /\.rv-main\{max-height:none\}/, "the column gives its height back when it is stacked");
+  assert.match(block, /\.rv-main\{max-height:none;overflow:visible\}/, "the column gives its height back when it is stacked");
+  assert.match(block, /\.rv-bar\{top:calc\(var\(--top-h,45px\) \+ var\(--loop-h,0px\)\)\}/, "the bar sticks below the header and loop strip on page scroll");
+});
+
+test("各タブの頭と帯はスクロールでも固定される（loop 帯・rv-bar・ov-h）", () => {
+  const css = read("styles.css");
+  const loop = css.split("\n").find(l => l.startsWith(".loop{"));
+  assert.ok(loop, ".loop is missing from styles.css");
+  assert.match(loop, /position:sticky;top:var\(--top-h,45px\)/, "the loop strip rides under the sticky header");
+  assert.match(css, /\.ov > \.ov-h,\.graph > \.ov-h,\.gantt > \.ov-h,\.focus > \.focus-h\{position:sticky;top:calc\(var\(--top-h,45px\) \+ var\(--loop-h,0px\)\)/, "view heads stay pinned below header+loop");
+  assert.match(render, /root\.style\.setProperty\('--loop-h',/, "render measures the loop strip height into --loop-h");
+  assert.match(render, /chromeObserver\.observe\(loopBar\)/, "the observer also watches the loop strip");
 });
 
 test("ツールバーの境目は 1px の線だけ、詳細/サムネの 2 ボタンは 1 つの輪郭", () => {

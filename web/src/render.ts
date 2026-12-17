@@ -564,12 +564,6 @@ export function mount(root: HTMLElement, h: Handlers): View {
   // 全体 は全プロジェクト横断の表示なので、同じ横断の 全板 の隣（1 行目）に置く。
   top.append(brand, pick, searchWrap, overviewBtn, el('div', 'grow'), spin, sideBtn, themeBtn, densityBtn, tools);
 
-  // The drawers are parked below the header by --top-h. The header wraps, so its height is
-  // observed instead of measured once per render pass.
-  const parkPanels = (): void => { root.style.setProperty('--top-h', `${top.offsetHeight}px`); };
-  parkPanels();
-  new ResizeObserver(parkPanels).observe(top);
-
   const errBar = el('div', 'err');
   errBar.hidden = true;
 
@@ -595,6 +589,18 @@ export function mount(root: HTMLElement, h: Handlers): View {
     if (Number.isFinite(id) && id > 0) h.onOpenCard(id);
   });
   loopBar.append(loopStatus, loopText, loopNext, el('div', 'grow'), loopStart, loopStop, loopTick);
+
+  // The drawers are parked below the header by --top-h. The header wraps, so its height is
+  // observed instead of measured once per render pass. --loop-h keeps the 成果物 toolbar
+  // stacked below the loop strip while the page scrolls.
+  const parkPanels = (): void => {
+    root.style.setProperty('--top-h', `${top.offsetHeight}px`);
+    root.style.setProperty('--loop-h', `${loopBar.hidden ? 0 : loopBar.offsetHeight}px`);
+  };
+  parkPanels();
+  const chromeObserver = new ResizeObserver(parkPanels);
+  chromeObserver.observe(top);
+  chromeObserver.observe(loopBar);
 
   // ---- A6: who holds this board. Display only: the UI never takes or releases a lock.
   const locksBar = el('section', 'locks');

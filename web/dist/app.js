@@ -1151,11 +1151,6 @@ function mount(root2, h) {
   const foot = el3("div", "foot");
   foot.append(status);
   top.append(brand, pick2, searchWrap, overviewBtn, el3("div", "grow"), spin, sideBtn, themeBtn, densityBtn, tools);
-  const parkPanels = () => {
-    root2.style.setProperty("--top-h", `${top.offsetHeight}px`);
-  };
-  parkPanels();
-  new ResizeObserver(parkPanels).observe(top);
   const errBar = el3("div", "err");
   errBar.hidden = true;
   const loopBar = el3("section", "loop");
@@ -1179,6 +1174,14 @@ function mount(root2, h) {
     if (Number.isFinite(id) && id > 0) h.onOpenCard(id);
   });
   loopBar.append(loopStatus, loopText, loopNext, el3("div", "grow"), loopStart, loopStop, loopTick);
+  const parkPanels = () => {
+    root2.style.setProperty("--top-h", `${top.offsetHeight}px`);
+    root2.style.setProperty("--loop-h", `${loopBar.hidden ? 0 : loopBar.offsetHeight}px`);
+  };
+  parkPanels();
+  const chromeObserver = new ResizeObserver(parkPanels);
+  chromeObserver.observe(top);
+  chromeObserver.observe(loopBar);
   const locksBar = el3("section", "locks");
   locksBar.hidden = true;
   locksBar.setAttribute("role", "status");

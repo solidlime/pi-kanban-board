@@ -1921,6 +1921,9 @@ div.gantt-row:focus-visible {
   margin-bottom: 8px;
 }
 .loop {
+  position: sticky;
+  top: var(--top-h,45px);
+  z-index: 5;
   display: flex;
   gap: 10px;
   align-items: center;
@@ -1930,7 +1933,7 @@ div.gantt-row:focus-visible {
   border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
-  background: transparent;
+  background: var(--bg);
   font-size: 12px;
 }
 .loop-st {
@@ -1975,6 +1978,15 @@ div.gantt-row:focus-visible {
   gap: 10px;
   align-items: baseline;
   margin: 0;
+}
+.ov > .ov-h,
+.graph > .ov-h,
+.gantt > .ov-h,
+.focus > .focus-h {
+  position: sticky;
+  top: calc(var(--top-h,45px) + var(--loop-h,0px));
+  z-index: 2;
+  background: var(--bg);
 }
 .ov-h h2 {
   margin: 0;
@@ -3008,6 +3020,13 @@ button.chip {
   }
   .rv-main {
     max-height: none;
+    overflow: visible;
+  }
+  .rv-bar {
+    top: calc(var(--top-h,45px) + var(--loop-h,0px));
+  }
+  .rv-table th {
+    position: static;
   }
 }
 @media (max-width: 640px) {
