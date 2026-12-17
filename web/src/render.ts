@@ -422,8 +422,10 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const newName = el('input');
   newName.placeholder = 'new project name';
   newName.setAttribute('aria-label', 'new project name');
-  const newBtn = el('button', undefined, '作成');
+  const newBtn = el('button', undefined, '＋');
   newBtn.type = 'submit';
+  newBtn.title = '新しいプロジェクトを作成';
+  newBtn.setAttribute('aria-label', '作成');
   newForm.append(newName, newBtn);
   newForm.addEventListener('submit', (ev) => {
     ev.preventDefault();
@@ -432,9 +434,10 @@ export function mount(root: HTMLElement, h: Handlers): View {
     void h.onCreateProject(name).then(ok => { if (ok) newName.value = ''; });
   });
 
-  const focusBtn = el('button', 'toggle', 'フォーカス');
+  const focusBtn = el('button', 'toggle', '◎');
   focusBtn.type = 'button';
-  focusBtn.title = 'いま着手できるカードだけを表示';
+  focusBtn.title = 'フォーカス: いま着手できるカードだけを表示';
+  focusBtn.setAttribute('aria-label', 'フォーカス');
   focusBtn.addEventListener('click', () => h.onToggleFocus());
   // ---- stale threshold: v1 hard-coded 7 days; the header makes it a setting.
   const staleWrap = el('label', 'stale-set');
@@ -478,40 +481,62 @@ export function mount(root: HTMLElement, h: Handlers): View {
     on.click();
   });
   // 全板: the box sends no project, the server answers for every board and each hit carries its own.
-  const searchAllBtn = el('button', 'toggle searchall', '全板');
+  const searchAllBtn = el('button', 'toggle searchall', '★');
   searchAllBtn.type = 'button';
-  searchAllBtn.title = '全プロジェクトをまとめて検索';
+  searchAllBtn.title = '全板: 全プロジェクトをまとめて検索';
+  searchAllBtn.setAttribute('aria-label', '全板');
   searchAllBtn.addEventListener('click', () => h.onToggleSearchAll());
   searchWrap.append(q, searchAllBtn, qres);
 
-  // ---- view switches
-  const boardBtn = el('button', 'toggle', '板');
+  // ---- view switches (アイコンだけ。言葉はホバーの title と aria-label が担う)
+  const boardBtn = el('button', 'toggle', '▦');
   boardBtn.type = 'button';
-  boardBtn.title = 'カードの板（TODO / DOING / DONE）';
+  boardBtn.title = '板: カードのボード（TODO / DOING / DONE）';
+  boardBtn.setAttribute('aria-label', '板');
   boardBtn.addEventListener('click', () => h.onToggleBoard());
-  const overviewBtn = el('button', 'toggle', '全体');
+  const overviewBtn = el('button', 'toggle', '⊞');
   overviewBtn.type = 'button';
-  overviewBtn.title = '全プロジェクトを一画面で（総合管理）';
+  overviewBtn.title = '全体: 全プロジェクトを一画面で（総合管理）';
+  overviewBtn.setAttribute('aria-label', '全体');
   overviewBtn.addEventListener('click', () => h.onToggleOverview());
-  const graphBtn = el('button', 'toggle', '依存マップ');
+  const graphBtn = el('button', 'toggle', '⌘');
   graphBtn.type = 'button';
-  graphBtn.title = '依存関係をレイヤで表示';
+  graphBtn.title = '依存マップ: 依存関係をレイヤで表示';
+  graphBtn.setAttribute('aria-label', '依存マップ');
   graphBtn.addEventListener('click', () => h.onToggleGraph());
-  const ganttBtn = el('button', 'toggle', '時間');
+  const ganttBtn = el('button', 'toggle', '▤');
   ganttBtn.type = 'button';
-  ganttBtn.title = 'due・移動・完了から時間の棒を出す（読み取り専用）';
+  ganttBtn.title = '時間: due・移動・完了から時間の棒を出す（読み取り専用）';
+  ganttBtn.setAttribute('aria-label', '時間');
   ganttBtn.addEventListener('click', () => h.onToggleGantt());
-  const delivBtn = el('button', 'toggle', '成果物');
+  const delivBtn = el('button', 'toggle', '▣');
   delivBtn.type = 'button';
-  delivBtn.title = '成果物の帯と Review Board（成果物・判定・コメント・イベント）';
+  delivBtn.title = '成果物: 成果物の帯と Review Board（成果物・判定・コメント・イベント）';
+  delivBtn.setAttribute('aria-label', '成果物');
   delivBtn.addEventListener('click', () => h.onToggleDeliv());
   // ---- notifications + events: one quiet icon button, per-level counts inside it
   const notifBadge = el('span', 'nb');
-  const sideBtn = el('button', 'toggle sidebtn', '◫');
+  const sideBtn = el('button', 'toggle sidebtn');
   sideBtn.type = 'button';
   sideBtn.title = '通知とイベント';
   sideBtn.setAttribute('aria-label', '通知とイベント');
-  sideBtn.append(notifBadge);
+  // ベルの絵文字（🔔）はこの環境のフォントに無いので SVG で描く。
+  const bell = svgEl('svg', 'sb-bell');
+  bell.setAttribute('viewBox', '0 0 16 16');
+  bell.setAttribute('width', '15');
+  bell.setAttribute('height', '15');
+  bell.setAttribute('fill', 'none');
+  bell.setAttribute('stroke', 'currentColor');
+  bell.setAttribute('stroke-width', '1.3');
+  bell.setAttribute('stroke-linecap', 'round');
+  bell.setAttribute('stroke-linejoin', 'round');
+  bell.setAttribute('aria-hidden', 'true');
+  const bellBody = svgEl('path');
+  bellBody.setAttribute('d', 'M3 11.5h10l-1.3-1.8V6.5a4.7 4.7 0 0 0-9.4 0v3.2z');
+  const bellClap = svgEl('path');
+  bellClap.setAttribute('d', 'M6.4 13.2a1.8 1.8 0 0 0 3.2 0');
+  bell.append(bellBody, bellClap);
+  sideBtn.append(bell, notifBadge);
   sideBtn.addEventListener('click', () => h.onToggleSide());
 
   const status = el('div', 'status');
@@ -521,19 +546,20 @@ export function mount(root: HTMLElement, h: Handlers): View {
   // Theme and density live on <html> as attributes, not in the store: they are presentation only,
   // so a change must not go through a render pass. The keys are v1's on purpose — the two
   // dashboards share an origin, and someone who picks light in one means it in the other.
-  const themeBtn = el('button', 'toggle theme');
-  const densityBtn = el('button', 'toggle density');
+  const themeBtn = el('button', 'toggle theme', '◐');
+  const densityBtn = el('button', 'toggle density', '≡');
   themeBtn.type = 'button';
-  themeBtn.title = 'ライト/ダークを切り替え（記憶する）';
+  themeBtn.setAttribute('aria-label', 'テーマ切替');
   densityBtn.type = 'button';
-  densityBtn.title = 'カードの詰まりを切り替え（記憶する）';
+  densityBtn.setAttribute('aria-label', '密度切替');
   const applyTheme = (light: boolean): void => {
     document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
-    themeBtn.textContent = light ? 'テーマ: 明' : 'テーマ: 暗';
+    // アイコンだけになったので、いまどちらかは title で言う。
+    themeBtn.title = light ? 'テーマ: 明 → 暗（クリックで切替・記憶する）' : 'テーマ: 暗 → 明（クリックで切替・記憶する）';
   };
   const applyDensity = (compact: boolean): void => {
     document.documentElement.setAttribute('data-density', compact ? 'compact' : 'normal');
-    densityBtn.textContent = compact ? '密度: コンパクト' : '密度: 標準';
+    densityBtn.title = compact ? '密度: コンパクト → 標準（クリックで切替・記憶する）' : '密度: 標準 → コンパクト（クリックで切替・記憶する）';
   };
   themeBtn.addEventListener('click', () => {
     const light = document.documentElement.getAttribute('data-theme') !== 'light';

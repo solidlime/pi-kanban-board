@@ -406,6 +406,7 @@ div.gantt-row:hover,div.gantt-row:focus-visible{background:var(--card);border-co
 .sidebtn{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;background:transparent;border-color:transparent;color:var(--muted);font-size:14px;line-height:1}
 .sidebtn:hover{background:var(--btn-hover);color:var(--fg)}
 .sidebtn.on{background:var(--btn-hover);border-color:var(--line);color:var(--fg)}
+.sb-bell{flex:none;display:block}
 .side-tabs{display:inline-flex;gap:4px}
 .side-tab{padding:3px 10px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:12px;cursor:pointer}
 .side-tab:hover{background:var(--btn-hover);color:var(--fg)}
@@ -634,17 +635,24 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 }
 
 @media (max-width:600px){
-  .top{gap:4px}
-  .brand{font-size:14px}
+  /* アイコンだけになって幅が余るので、狭い幅ではブランドと「project」の見出しを
+     畳んで、ツール群も display:contents で同じ改行に混ぜて行数を減らす。 */
+  .top{gap:4px;padding:4px 6px}
+  .brand{display:none}
+  .top .grow{display:none}
+  .pick .lbl{display:none}
+  .tools{display:contents}
+  .tools .sep{display:none}
+  .top button,.top .toggle{min-height:30px;font-size:12px;padding:2px 6px}
+  .top select{min-height:30px;font-size:13px;padding:2px 4px;max-width:46vw}
+  .top input:not([type=checkbox]):not([type=radio]){min-height:30px;padding:2px 6px}
+  .top .newproj input{width:70px}
   .status{font-size:11px;line-height:1.3;flex-basis:100%}
   /* 900px 側の .top .search(260px) と .top .newproj input(110px) は特異度 2 クラス。
      上書きするので 600px 側も .top を前置する。 */
   .top .search{flex:1 1 120px;min-width:0}
   .search{gap:4px}
-  .top button{padding:3px 7px}
-  .tools{gap:4px}
   .pick{gap:4px}
-  .top .newproj input{width:88px}
   .board{padding:10px}
   .ov,.graph,.gantt,.focus{padding:12px}
   .loop{padding:5px 10px}
@@ -720,5 +728,5 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .tools .stale-days{width:3.2em}
   .tools button,.tools .toggle,.tools .status,.tools .pick{white-space:nowrap}
   .top .search{min-width:0;flex:1 1 auto}
-  .top .newproj input{width:auto;flex:1 1 80px;min-width:0}
+  .top .newproj input{width:70px;flex:0 0 70px;min-width:0}
 }

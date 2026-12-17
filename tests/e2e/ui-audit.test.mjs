@@ -260,7 +260,7 @@ test("#82 カード詳細の作業中メタ行", () => {
 });
 
 test("#102 板タブ: ヘッダーに「板」ボタンがあり、他の全面表示を畳んで板に戻る", () => {
-  assert.match(render, /const boardBtn = el\('button', 'toggle', '板'\);/);
+  assert.match(render, /const boardBtn = el\('button', 'toggle', '▦'\);/);
   assert.match(render, /boardBtn\.addEventListener\('click', \(\) => h\.onToggleBoard\(\)\);/);
   assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*boardBtn, graphBtn, ganttBtn, delivBtn\);/,
     "板は view switch の先頭");

@@ -1846,6 +1846,10 @@ div.gantt-row:focus-visible {
   border-color: var(--line);
   color: var(--fg);
 }
+.sb-bell {
+  flex: none;
+  display: block;
+}
 .side-tabs {
   display: inline-flex;
   gap: 4px;
@@ -2756,9 +2760,41 @@ button.chip {
 @media (max-width: 600px) {
   .top {
     gap: 4px;
+    padding: 4px 6px;
   }
   .brand {
-    font-size: 14px;
+    display: none;
+  }
+  .top .grow {
+    display: none;
+  }
+  .pick .lbl {
+    display: none;
+  }
+  .tools {
+    display: contents;
+  }
+  .tools .sep {
+    display: none;
+  }
+  .top button,
+  .top .toggle {
+    min-height: 30px;
+    font-size: 12px;
+    padding: 2px 6px;
+  }
+  .top select {
+    min-height: 30px;
+    font-size: 13px;
+    padding: 2px 4px;
+    max-width: 46vw;
+  }
+  .top input:not([type=checkbox]):not([type=radio]) {
+    min-height: 30px;
+    padding: 2px 6px;
+  }
+  .top .newproj input {
+    width: 70px;
   }
   .status {
     font-size: 11px;
@@ -2772,17 +2808,8 @@ button.chip {
   .search {
     gap: 4px;
   }
-  .top button {
-    padding: 3px 7px;
-  }
-  .tools {
-    gap: 4px;
-  }
   .pick {
     gap: 4px;
-  }
-  .top .newproj input {
-    width: 88px;
   }
   .board {
     padding: 10px;
@@ -3062,8 +3089,8 @@ button.chip {
     flex: 1 1 auto;
   }
   .top .newproj input {
-    width: auto;
-    flex: 1 1 80px;
+    width: 70px;
+    flex: 0 0 70px;
     min-width: 0;
   }
 }
