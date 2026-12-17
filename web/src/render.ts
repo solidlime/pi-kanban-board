@@ -83,6 +83,8 @@ export interface Handlers {
   onLoop(action: 'start' | 'stop' | 'tick'): void;
   /** 成果物タブ（Review Board）。板・全体・依存マップ・時間と同じく排他の表示面。 */
   onToggleDeliv(): void;
+  /** 板（TODO / DOING / DONE）へ戻す。他の全面表示とフォーカスを畳む。 */
+  onToggleBoard(): void;
   /** サイドバーのタブ切替（通知 / イベント）。保存は呼び出し側。 */
   onSideTab(tab: 'notifications' | 'events'): void;
   /** サイドバー全体の開閉。閉じていたら最後に開いていたタブを開く。 */
@@ -163,6 +165,7 @@ export interface View {
   overviewBtn: HTMLButtonElement;
   graphBtn: HTMLButtonElement;
   ganttBtn: HTMLButtonElement;
+  boardBtn: HTMLButtonElement;
   loopBar: HTMLElement;
   loopStatus: HTMLElement;
   loopText: HTMLElement;
@@ -482,6 +485,10 @@ export function mount(root: HTMLElement, h: Handlers): View {
   searchWrap.append(q, searchAllBtn, qres);
 
   // ---- view switches
+  const boardBtn = el('button', 'toggle', '板');
+  boardBtn.type = 'button';
+  boardBtn.title = 'カードの板（TODO / DOING / DONE）';
+  boardBtn.addEventListener('click', () => h.onToggleBoard());
   const overviewBtn = el('button', 'toggle', '全体');
   overviewBtn.type = 'button';
   overviewBtn.title = '全プロジェクトを一画面で（総合管理）';
@@ -548,7 +555,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const sep = (): HTMLElement => el('span', 'sep');
   const tools = el('div', 'tools');
   tools.append(newForm, focusBtn, staleWrap, sep(),
-    graphBtn, ganttBtn, delivBtn);
+    boardBtn, graphBtn, ganttBtn, delivBtn);
   // build/version は板の下に流す（ツールバーの右端だと狭い画面でラベルを食う）。
   const foot = el('div', 'foot');
   foot.append(status);
@@ -779,7 +786,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
     root, top, h, select, newName, status, spin, errBar, empty, board, selbar,
     focus, focusCount, focusList, focusEmpty, focusBtn, stale, toast, toastMsg, toastUndo,
     deliv, delivBtn, delivFilter, delivQuery, delivSort, delivVerdictSeg: rvVerdictSeg, delivArchiveBtn: delivArchive, delivMode: { table: modeTable, thumb: modeThumb }, delivThumbs, delivThumb, delivThumbWrap, delivThumbVal, delivCount, delivCards, delivTable, delivBody, delivHeads, delivSig: '',
-    q, qres, searchAllBtn, sideBtn, notifBadge, overviewBtn, graphBtn, ganttBtn,
+    q, qres, searchAllBtn, sideBtn, notifBadge, overviewBtn, graphBtn, ganttBtn, boardBtn,
     loopBar, loopStatus, loopText, loopNext, loopStart, loopStop, loopTick,
     overview, overviewSig: '', graph, graphSig: '', gantt, locks: locksBar, locksText, locksSig: '',
     side, sideNotif, sideEvents, sideTabNotif, sideTabEvents, evBody, evSig: '',
@@ -2735,6 +2742,7 @@ export function renderView(view: View, s: Store): void {
     b.setAttribute('aria-pressed', String(on));
   };
   toggle(view.overviewBtn, s.overview);
+  toggle(view.boardBtn, !s.overview && !s.graph && !s.gantt && !s.deliv && !s.focus);
   toggle(view.graphBtn, s.graph && !s.overview);
   toggle(view.ganttBtn, s.gantt && !s.overview && !s.graph);
   toggle(view.delivBtn, delivOn);

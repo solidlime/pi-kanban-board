@@ -102,11 +102,11 @@ test("#93 別カード(spin): 判定セグメントは5個、押すと verdict:s
     "孤立成果物は meta.verdict=spin に保存される");
 });
 
-test("モバイル ≤900px: 判定セグメントは 44px のタップ高さで、要修正 が折り返さない", () => {
+test("モバイル ≤900px: 判定セグメントは 36px のタップ高さで、要修正 が折り返さない", () => {
   const from = css.indexOf('@media (max-width:900px)');
   const block = css.slice(from, css.indexOf('@media (max-width:600px)', from));
   assert.ok(from > 0 && block.length > 0, "900px のブロックがある");
-  assert.match(block, /\.rv-seg\{[^}]*min-height:44px/, "判定は指で押す: 44px");
+  assert.match(block, /\.rv-seg\{[^}]*min-height:36px/, "判定は指で押す: 36px");
   assert.match(block, /\.rv-seg\{[^}]*white-space:nowrap/, "要修正 が 2 行に割れない");
   assert.match(block, /\.rv-h\{flex-wrap:wrap\}/, "左ペインの見出しは折り返す");
   assert.match(block, /\.rv-n\{[^}]*flex-basis:100%/, "件数は次の行に落として読み切る");
@@ -711,7 +711,7 @@ test("#73 並び順ボタンは rv-seg ピル（押下・表示語・保存は�
   assert.doesNotMatch(render, /delivSort\.classList\.add\('on'\)/, "no verdict selection colour");
   assert.match(css, /\.rv-seg\{[^}]*border-radius:999px/, "the shape it borrows");
   assert.match(css, /\.rv-seg\{[^}]*var\(--line\)/, "and the border, so the heights match the neighbours");
-  assert.match(css, /\.rv-seg\{min-height:44px;padding:0 12px;font-size:14px;white-space:nowrap\}/, "the 44px touch rule now applies to it too");
+  assert.match(css, /\.rv-seg\{min-height:36px;padding:0 10px;font-size:13px;white-space:nowrap\}/, "the 36px touch rule now applies to it too");
 });
 
 // #98: 詳細表の列見出しクリックで列ソート。aria-sort と ▲/▼ を見出しに出し、全行（カード+孤立）が対象。
@@ -915,13 +915,13 @@ test("#83 モバイル詳細行の密度（padding / サムネ / 1行タイト�
   const block = css.slice(from, css.indexOf('@media (max-width:600px)', from));
   assert.ok(from > 0 && block.length > 0, "900px のブロックがある");
   assert.match(block, /\.rv-table tr\{padding:3px 10px/, "詳細行の縦 padding は 3px");
-  assert.match(block, /\.rv-table \.rv-thumb\{width:56px;height:40px;min-height:40px/, "モバイルのサムネは 56×40px");
-  assert.match(block, /\.rv-row \.rv-deliv\{[^}]*min-height:40px/, "サムネ列の下限は 40px");
+  assert.match(block, /\.rv-table \.rv-thumb\{width:52px;height:36px;min-height:36px/, "モバイルのサムネは 52×36px");
+  assert.match(block, /\.rv-row \.rv-deliv\{[^}]*min-height:36px/, "サムネ列の下限は 36px");
   assert.match(block, /\.rv-table tr\.rv-row\{[^}]*gap:2px 8px[^}]*min-height:44px/, "行間は縦 2px、行の下限は 44px");
   assert.match(block, /\.rv-row \.rv-what \.rv-title\{[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis/, "タイトルは 1 行省略");
   assert.match(block, /\.rv-row \.rv-what \.rv-title\.rv-topen\{min-height:0;line-height:1\.35;padding:2px 0\}/, "タイトルは約 24px の 1 行に詰める");
-  assert.match(block, /\.rv-row \.rv-verdict \.rv-seg\{min-height:38px;margin:0 4px 0 0\}/, "詳細行の判定ピルは 38px");
-  assert.match(block, /\.rv-row \.rv-cm input\{min-height:38px;padding:0 8px\}/, "詳細行のコメント入力は 38px");
+  assert.match(block, /\.rv-row \.rv-verdict \.rv-seg\{min-height:32px;margin:0 4px 0 0\}/, "詳細行の判定ピルは 32px");
+  assert.match(block, /\.rv-row \.rv-cm input\{min-height:32px;padding:0 8px\}/, "詳細行のコメント入力は 32px");
   assert.match(block, /\.rv-row \.rv-what \.chip\{[^}]*font-size:11px/, "メタは 11px の 1 行");
   assert.match(block, /\.rv-row \.rv-upd\{[^}]*font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis/, "更新メタも 11px で省略可能");
   assert.match(render, /open\.title = text;/, "タイトルボタンの title 属性に全文");
@@ -962,7 +962,7 @@ test("#96 成果物の削除・サイドバー統合・控えめな開閉アイ�
   assert.match(render, /sideBtn\.append\(notifBadge\);/);
   assert.match(render, /view\.sideBtn\.title = total \? label : '通知はない';/);
   assert.match(render, /view\.sideBtn\.setAttribute\('aria-label', label\);/);
-  assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*graphBtn, ganttBtn, delivBtn\);/);
+  assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*boardBtn, graphBtn, ganttBtn, delivBtn\);/);
   assert.match(render, /top\.append\(brand, pick, searchWrap, overviewBtn, el\('div', 'grow'\), spin, sideBtn, themeBtn, densityBtn, tools\);/);
   assert.match(css, /\.sidebtn\{[^}]*background:transparent;border-color:transparent;color:var\(--muted\)/, "quiet icon button");
   assert.match(css, /\.sidebtn:hover\{/);

@@ -1066,6 +1066,10 @@ function mount(root2, h) {
   searchAllBtn.title = "\u5168\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u307E\u3068\u3081\u3066\u691C\u7D22";
   searchAllBtn.addEventListener("click", () => h.onToggleSearchAll());
   searchWrap.append(q, searchAllBtn, qres);
+  const boardBtn = el3("button", "toggle", "\u677F");
+  boardBtn.type = "button";
+  boardBtn.title = "\u30AB\u30FC\u30C9\u306E\u677F\uFF08TODO / DOING / DONE\uFF09";
+  boardBtn.addEventListener("click", () => h.onToggleBoard());
   const overviewBtn = el3("button", "toggle", "\u5168\u4F53");
   overviewBtn.type = "button";
   overviewBtn.title = "\u5168\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u4E00\u753B\u9762\u3067\uFF08\u7DCF\u5408\u7BA1\u7406\uFF09";
@@ -1136,6 +1140,7 @@ function mount(root2, h) {
     focusBtn,
     staleWrap,
     sep(),
+    boardBtn,
     graphBtn,
     ganttBtn,
     delivBtn
@@ -1393,6 +1398,7 @@ function mount(root2, h) {
     overviewBtn,
     graphBtn,
     ganttBtn,
+    boardBtn,
     loopBar,
     loopStatus,
     loopText,
@@ -3121,6 +3127,7 @@ function renderView(view2, s) {
     b.setAttribute("aria-pressed", String(on));
   };
   toggle(view2.overviewBtn, s.overview);
+  toggle(view2.boardBtn, !s.overview && !s.graph && !s.gantt && !s.deliv && !s.focus);
   toggle(view2.graphBtn, s.graph && !s.overview);
   toggle(view2.ganttBtn, s.gantt && !s.overview && !s.graph);
   toggle(view2.delivBtn, delivOn);
@@ -4763,6 +4770,16 @@ var view = mount(root, {
   },
   onToggleSide: () => {
     store.pane = store.pane !== "none" ? "none" : lastSideTab;
+    saveUi(store);
+    syncEvents();
+    render();
+  },
+  onToggleBoard: () => {
+    store.overview = false;
+    store.graph = false;
+    store.gantt = false;
+    store.deliv = false;
+    store.focus = false;
     saveUi(store);
     syncEvents();
     render();

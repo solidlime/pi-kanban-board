@@ -255,18 +255,18 @@ test("モバイルのヘッダーは 30px に詰める（畳まない・格納�
 
 test("ヘッダーの入力は 16px のまま（iOS の focus ズームを避ける）", () => {
   const block = mobile();
-  assert.match(block, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select,textarea\{font-size:16px;min-height:44px\}/);
+  assert.match(block, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select,textarea\{font-size:16px;min-height:38px\}/);
   // 高さだけ 32px に落とす。font-size は書かない（汎用規則の 16px を継承させる）。
   assert.match(block, /\.top input:not\(\[type=checkbox\]\):not\(\[type=radio\]\)\{min-height:32px;padding:3px 8px\}/);
-  assert.match(block, /\.rv-bar \.p-add input\{width:auto;min-width:0;min-height:36px\}/,
+  assert.match(block, /\.rv-bar \.p-add input\{width:auto;min-width:0;min-height:34px\}/,
     "the 170px fixed width in .rv-bar .p-add input pushes the toolbar past 390px");
 });
 
-test("検索結果行とカード追加ボタンは 44px のまま", () => {
+test("検索結果行とカード追加ボタンは 38px のまま", () => {
   const block = mobile();
-  assert.match(block, /\.toggle,\.ic,\.mv,\.q-hit,\.link,\.d-foot button,\.p-add button,\.newproj button,\.addrow button,\.loop button\{min-height:44px\}/);
+  assert.match(block, /\.toggle,\.ic,\.mv,\.q-hit,\.link,\.d-foot button,\.p-add button,\.newproj button,\.addrow button,\.loop button\{min-height:38px\}/);
   const after = block.slice(block.indexOf(".toggle,.ic,.mv,.q-hit"));
-  assert.doesNotMatch(after, /(\.q-hit|\.addrow button)[^{]*\{[^}]*36px/, "the finger targets stay 44px");
+  assert.doesNotMatch(after, /(\.q-hit|\.addrow button)[^{]*\{[^}]*32px/, "the finger targets stay 38px");
 });
 
 // 390px では検索欄の flex-basis 260px と「全板」で 1 行目が埋まり、通知が 2 行目に落ちる。

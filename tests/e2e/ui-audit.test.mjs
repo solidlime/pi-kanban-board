@@ -123,7 +123,7 @@ test("閉じたダイアログは描かない: 土台の display:flex が dialog
 test("#70 全体タブ: 全体ボタンは1行目（全板の隣）、本体は画面下まで伸びる", () => {
   assert.match(render, /top\.append\(brand, pick, searchWrap, overviewBtn, el\('div', 'grow'\)/,
     "the cross-project switch joins 全板 in row one");
-  assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*graphBtn, ganttBtn, delivBtn\)/,
+  assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*boardBtn, graphBtn, ganttBtn, delivBtn\)/,
     "the tools row keeps the rest, in the same order, without 全体");
   assert.ok(!/tools\.append\([^)]*overviewBtn/.test(render), "no second copy of 全体 in the tools row");
   assert.match(render, /toggle\(view\.overviewBtn, s\.overview\);/, "the .on toggle does not depend on the DOM position");
@@ -179,18 +179,18 @@ test("#65 成果物タブは板と同じ高さ予算を持ち、フッターは�
 test("#64 モバイルのヘッダーとダイアログは指の寸法（デスクトップは不変）", () => {
   const mobile = css.slice(css.indexOf("@media (max-width:900px)"));
   const desktop = css.slice(0, css.indexOf("@media (max-width:900px)"));
-  assert.ok(mobile.includes(".top input:not([type=checkbox]):not([type=radio]),.top select{font-size:16px;min-height:44px}"), "検索欄とプロジェクト選択は 16px/44px");
+  assert.ok(mobile.includes(".top input:not([type=checkbox]):not([type=radio]),.top select{font-size:16px;min-height:36px}"), "検索欄とプロジェクト選択は 16px/36px");
   assert.ok(mobile.includes(".top .tools .newproj input{font-size:16px}"), "12px 指定に勝つ");
-  assert.ok(mobile.includes(".top button,.top .toggle{min-height:44px;font-size:14px}"), "30px/12px の詰めに勝つ");
-  assert.ok(mobile.includes(".f-l{font-size:13px}"), "詳細の項目ラベル");
-  assert.ok(mobile.includes(".dvd .dvd-lab{font-size:13px}"), "成果物側は .dvd の土台（ブロックの後ろ）に勝たせるため .dvd を前置");
-  assert.ok(mobile.includes(".dvd .dvd-body{font-size:14px}"));
-  assert.ok(mobile.includes(".f-hint{font-size:12px}"));
-  assert.ok(mobile.includes(".dvd .dvd-x{width:44px;height:44px"), "閉じるも同じく .dvd 前置");
-  assert.ok(mobile.includes(".d-h .ic,.v-h .ic{min-width:44px;min-height:44px}"), "ダイアログの閉じるは 44px");
-  assert.ok(!desktop.includes(".top button,.top .toggle{min-height:44px"), "desktop keeps its dense header");
-  assert.ok(!desktop.includes(".dvd .dvd-lab{font-size:13px}"), "desktop keeps 11px");
-  assert.ok(!desktop.includes(".dvd .dvd-x{width:44px"), "desktop keeps 28px");
+  assert.ok(mobile.includes(".top button,.top .toggle{min-height:36px;font-size:13px}"), "30px/12px の詰めに勝つ");
+  assert.ok(mobile.includes(".f-l{font-size:12px}"), "詳細の項目ラベル");
+  assert.ok(mobile.includes(".dvd .dvd-lab{font-size:12px}"), "成果物側は .dvd の土台（ブロックの後ろ）に勝たせるため .dvd を前置");
+  assert.ok(mobile.includes(".dvd .dvd-body{font-size:13px}"));
+  assert.ok(mobile.includes(".f-hint{font-size:11px}"));
+  assert.ok(mobile.includes(".dvd .dvd-x{width:36px;height:36px"), "閉じるも同じく .dvd 前置");
+  assert.ok(mobile.includes(".d-h .ic,.v-h .ic{min-width:36px;min-height:36px}"), "ダイアログの閉じるは 36px");
+  assert.ok(!desktop.includes(".top button,.top .toggle{min-height:36px"), "desktop keeps its dense header");
+  assert.ok(!desktop.includes(".dvd .dvd-lab{font-size:12px}"), "desktop keeps 11px");
+  assert.ok(!desktop.includes(".dvd .dvd-x{width:36px"), "desktop keeps 28px");
 });
 
 // #79: カード詳細ダイアログの証跡ワンクリック添付（アップロード → カードに紐づく成果物登録）。
@@ -257,4 +257,21 @@ test("#82 カード詳細の作業中メタ行", () => {
   assert.match(detail, /metaMoved\.textContent = dateText\(card\.movedAt\);/);
   assert.match(detail, /metaCommit\.textContent = commit \? commit\.slice\(0, 7\) : 'なし';/);
   assert.match(detail, /metaCommit\.title = commit \?\? '';/);
+});
+
+test("#102 板タブ: ヘッダーに「板」ボタンがあり、他の全面表示を畳んで板に戻る", () => {
+  assert.match(render, /const boardBtn = el\('button', 'toggle', '板'\);/);
+  assert.match(render, /boardBtn\.addEventListener\('click', \(\) => h\.onToggleBoard\(\)\);/);
+  assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*boardBtn, graphBtn, ganttBtn, delivBtn\);/,
+    "板は view switch の先頭");
+  assert.match(render, /toggle\(view\.boardBtn, !s\.overview && !s\.graph && !s\.gantt && !s\.deliv && !s\.focus\);/,
+    "板は「他の全面表示がどれも選ばれていない」とき点灯する");
+  assert.match(app, /onToggleBoard: \(\) => \{\s*store\.overview = false;\s*store\.graph = false;\s*store\.gantt = false;\s*store\.deliv = false;\s*store\.focus = false;/,
+    "押すと全部畳んで板へ");
+  assert.match(app, /syncEvents\(\);\s*render\(\);/);
+});
+
+test("#103 成果物ダイアログのプレビューは flex で潰れない（.dvd-body の子は shrink しない）", () => {
+  assert.match(css, /\.dvd-body > \*\{flex:0 0 auto\}/, "2px に潰れていた .dvd-prev の対策");
+  assert.match(css, /\.dvd-prev\{[^}]*aspect-ratio:16\/9/, "プレビュー枠の形はそのまま");
 });

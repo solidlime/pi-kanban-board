@@ -962,6 +962,16 @@ const view: View = mount(root, {
     syncEvents();
     render();
   },
+  onToggleBoard: () => {
+    store.overview = false;
+    store.graph = false;
+    store.gantt = false;
+    store.deliv = false;
+    store.focus = false;
+    saveUi(store);
+    syncEvents();
+    render();
+  },
   onToggleDeliv: () => {
     store.deliv = !store.deliv;
     // 板と同じ排他面: 他の全面表示が開いていたら畳む（両方出すと下で板が覗く）。
