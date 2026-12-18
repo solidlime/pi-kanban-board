@@ -960,10 +960,10 @@ test("#96 成果物の削除・サイドバー統合・控えめな開閉アイ�
   assert.match(render, /box\.append\(dvdSection\('アーカイブ', acts\)\);/, "dialog archive section holds both buttons");
   assert.doesNotMatch(render, /const evBtn = el\('button', 'toggle', 'イベント'\);/, "the events text button is gone");
   assert.doesNotMatch(render, /const notifBtn = el\('button', 'toggle notif', '通知'\);/, "the notifications text button is gone");
-  assert.match(render, /const sideBtn = el\('button', 'toggle sidebtn'\);/, "one icon-only sidebar toggle");
+  assert.match(render, /const sideBtn = el\('button', 'toggle sidebtn icap'\);/, "one icon sidebar toggle (with caption)");
   assert.match(render, /sideBtn\.title = '通知とイベント';/);
   assert.match(render, /sideBtn\.setAttribute\('aria-label', '通知とイベント'\);/);
-  assert.match(render, /sideBtn\.append\(bell, notifBadge\);/, "bell SVG + unread badge");
+  assert.match(render, /const bellWrap = el\('span', 'bi'\);\s*\n\s*bellWrap\.append\(bell, notifBadge\);\s*\n\s*sideBtn\.append\(bellWrap, el\('span', 'bl', '通知'\)\);/, "bell SVG + unread badge + caption");
   assert.match(render, /const bell = svgEl\('svg', 'sb-bell'\);/, "the bell is drawn as SVG (no emoji glyph in the system font)");
   assert.match(render, /view\.sideBtn\.title = total \? label : '通知はない';/);
   assert.match(render, /view\.sideBtn\.setAttribute\('aria-label', label\);/);
@@ -1036,21 +1036,28 @@ test("#105 成果物なしは未判定フィルタに出さない（判定対象
     "cards without deliverables stay out of the unjudged filter");
 });
 
-// #110: ヘッダーのメニューはアイコンだけ。言葉はホバーの title と aria-label が持つ。
-test("#110 ヘッダーのメニューはアイコン、ホバーで言葉を出す", () => {
-  // 1 文字の記号だけ。ラベルの文字列はもう置かない。
-  assert.match(render, /const focusBtn = el\('button', 'toggle', '◎'\);/);
-  assert.match(render, /const boardBtn = el\('button', 'toggle', '▦'\);/);
-  assert.match(render, /const overviewBtn = el\('button', 'toggle', '⊞'\);/);
-  assert.match(render, /const graphBtn = el\('button', 'toggle', '⌘'\);/);
-  assert.match(render, /const ganttBtn = el\('button', 'toggle', '▤'\);/);
-  assert.match(render, /const delivBtn = el\('button', 'toggle', '▣'\);/);
-  assert.match(render, /const searchAllBtn = el\('button', 'toggle searchall', '★'\);/);
-  assert.match(render, /const themeBtn = el\('button', 'toggle theme', '◐'\);/);
-  assert.match(render, /const densityBtn = el\('button', 'toggle density', '≡'\);/);
-  assert.match(render, /const newBtn = el\('button', undefined, '＋'\);/);
+// #110 + #113: ヘッダーのメニューはアイコン＋常時ミニ caption。ホバーと読み上げは title / aria-label。
+test("#110 ヘッダーのメニューはアイコン、#113 で常時ミニ caption を添える", () => {
+  // アイコン＋短いキャプション（#113 の折衷）。文字だけのボタンには戻さない。
+  assert.match(render, /const focusBtn = iconBtn\('toggle', '◎', 'フォーカス'\);/);
+  assert.match(render, /const boardBtn = iconBtn\('toggle', '▦', '板'\);/);
+  assert.match(render, /const overviewBtn = iconBtn\('toggle', '⊞', '全体'\);/);
+  assert.match(render, /const graphBtn = iconBtn\('toggle', '⌘', '依存'\);/);
+  assert.match(render, /const ganttBtn = iconBtn\('toggle', '▤', '時間'\);/);
+  assert.match(render, /const delivBtn = iconBtn\('toggle', '▣', '成果物'\);/);
+  assert.match(render, /const searchAllBtn = iconBtn\('toggle searchall', '★', '全板'\);/);
+  assert.match(render, /const themeBtn = iconBtn\('toggle theme', '◐', 'テーマ'\);/);
+  assert.match(render, /const densityBtn = iconBtn\('toggle density', '≡', '密度'\);/);
+  assert.match(render, /const newBtn = iconBtn\('', '＋', '作成'\);/);
+  assert.match(render, /function iconBtn\(cls: string, glyph: string, cap: string\): HTMLButtonElement \{/);
+  assert.match(render, /b\.append\(el\('span', 'bi', glyph\), el\('span', 'bl', cap\)\);/);
   assert.doesNotMatch(render, /'toggle', 'フォーカス'/, "the word label is gone from the button");
   assert.doesNotMatch(render, /'toggle', '依存マップ'/, "the word label is gone from the button");
+  // キャプションの寸法（常時表示・モバイルはもっと小さい）。
+  assert.match(css, /\.bl\{display:block;margin-top:1px;font-size:9px;[^}]*color:var\(--muted\);white-space:nowrap\}/);
+  assert.match(css, /button\.icap\{display:inline-flex;flex-direction:column;[^}]*\}/);
+  assert.match(css, /@media \(max-width:900px\)[\s\S]*?\.bl\{font-size:8px\}/);
+  assert.match(css, /@media \(max-width:600px\)[\s\S]*?\.bl\{font-size:7\.5px\}/);
   // ホバーの言葉と読み上げ名はどれも付いている。
   for (const label of ["板", "全体", "依存マップ", "時間", "成果物", "フォーカス", "全板", "テーマ切替", "密度切替", "作成"]) {
     assert.match(render, new RegExp(`setAttribute\\('aria-label', '${label}'\\)`), `${label} の aria-label`);

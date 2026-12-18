@@ -150,6 +150,11 @@ a.chip:hover{color:var(--accent);border-color:var(--accent-line)}
 .col.at-wip .col-count{color:var(--warn)}
 .col.at-wip .col-h{box-shadow:inset 0 -2px 0 var(--warn)}
 .toggle.on{background:var(--btn-hover);border-color:var(--accent);color:var(--fg)}
+/* アイコンだけボタンに常時ミニ caption を添える折衷。文字は短く、読み上げは aria-label が持つ。 */
+.bi{display:flex;align-items:center;justify-content:center;gap:3px;line-height:1}
+.bl{display:block;margin-top:1px;font-size:9px;line-height:1.15;letter-spacing:.02em;color:var(--muted);white-space:nowrap}
+button.icap{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:2px 7px;min-height:32px}
+.toggle.on .bl{color:inherit}
 
 /* focus mode */
 .focus{padding:16px;max-width:980px}
@@ -624,6 +629,10 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .top .tools .newproj input{font-size:16px}
   .top button,.top .toggle{min-height:36px;font-size:13px}
   .top .pick{font-size:13px}
+  /* caption 付きアイコンボタンのモバイル寸法（キャプションはさらに小さく）。 */
+  .top button.icap{min-height:38px;padding:2px 5px}
+  .bl{font-size:8px}
+  .top .sidebtn{padding:2px 4px}
   /* ダイアログの中は指で読む文字。 */
   .f-l{font-size:12px}
   /* .dvd の土台はこのブロックより後ろ（同特異度で後勝ち）なので、.dvd を前置して勝つ。 */
@@ -644,6 +653,8 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .tools{display:contents}
   .tools .sep{display:none}
   .top button,.top .toggle{min-height:30px;font-size:12px;padding:2px 6px}
+  .top button.icap{min-height:30px;padding:2px 4px}
+  .bl{font-size:7.5px}
   .top select{min-height:30px;font-size:13px;padding:2px 4px;max-width:46vw}
   .top input:not([type=checkbox]):not([type=radio]){min-height:30px;padding:2px 6px}
   .top .newproj input{width:70px}

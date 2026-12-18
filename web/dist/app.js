@@ -823,6 +823,11 @@ function el3(tag, cls, text) {
   if (text !== void 0) n.textContent = text;
   return n;
 }
+function iconBtn(cls, glyph, cap) {
+  const b = el3("button", cls ? `${cls} icap` : "icap");
+  b.append(el3("span", "bi", glyph), el3("span", "bl", cap));
+  return b;
+}
 function keyedDiff(container, items) {
   const keep = new Set(items);
   for (const node of Array.from(container.children)) if (!keep.has(node)) node.remove();
@@ -1004,7 +1009,7 @@ function mount(root2, h) {
   const newName = el3("input");
   newName.placeholder = "new project name";
   newName.setAttribute("aria-label", "new project name");
-  const newBtn = el3("button", void 0, "\uFF0B");
+  const newBtn = iconBtn("", "\uFF0B", "\u4F5C\u6210");
   newBtn.type = "submit";
   newBtn.title = "\u65B0\u3057\u3044\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u4F5C\u6210";
   newBtn.setAttribute("aria-label", "\u4F5C\u6210");
@@ -1017,7 +1022,7 @@ function mount(root2, h) {
       if (ok) newName.value = "";
     });
   });
-  const focusBtn = el3("button", "toggle", "\u25CE");
+  const focusBtn = iconBtn("toggle", "\u25CE", "\u30D5\u30A9\u30FC\u30AB\u30B9");
   focusBtn.type = "button";
   focusBtn.title = "\u30D5\u30A9\u30FC\u30AB\u30B9: \u3044\u307E\u7740\u624B\u3067\u304D\u308B\u30AB\u30FC\u30C9\u3060\u3051\u3092\u8868\u793A";
   focusBtn.setAttribute("aria-label", "\u30D5\u30A9\u30FC\u30AB\u30B9");
@@ -1067,39 +1072,39 @@ function mount(root2, h) {
     ev.preventDefault();
     on.click();
   });
-  const searchAllBtn = el3("button", "toggle searchall", "\u2605");
+  const searchAllBtn = iconBtn("toggle searchall", "\u2605", "\u5168\u677F");
   searchAllBtn.type = "button";
   searchAllBtn.title = "\u5168\u677F: \u5168\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u307E\u3068\u3081\u3066\u691C\u7D22";
   searchAllBtn.setAttribute("aria-label", "\u5168\u677F");
   searchAllBtn.addEventListener("click", () => h.onToggleSearchAll());
   searchWrap.append(q, searchAllBtn, qres);
-  const boardBtn = el3("button", "toggle", "\u25A6");
+  const boardBtn = iconBtn("toggle", "\u25A6", "\u677F");
   boardBtn.type = "button";
   boardBtn.title = "\u677F: \u30AB\u30FC\u30C9\u306E\u30DC\u30FC\u30C9\uFF08TODO / DOING / DONE\uFF09";
   boardBtn.setAttribute("aria-label", "\u677F");
   boardBtn.addEventListener("click", () => h.onToggleBoard());
-  const overviewBtn = el3("button", "toggle", "\u229E");
+  const overviewBtn = iconBtn("toggle", "\u229E", "\u5168\u4F53");
   overviewBtn.type = "button";
   overviewBtn.title = "\u5168\u4F53: \u5168\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u4E00\u753B\u9762\u3067\uFF08\u7DCF\u5408\u7BA1\u7406\uFF09";
   overviewBtn.setAttribute("aria-label", "\u5168\u4F53");
   overviewBtn.addEventListener("click", () => h.onToggleOverview());
-  const graphBtn = el3("button", "toggle", "\u2318");
+  const graphBtn = iconBtn("toggle", "\u2318", "\u4F9D\u5B58");
   graphBtn.type = "button";
   graphBtn.title = "\u4F9D\u5B58\u30DE\u30C3\u30D7: \u4F9D\u5B58\u95A2\u4FC2\u3092\u30EC\u30A4\u30E4\u3067\u8868\u793A";
   graphBtn.setAttribute("aria-label", "\u4F9D\u5B58\u30DE\u30C3\u30D7");
   graphBtn.addEventListener("click", () => h.onToggleGraph());
-  const ganttBtn = el3("button", "toggle", "\u25A4");
+  const ganttBtn = iconBtn("toggle", "\u25A4", "\u6642\u9593");
   ganttBtn.type = "button";
   ganttBtn.title = "\u6642\u9593: due\u30FB\u79FB\u52D5\u30FB\u5B8C\u4E86\u304B\u3089\u6642\u9593\u306E\u68D2\u3092\u51FA\u3059\uFF08\u8AAD\u307F\u53D6\u308A\u5C02\u7528\uFF09";
   ganttBtn.setAttribute("aria-label", "\u6642\u9593");
   ganttBtn.addEventListener("click", () => h.onToggleGantt());
-  const delivBtn = el3("button", "toggle", "\u25A3");
+  const delivBtn = iconBtn("toggle", "\u25A3", "\u6210\u679C\u7269");
   delivBtn.type = "button";
   delivBtn.title = "\u6210\u679C\u7269: \u6210\u679C\u7269\u306E\u5E2F\u3068 Review Board\uFF08\u6210\u679C\u7269\u30FB\u5224\u5B9A\u30FB\u30B3\u30E1\u30F3\u30C8\u30FB\u30A4\u30D9\u30F3\u30C8\uFF09";
   delivBtn.setAttribute("aria-label", "\u6210\u679C\u7269");
   delivBtn.addEventListener("click", () => h.onToggleDeliv());
   const notifBadge = el3("span", "nb");
-  const sideBtn = el3("button", "toggle sidebtn");
+  const sideBtn = el3("button", "toggle sidebtn icap");
   sideBtn.type = "button";
   sideBtn.title = "\u901A\u77E5\u3068\u30A4\u30D9\u30F3\u30C8";
   sideBtn.setAttribute("aria-label", "\u901A\u77E5\u3068\u30A4\u30D9\u30F3\u30C8");
@@ -1118,13 +1123,15 @@ function mount(root2, h) {
   const bellClap = svgEl("path");
   bellClap.setAttribute("d", "M6.4 13.2a1.8 1.8 0 0 0 3.2 0");
   bell.append(bellBody, bellClap);
-  sideBtn.append(bell, notifBadge);
+  const bellWrap = el3("span", "bi");
+  bellWrap.append(bell, notifBadge);
+  sideBtn.append(bellWrap, el3("span", "bl", "\u901A\u77E5"));
   sideBtn.addEventListener("click", () => h.onToggleSide());
   const status = el3("div", "status");
   const spin = el3("span", "spin", "\u2026");
   spin.hidden = true;
-  const themeBtn = el3("button", "toggle theme", "\u25D0");
-  const densityBtn = el3("button", "toggle density", "\u2261");
+  const themeBtn = iconBtn("toggle theme", "\u25D0", "\u30C6\u30FC\u30DE");
+  const densityBtn = iconBtn("toggle density", "\u2261", "\u5BC6\u5EA6");
   themeBtn.type = "button";
   themeBtn.setAttribute("aria-label", "\u30C6\u30FC\u30DE\u5207\u66FF");
   densityBtn.type = "button";

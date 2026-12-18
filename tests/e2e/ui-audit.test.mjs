@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const at = (p) => readFileSync(new URL("../../web/src/" + p, import.meta.url), "utf8");
+const at = (p) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), "utf8");
 const render = at("render.ts");
 const css = at("styles.css");
 const app = at("app.ts");
@@ -151,7 +151,7 @@ test("#63 全モーダルは実効ビューポート(dvh): vh のフォールバ
 
 test("#66 ダイアログの縦位置は CSS で中央を明示（UA の静的配置に任せない）", () => {
   for (const cls of ["detail", "dvd", "viewer"]) {
-    assert.match(css, new RegExp("\." + cls + "\{[^}]*position:fixed;inset:0;margin:auto\}"), cls + " is pinned to the viewport and centred by CSS");
+    assert.match(css, new RegExp(`\\.${cls}{[^}]*position:fixed;inset:0;margin:auto}`), cls + " is pinned to the viewport and centred by CSS");
   }
 });
 
@@ -260,7 +260,7 @@ test("#82 カード詳細の作業中メタ行", () => {
 });
 
 test("#102 板タブ: ヘッダーに「板」ボタンがあり、他の全面表示を畳んで板に戻る", () => {
-  assert.match(render, /const boardBtn = el\('button', 'toggle', '▦'\);/);
+  assert.match(render, /const boardBtn = iconBtn\('toggle', '▦', '板'\);/);
   assert.match(render, /boardBtn\.addEventListener\('click', \(\) => h\.onToggleBoard\(\)\);/);
   assert.match(render, /tools\.append\(newForm, focusBtn, staleWrap, sep\(\),\s*boardBtn, graphBtn, ganttBtn, delivBtn\);/,
     "板は view switch の先頭");

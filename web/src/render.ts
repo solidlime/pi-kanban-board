@@ -223,6 +223,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return n;
 }
 
+/** #113: アイコンだけのボタンに常時見えるミニ caption を添える折衷。読み上げとホバーの詞は aria-label / title が持つ。 */
+function iconBtn(cls: string, glyph: string, cap: string): HTMLButtonElement {
+  const b = el('button', cls ? `${cls} icap` : 'icap');
+  b.append(el('span', 'bi', glyph), el('span', 'bl', cap));
+  return b;
+}
+
 /** Reorders/removes only what changed; nodes not in `items` are dropped. */
 export function keyedDiff(container: HTMLElement, items: HTMLElement[]): void {
   const keep = new Set<Element>(items);
@@ -422,7 +429,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const newName = el('input');
   newName.placeholder = 'new project name';
   newName.setAttribute('aria-label', 'new project name');
-  const newBtn = el('button', undefined, '＋');
+  const newBtn = iconBtn('', '＋', '作成');
   newBtn.type = 'submit';
   newBtn.title = '新しいプロジェクトを作成';
   newBtn.setAttribute('aria-label', '作成');
@@ -434,7 +441,7 @@ export function mount(root: HTMLElement, h: Handlers): View {
     void h.onCreateProject(name).then(ok => { if (ok) newName.value = ''; });
   });
 
-  const focusBtn = el('button', 'toggle', '◎');
+  const focusBtn = iconBtn('toggle', '◎', 'フォーカス');
   focusBtn.type = 'button';
   focusBtn.title = 'フォーカス: いま着手できるカードだけを表示';
   focusBtn.setAttribute('aria-label', 'フォーカス');
@@ -481,42 +488,42 @@ export function mount(root: HTMLElement, h: Handlers): View {
     on.click();
   });
   // 全板: the box sends no project, the server answers for every board and each hit carries its own.
-  const searchAllBtn = el('button', 'toggle searchall', '★');
+  const searchAllBtn = iconBtn('toggle searchall', '★', '全板');
   searchAllBtn.type = 'button';
   searchAllBtn.title = '全板: 全プロジェクトをまとめて検索';
   searchAllBtn.setAttribute('aria-label', '全板');
   searchAllBtn.addEventListener('click', () => h.onToggleSearchAll());
   searchWrap.append(q, searchAllBtn, qres);
 
-  // ---- view switches (アイコンだけ。言葉はホバーの title と aria-label が担う)
-  const boardBtn = el('button', 'toggle', '▦');
+  // ---- view switches (アイコン＋常時ミニ caption。読み上げは aria-label、ホバーは title)
+  const boardBtn = iconBtn('toggle', '▦', '板');
   boardBtn.type = 'button';
   boardBtn.title = '板: カードのボード（TODO / DOING / DONE）';
   boardBtn.setAttribute('aria-label', '板');
   boardBtn.addEventListener('click', () => h.onToggleBoard());
-  const overviewBtn = el('button', 'toggle', '⊞');
+  const overviewBtn = iconBtn('toggle', '⊞', '全体');
   overviewBtn.type = 'button';
   overviewBtn.title = '全体: 全プロジェクトを一画面で（総合管理）';
   overviewBtn.setAttribute('aria-label', '全体');
   overviewBtn.addEventListener('click', () => h.onToggleOverview());
-  const graphBtn = el('button', 'toggle', '⌘');
+  const graphBtn = iconBtn('toggle', '⌘', '依存');
   graphBtn.type = 'button';
   graphBtn.title = '依存マップ: 依存関係をレイヤで表示';
   graphBtn.setAttribute('aria-label', '依存マップ');
   graphBtn.addEventListener('click', () => h.onToggleGraph());
-  const ganttBtn = el('button', 'toggle', '▤');
+  const ganttBtn = iconBtn('toggle', '▤', '時間');
   ganttBtn.type = 'button';
   ganttBtn.title = '時間: due・移動・完了から時間の棒を出す（読み取り専用）';
   ganttBtn.setAttribute('aria-label', '時間');
   ganttBtn.addEventListener('click', () => h.onToggleGantt());
-  const delivBtn = el('button', 'toggle', '▣');
+  const delivBtn = iconBtn('toggle', '▣', '成果物');
   delivBtn.type = 'button';
   delivBtn.title = '成果物: 成果物の帯と Review Board（成果物・判定・コメント・イベント）';
   delivBtn.setAttribute('aria-label', '成果物');
   delivBtn.addEventListener('click', () => h.onToggleDeliv());
   // ---- notifications + events: one quiet icon button, per-level counts inside it
   const notifBadge = el('span', 'nb');
-  const sideBtn = el('button', 'toggle sidebtn');
+  const sideBtn = el('button', 'toggle sidebtn icap');
   sideBtn.type = 'button';
   sideBtn.title = '通知とイベント';
   sideBtn.setAttribute('aria-label', '通知とイベント');
@@ -536,7 +543,9 @@ export function mount(root: HTMLElement, h: Handlers): View {
   const bellClap = svgEl('path');
   bellClap.setAttribute('d', 'M6.4 13.2a1.8 1.8 0 0 0 3.2 0');
   bell.append(bellBody, bellClap);
-  sideBtn.append(bell, notifBadge);
+  const bellWrap = el('span', 'bi');
+  bellWrap.append(bell, notifBadge);
+  sideBtn.append(bellWrap, el('span', 'bl', '通知'));
   sideBtn.addEventListener('click', () => h.onToggleSide());
 
   const status = el('div', 'status');
@@ -546,8 +555,8 @@ export function mount(root: HTMLElement, h: Handlers): View {
   // Theme and density live on <html> as attributes, not in the store: they are presentation only,
   // so a change must not go through a render pass. The keys are v1's on purpose — the two
   // dashboards share an origin, and someone who picks light in one means it in the other.
-  const themeBtn = el('button', 'toggle theme', '◐');
-  const densityBtn = el('button', 'toggle density', '≡');
+  const themeBtn = iconBtn('toggle theme', '◐', 'テーマ');
+  const densityBtn = iconBtn('toggle density', '≡', '密度');
   themeBtn.type = 'button';
   themeBtn.setAttribute('aria-label', 'テーマ切替');
   densityBtn.type = 'button';

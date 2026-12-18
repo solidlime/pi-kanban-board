@@ -681,6 +681,34 @@ a.chip:hover {
   border-color: var(--accent);
   color: var(--fg);
 }
+.bi {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  line-height: 1;
+}
+.bl {
+  display: block;
+  margin-top: 1px;
+  font-size: 9px;
+  line-height: 1.15;
+  letter-spacing: .02em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+button.icap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 2px 7px;
+  min-height: 32px;
+}
+.toggle.on .bl {
+  color: inherit;
+}
 .focus {
   padding: 16px;
   max-width: 980px;
@@ -2734,6 +2762,16 @@ button.chip {
   .top .pick {
     font-size: 13px;
   }
+  .top button.icap {
+    min-height: 38px;
+    padding: 2px 5px;
+  }
+  .bl {
+    font-size: 8px;
+  }
+  .top .sidebtn {
+    padding: 2px 4px;
+  }
   .f-l {
     font-size: 12px;
   }
@@ -2782,6 +2820,13 @@ button.chip {
     min-height: 30px;
     font-size: 12px;
     padding: 2px 6px;
+  }
+  .top button.icap {
+    min-height: 30px;
+    padding: 2px 4px;
+  }
+  .bl {
+    font-size: 7.5px;
   }
   .top select {
     min-height: 30px;
