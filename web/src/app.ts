@@ -453,6 +453,9 @@ function doComment(key: CardKey, body: string): void {
     if (!cur) { await loadBoard(); return; }
     // 直列化で版は進んでいる: 変更が無ければ PATCH しない。
     if ((cur.card.body ?? '') === body) return;
+    // 送る前に楽観的に書く。withPending の即時描画（とその間の描画）が古い store 値で
+    // 欄を書き戻すと、入力が消えたうえ判定のコメント必須ゲートまで空と誤認する。
+    cur.card.body = body;
     await doSave(key, { body });
   });
 }
@@ -531,8 +534,12 @@ async function doDeliverableComment(deliverableId: number, comment: string): Pro
   const d = store.deliverables.find(x => x.id === deliverableId);
   if (!project || !d) return;
   if (String(d.meta?.comment ?? '') === comment) return; // 変わっていない値で version を進めない
+  // 楽観的に先に書く: 送信中に走った描画が古い値で欄を戻さない・直後の判定 PATCH が
+  // 古い meta を丸ごと載せてコメントを消さない（meta は丸ごと差し替え）。
+  const meta = { ...(d.meta ?? {}), comment };
+  d.meta = meta;
   try {
-    await updateDeliverable(project, deliverableId, { meta: { ...(d.meta ?? {}), comment } });
+    await updateDeliverable(project, deliverableId, { meta });
     store.error = null;
   } catch (e) {
     store.error = describe(e);

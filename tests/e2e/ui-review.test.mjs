@@ -787,8 +787,8 @@ test("#75 孤立成果物のコメントは meta.comment に保存する（孤�
   // 保存は同じ deliverable PATCH に meta を丸ごと差し替えて載せる。
   assert.match(app, /onDeliverableComment: \(deliverableId, comment\) => \{ void doDeliverableComment\(deliverableId, comment\); \},/);
   assert.match(app, /async function doDeliverableComment\(deliverableId: number, comment: string\): Promise<void> \{/);
-  assert.match(app, /await updateDeliverable\(project, deliverableId, \{ meta: \{ \.\.\.\(d\.meta \?\? \{\}\), comment \} \}\);/,
-    "the same PATCH as the orphan verdict, only the key differs");
+  assert.match(app, /const meta = \{ \.\.\.\(d\.meta \?\? \{\}\), comment \};\s*d\.meta = meta;[\s\S]{0,120}?await updateDeliverable\(project, deliverableId, \{ meta \}\);/,
+    "the same PATCH as the orphan verdict, only the key differs (optimistic write first, #111)");
   assert.match(app, /if \(String\(d\.meta\?\.comment \?\? ''\) === comment\) return;/, "an unchanged value does not bump the version");
 });
 
@@ -1015,6 +1015,15 @@ test("#104 要修正・中止はコメントを書いてから押せる（空な
   assert.match(render, /input\.addEventListener\('input', \(\) => input\.classList\.remove\('need-cm'\)\);/,
     "typing clears the prompt");
   assert.match(css, /\.rv-body\.need-cm\{/, "the prompt has a visible style");
+});
+
+test("#111 コメントを書いてすぐ判定を押しても、欄が消されず判定が入る（楽観書き込み）", () => {
+  // 再現: blur の commit → withPending の即時描画が古い store 値で欄を戻し、
+  // 同じクリックの verdictGate が空と誤認して「コメントを書いてから」になる。
+  assert.match(app, /cur\.card\.body = body;\s*await doSave\(key, \{ body \}\);/,
+    "doComment writes the store before the request so the pending render keeps the text");
+  assert.match(app, /const meta = \{ \.\.\.\(d\.meta \?\? \{\}\), comment \};\s*d\.meta = meta;/,
+    "doDeliverableComment writes meta before the request (verdict PATCH carries it too)");
 });
 
 test("#105 成果物なしは未判定フィルタに出さない（判定対象がない）", () => {

@@ -4284,6 +4284,7 @@ function doComment(key, body) {
       return;
     }
     if ((cur.card.body ?? "") === body) return;
+    cur.card.body = body;
     await doSave(key, { body });
   });
 }
@@ -4355,8 +4356,10 @@ async function doDeliverableComment(deliverableId, comment) {
   const d = store.deliverables.find((x) => x.id === deliverableId);
   if (!project || !d) return;
   if (String(d.meta?.comment ?? "") === comment) return;
+  const meta = { ...d.meta ?? {}, comment };
+  d.meta = meta;
   try {
-    await updateDeliverable(project, deliverableId, { meta: { ...d.meta ?? {}, comment } });
+    await updateDeliverable(project, deliverableId, { meta });
     store.error = null;
   } catch (e) {
     store.error = describe(e);
