@@ -526,17 +526,17 @@ async function doDeliverableVerdict(deliverableId: number, verdict: Verdict | nu
 }
 
 /**
- * 孤立成果物のコメントも同じ PATCH の meta に載せる（#75）。meta は丸ごと差し替えなので、
- * 今の値を読んで comment だけ載せ替える，判定と同じ扱い。
+ * 成果物のコメント（版ごとのユーザーコメント）を同じ PATCH の meta に載せる（#75/#112）。
+ * meta は丸ごと差し替えなので、今の値を読んで userComment だけ載せ替える。
  */
 async function doDeliverableComment(deliverableId: number, comment: string): Promise<void> {
   const project = store.projectId;
   const d = store.deliverables.find(x => x.id === deliverableId);
   if (!project || !d) return;
-  if (String(d.meta?.comment ?? '') === comment) return; // 変わっていない値で version を進めない
+  if (String(d.meta?.userComment ?? '') === comment) return; // 変わっていない値で version を進めない
   // 楽観的に先に書く: 送信中に走った描画が古い値で欄を戻さない・直後の判定 PATCH が
   // 古い meta を丸ごと載せてコメントを消さない（meta は丸ごと差し替え）。
-  const meta = { ...(d.meta ?? {}), comment };
+  const meta = { ...(d.meta ?? {}), userComment: comment };
   d.meta = meta;
   try {
     await updateDeliverable(project, deliverableId, { meta });

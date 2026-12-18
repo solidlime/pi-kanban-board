@@ -105,7 +105,7 @@ export interface Handlers {
   onAttachDeliverable(deliverableIds: readonly number[], cardId: number): void;
   /** 孤立成果物の判定: カードのラベルではなく、成果物自身の meta.verdict に書く。 */
   onDeliverableVerdict(deliverableId: number, verdict: Verdict | null): void;
-  /** 孤立成果物のコメント: 同じくカードではなく成果物自身の meta.comment に書く（#75）。 */
+  /** 成果物のコメント: その版自身の meta.userComment に書く（#75/#112）。 */
   onDeliverableComment(deliverableId: number, comment: string): void;
   /** 成果物の明示アーカイブ（meta.archived）を切り替える。 */
   onDeliverableArchive(deliverableId: number, archived: boolean): void;
@@ -1269,13 +1269,13 @@ function syncReview(view: View, s: Store, cards: Card[]): void {
   // 対象の特定は data 属性: 左リスト（点だけ）・詳細行・サムネセルが同じ 1 本で済む。
   for (const host of view.deliv.querySelectorAll<HTMLElement>('[data-key], [data-did]')) {
     const card = host.dataset.key ? byKey.get(host.dataset.key) : undefined;
-    const d = card ? undefined : byId.get(host.dataset.did ?? '');
+    const d = card ? newestLinked(s, card) : byId.get(host.dataset.did ?? '');
     if (!card && !d) continue;
     const v = card ? verdictOf(card) : deliverableVerdictOf(d as Deliverable);
     const dot = host.querySelector('.rv-dot');
     if (dot) paintDot(dot, v);
     syncSegs(host.querySelector('.rv-verdict'), v);
-    paintComment(host, card ? card.body ?? '' : String(d?.meta?.comment ?? ''));
+    paintComment(host, card && !d ? card.body ?? '' : String(d?.meta?.userComment ?? ''));
     const ver = host.querySelector('.rv-v');
     if (ver && card) ver.textContent = 'v' + card.version;
   }
@@ -1290,7 +1290,7 @@ function syncReview(view: View, s: Store, cards: Card[]): void {
         row.textContent = VERDICTS.find(x => x.label === v)?.text ?? '未判定';
         row.className = 'dvd-row dvd-vd' + (v ? ' ' + v : '');
       }
-      if (!card) paintComment(dvdEl, String(d.meta?.comment ?? ''));
+      paintComment(dvdEl, String(d.meta?.userComment ?? ''));
     }
   }
 }
@@ -1349,7 +1349,7 @@ function cardSortRow(s: Store, card: Card): ReviewSortRow {
     col: s.columns[card.columnId]?.name ?? card.columnId,
     colIndex: s.columnOrder.indexOf(card.columnId),
     verdict: verdictOf(card),
-    comment: card.body ?? '',
+    comment: rep ? String(rep.meta?.userComment ?? '') : (card.body ?? ''),
     updatedAt: rep ? rep.updatedAt ?? '' : card.updatedAt ?? '',
     updatedId: rep?.id ?? card.id,
   };
@@ -1364,7 +1364,7 @@ function orphanSortRow(g: OrphanGroup): ReviewSortRow {
     col: '',
     colIndex: -1,
     verdict: deliverableVerdictOf(d),
-    comment: String(d.meta?.comment ?? ''),
+    comment: String(d.meta?.userComment ?? ''),
     updatedAt: d.updatedAt ?? '',
     updatedId: d.id,
   };
@@ -1393,7 +1393,7 @@ function renderReviewTable(view: View, s: Store, cards: Card[], filter: string):
       const key = cardKey(card.projectId, card.id);
       const tr = el('tr', 'rv-row' + (rvPicked === key ? ' picked' : ''));
       tr.dataset.key = key;
-      const cm = bodyInput(view, card, key);
+      const cm = bodyInput(view, card, key, newestLinked(s, card));
       tr.append(
         delivCell(s, card), whatCell(view, s, card), stageCell(s, card),
         verdictCell(view, card, key, cm), bodyCell(view, card, key, cm), updatedCell(card),
@@ -1436,7 +1436,7 @@ function renderReviewThumbs(view: View, s: Store, cards: Card[], filter: string)
     if (run) meta.append(el('span', 'chip run', run));
     meta.append(el('span', 'chip', labelValue(card, 'stage:') ?? s.columns[card.columnId]?.name ?? card.columnId));
     const segs = el('div', 'rv-verdict');
-    const cm = bodyInput(view, card, key);
+    const cm = bodyInput(view, card, key, linked[0]);
     segs.append(...verdictSegs(verdictOf(card), verdictGate(view, cm, v => view.h.onVerdict(key, v))));
     cell.append(title, ...(name ? [name] : []), meta, segs, cm);
     rvRows.set(key, cell);
@@ -1542,7 +1542,7 @@ function titleButton(view: View, text: string, s: Store, d?: Deliverable): HTMLE
 
 /**
  * 詳細表の孤立成果物 1 行（グループ最新）。カードが無いので、コメントはカードの body ではなく
- * 成果物自身の meta.comment に書く（#75）。紐付け select は工程セル、更新セルは成果物 id。
+ * 成果物自身の meta.userComment に書く（#75/#112）。紐付け select は工程セル、更新セルは成果物 id。
  */
 function orphanRow(view: View, s: Store, g: OrphanGroup): HTMLElement {
   const d = g.newest;
@@ -1631,6 +1631,13 @@ function trimArchived(s: Store, list: Deliverable[]): Deliverable[] {
     if (!archiveShown(isArchivedDeliverable(list[i]), s.delivArchiveOnly)) list.splice(i, 1);
   }
   return list;
+}
+
+/** カード行の最新版（表紙と同じ規則）。コメントの読み書きはこの 1 件だけ。 */
+function newestLinked(s: Store, card: Card): Deliverable | undefined {
+  const linked = previewFor(card, s.deliverables);
+  trimArchived(s, linked);
+  return linked[0];
 }
 
 /**
@@ -2007,14 +2014,15 @@ function commentInput(value: string, label: string, save: (text: string) => void
   return input;
 }
 
-/** コメント = カードの body。 */
-function bodyInput(view: View, card: Card, key: CardKey): HTMLInputElement {
+/** カード行のコメント = 最新版の meta.userComment。成果物が無い行だけ body に戻す。 */
+function bodyInput(view: View, card: Card, key: CardKey, d?: Deliverable): HTMLInputElement {
+  if (d) return delivCommentInput(view, d);
   return commentInput(card.body ?? '', '#' + card.id + ' のコメント', text => view.h.onComment(key, text));
 }
 
-/** 孤立成果物のコメント = 自分の meta.comment（カードが無いので保存先が違う。#75）。 */
+/** 成果物のコメント = その版の meta.userComment（#75/#112）。 */
 function delivCommentInput(view: View, d: Deliverable): HTMLInputElement {
-  return commentInput(String(d.meta?.comment ?? ''), '成果物#' + d.id + ' のコメント',
+  return commentInput(String(d.meta?.userComment ?? ''), '成果物#' + d.id + ' のコメント',
     text => view.h.onDeliverableComment(d.id, text));
 }
 
@@ -2175,6 +2183,10 @@ function showDeliverableDialog(view: View, s: Store, d: Deliverable): void {
     row.title = atText(o.createdAt);
     row.append(el('span', 'dvd-at', atText(o.createdAt)));
     if (i === 0) row.append(el('span', 'chip rv-vers', '最新'));
+    const agent = String(o.meta?.comment ?? '').trim();
+    if (agent) row.append(el('span', 'dvd-vcm dvd-acm', 'エージェント: ' + agent));
+    const user = String(o.meta?.userComment ?? '').trim();
+    if (user) row.append(el('span', 'dvd-vcm dvd-ucm', 'ユーザー: ' + user));
     row.addEventListener('click', () => { if (o.id !== d.id) showDeliverableDialog(view, s, o); });
     vbox.append(row);
   });
@@ -2195,10 +2207,8 @@ function showDeliverableDialog(view: View, s: Store, d: Deliverable): void {
   const acts = el('div', 'dvd-acts');
   acts.append(archive, deleteButton(view, d, () => dl.close()));
   box.append(dvdSection('アーカイブ', acts));
-  const comment = card?.body ?? '';
-  if (comment) box.append(el('div', 'dvd-body-text', comment));
-  // 孤立は「カードコメント」が無いので、代わりに成果物コメントをここで書けるようにする（#75）。
-  if (!card) box.append(dvdSection('コメント', delivCommentInput(view, d)));
+  // コメントは選択中の版 d の userComment（版クリックで d が切り替わるので旧版にも書ける）。
+  box.append(dvdSection('コメント', delivCommentInput(view, d)));
 
   if (!dl.open) dl.showModal();
   box.scrollTop = 0;

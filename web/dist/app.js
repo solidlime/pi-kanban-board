@@ -1856,13 +1856,13 @@ function syncReview(view2, s, cards) {
   const byId = new Map(s.deliverables.map((d) => [String(d.id), d]));
   for (const host of view2.deliv.querySelectorAll("[data-key], [data-did]")) {
     const card = host.dataset.key ? byKey.get(host.dataset.key) : void 0;
-    const d = card ? void 0 : byId.get(host.dataset.did ?? "");
+    const d = card ? newestLinked(s, card) : byId.get(host.dataset.did ?? "");
     if (!card && !d) continue;
     const v = card ? verdictOf(card) : deliverableVerdictOf(d);
     const dot = host.querySelector(".rv-dot");
     if (dot) paintDot(dot, v);
     syncSegs(host.querySelector(".rv-verdict"), v);
-    paintComment(host, card ? card.body ?? "" : String(d?.meta?.comment ?? ""));
+    paintComment(host, card && !d ? card.body ?? "" : String(d?.meta?.userComment ?? ""));
     const ver = host.querySelector(".rv-v");
     if (ver && card) ver.textContent = "v" + card.version;
   }
@@ -1876,7 +1876,7 @@ function syncReview(view2, s, cards) {
         row.textContent = VERDICTS.find((x) => x.label === v)?.text ?? "\u672A\u5224\u5B9A";
         row.className = "dvd-row dvd-vd" + (v ? " " + v : "");
       }
-      if (!card) paintComment(dvdEl, String(d.meta?.comment ?? ""));
+      paintComment(dvdEl, String(d.meta?.userComment ?? ""));
     }
   }
 }
@@ -1929,7 +1929,7 @@ function cardSortRow(s, card) {
     col: s.columns[card.columnId]?.name ?? card.columnId,
     colIndex: s.columnOrder.indexOf(card.columnId),
     verdict: verdictOf(card),
-    comment: card.body ?? "",
+    comment: rep ? String(rep.meta?.userComment ?? "") : card.body ?? "",
     updatedAt: rep ? rep.updatedAt ?? "" : card.updatedAt ?? "",
     updatedId: rep?.id ?? card.id
   };
@@ -1942,7 +1942,7 @@ function orphanSortRow(g) {
     col: "",
     colIndex: -1,
     verdict: deliverableVerdictOf(d),
-    comment: String(d.meta?.comment ?? ""),
+    comment: String(d.meta?.userComment ?? ""),
     updatedAt: d.updatedAt ?? "",
     updatedId: d.id
   };
@@ -1969,7 +1969,7 @@ function renderReviewTable(view2, s, cards, filter) {
       const key = cardKey(card.projectId, card.id);
       const tr = el3("tr", "rv-row" + (rvPicked === key ? " picked" : ""));
       tr.dataset.key = key;
-      const cm = bodyInput(view2, card, key);
+      const cm = bodyInput(view2, card, key, newestLinked(s, card));
       tr.append(
         delivCell(s, card),
         whatCell(view2, s, card),
@@ -2012,7 +2012,7 @@ function renderReviewThumbs(view2, s, cards, filter) {
     if (run) meta.append(el3("span", "chip run", run));
     meta.append(el3("span", "chip", labelValue(card, "stage:") ?? s.columns[card.columnId]?.name ?? card.columnId));
     const segs = el3("div", "rv-verdict");
-    const cm = bodyInput(view2, card, key);
+    const cm = bodyInput(view2, card, key, linked[0]);
     segs.append(...verdictSegs(verdictOf(card), verdictGate(view2, cm, (v) => view2.h.onVerdict(key, v))));
     cell.append(title, ...name ? [name] : [], meta, segs, cm);
     rvRows.set(key, cell);
@@ -2155,6 +2155,11 @@ function trimArchived(s, list) {
     if (!archiveShown(isArchivedDeliverable(list[i]), s.delivArchiveOnly)) list.splice(i, 1);
   }
   return list;
+}
+function newestLinked(s, card) {
+  const linked = previewFor(card, s.deliverables);
+  trimArchived(s, linked);
+  return linked[0];
 }
 function cardRefThumb(card) {
   const ref = (card.ref ?? "").trim();
@@ -2460,12 +2465,13 @@ function commentInput(value, label, save) {
   input.addEventListener("input", () => input.classList.remove("need-cm"));
   return input;
 }
-function bodyInput(view2, card, key) {
+function bodyInput(view2, card, key, d) {
+  if (d) return delivCommentInput(view2, d);
   return commentInput(card.body ?? "", "#" + card.id + " \u306E\u30B3\u30E1\u30F3\u30C8", (text) => view2.h.onComment(key, text));
 }
 function delivCommentInput(view2, d) {
   return commentInput(
-    String(d.meta?.comment ?? ""),
+    String(d.meta?.userComment ?? ""),
     "\u6210\u679C\u7269#" + d.id + " \u306E\u30B3\u30E1\u30F3\u30C8",
     (text) => view2.h.onDeliverableComment(d.id, text)
   );
@@ -2599,6 +2605,10 @@ function showDeliverableDialog(view2, s, d) {
     row.title = atText(o.createdAt);
     row.append(el3("span", "dvd-at", atText(o.createdAt)));
     if (i === 0) row.append(el3("span", "chip rv-vers", "\u6700\u65B0"));
+    const agent = String(o.meta?.comment ?? "").trim();
+    if (agent) row.append(el3("span", "dvd-vcm dvd-acm", "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8: " + agent));
+    const user = String(o.meta?.userComment ?? "").trim();
+    if (user) row.append(el3("span", "dvd-vcm dvd-ucm", "\u30E6\u30FC\u30B6\u30FC: " + user));
     row.addEventListener("click", () => {
       if (o.id !== d.id) showDeliverableDialog(view2, s, o);
     });
@@ -2620,9 +2630,7 @@ function showDeliverableDialog(view2, s, d) {
   const acts = el3("div", "dvd-acts");
   acts.append(archive, deleteButton(view2, d, () => dl.close()));
   box.append(dvdSection("\u30A2\u30FC\u30AB\u30A4\u30D6", acts));
-  const comment = card?.body ?? "";
-  if (comment) box.append(el3("div", "dvd-body-text", comment));
-  if (!card) box.append(dvdSection("\u30B3\u30E1\u30F3\u30C8", delivCommentInput(view2, d)));
+  box.append(dvdSection("\u30B3\u30E1\u30F3\u30C8", delivCommentInput(view2, d)));
   if (!dl.open) dl.showModal();
   box.scrollTop = 0;
 }
@@ -4355,8 +4363,8 @@ async function doDeliverableComment(deliverableId, comment) {
   const project = store.projectId;
   const d = store.deliverables.find((x) => x.id === deliverableId);
   if (!project || !d) return;
-  if (String(d.meta?.comment ?? "") === comment) return;
-  const meta = { ...d.meta ?? {}, comment };
+  if (String(d.meta?.userComment ?? "") === comment) return;
+  const meta = { ...d.meta ?? {}, userComment: comment };
   d.meta = meta;
   try {
     await updateDeliverable(project, deliverableId, { meta });

@@ -2972,6 +2972,17 @@ button.chip {
   font-weight: 600;
   border-color: var(--muted);
 }
+.dvd-ver {
+  flex-wrap: wrap;
+}
+.dvd-vcm {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .dvd-file {
   font-size: 11.5px;
   color: var(--muted);
@@ -3026,11 +3037,6 @@ button.chip {
 }
 .dvd-vd.spin {
   color: var(--actor);
-}
-.dvd-body-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--muted);
 }
 .dvd-ev {
   max-height: none;

@@ -222,6 +222,29 @@ WHERE json_extract(meta_json, '$.verdict') = 'abort'
   AND json_type(meta_json, '$.archived') IS NULL;
 `;
 
+// v9 makes the review comment per deliverable: card.body was one comment shared by every
+// version, so snapshot it into meta.userComment for linked deliverables; an orphan's
+// meta.comment was shown as the user's comment, so move it to meta.userComment and drop it.
+const V9 = `
+UPDATE deliverable
+SET meta_json = json_set(meta_json, '$.userComment', (
+  SELECT c.body FROM card c WHERE c.project_id = deliverable.project_id AND c.id = deliverable.card_id
+))
+WHERE card_id IS NOT NULL
+  AND json_extract(meta_json, '$.userComment') IS NULL
+  AND EXISTS (
+    SELECT 1 FROM card c
+    WHERE c.project_id = deliverable.project_id AND c.id = deliverable.card_id AND trim(c.body) <> ''
+  );
+
+UPDATE deliverable
+SET meta_json = json_remove(json_set(meta_json, '$.userComment', json_extract(meta_json, '$.comment')), '$.comment')
+WHERE card_id IS NULL
+  AND json_extract(meta_json, '$.userComment') IS NULL
+  AND json_type(meta_json, '$.comment') = 'text'
+  AND trim(json_extract(meta_json, '$.comment')) <> '';
+`;
+
 // v7 makes the card's verdict label the single truth: deliverables linked to a card follow it.
 // A card with no verdict label adopts the newest deliverable's meta.verdict. No version/updated_at
 // bump and no timeline event — this is a repair of divergent rows, not a user edit.
@@ -313,6 +336,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 6, name: "v6-abort-auto-archive", up: (db) => { db.exec(V6); } },
   { version: 7, name: "v7-verdict-sync", up: upV7 },
   { version: 8, name: "v8-archive-done", up: upV8 },
+  { version: 9, name: "v9-deliverable-user-comment", up: (db) => { db.exec(V9); } },
 ];
 
 export const SCHEMA_VERSION_KEY = "schema_version";

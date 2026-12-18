@@ -45,8 +45,8 @@ test("migration 8: 全アーカイブの todo/doing カードだけを done へ�
   const beforeTodo = P.getCard(db, pid, cardTodo.id);
   const eventsBefore = db.prepare("SELECT COUNT(*) AS n FROM timeline_event").get().n;
 
-  assert.deepEqual(P.migrate(db).applied, [8], "only v8 runs");
-  assert.equal(P.schemaVersion(db), 8);
+  assert.deepEqual(P.migrate(db).applied, [8, 9], "v8 and v9 run");
+  assert.equal(P.schemaVersion(db), 9);
 
   for (const c of [cardTodo, cardDoing]) {
     const after = P.getCard(db, pid, c.id);

@@ -165,7 +165,8 @@ test("サムネ表示: 1 セル = 1 カードで、判定とコメントは詳�
   assert.match(render, /if \(thumbs\) renderReviewThumbs\(view, s, cards, filter\);[\s\S]{0,60}else renderReviewTable\(view, s, cards, filter\);/, "only the visible view is built");
   assert.match(render, /cell\.append\(title, \.\.\.\(name \? \[name\] : \[\]\), meta, segs, cm\);/,
     "the file name sits between the title and the meta row");
-  assert.match(render, /const cm = bodyInput\(view, card, key\);/, "the table reads the same comment helper");
+  assert.match(render, /const cm = bodyInput\(view, card, key, linked\[0\]\);/,
+    "the thumb cell edits the newest version's userComment");
   assert.match(render, /segs\.append\(\.\.\.verdictSegs\(verdictOf\(card\), verdictGate\(view, cm, v => view\.h\.onVerdict\(key, v\)\)\)\);/, "no second copy of the verdict segments");
   assert.match(render, /if \(used\.has\(d\.id\)\) continue;/, "orphan deliverables are the ones no card previews");
   assert.match(render, /el\('div', 'rv-dim', '成果物なし'\)/);
@@ -199,7 +200,7 @@ test("中央表の描き直しを止めるのは、書きかけのコメント�
 test("Enter は1度だけ保存する: blur の二重発火も判定との競合も無い", () => {
   assert.match(render, /input\.dataset\.saved = /, "the box remembers what it already sent");
   assert.doesNotMatch(render, /commit\(\); input\.blur\(\);/, "Enter must not blur into a second commit");
-  assert.match(app, /onComment: doComment,/, "the comment handler is the chained one, not a bare doSave");
+  assert.match(app, /onComment: doComment,/, "cards without deliverables still fall back to doComment");
   assert.match(app, /function doComment\(key: CardKey, body: string\): void \{\s*void afterCardSave\(key,/, "comment saves queue behind the row's verdict save");
   assert.match(app, /afterCardSave\(key,[\s\S]{0,120}const cur = cardOf\(key\)/, "the queued task re-reads the live version");
 });
@@ -460,7 +461,7 @@ test("詳細表の末尾にも孤立成果物が 1 行（グループ最新）�
   assert.match(row, /'未紐付け'/, "the stage cell says the file has no card");
   assert.match(row, /attachSelect\(view, s, g\.all\)/, "the select rides in the stage cell");
   assert.doesNotMatch(row, /bodyInput/, "no card means no card comment box");
-  assert.match(row, /cm\.append\(cmInput\);/, "an orphan writes its own meta.comment instead (#75)");
+  assert.match(row, /cm\.append\(cmInput\);/, "an orphan writes its own meta.userComment instead (#75)");
   assert.doesNotMatch(row, /cardRefThumb/, "an orphan shows its own file, never the card's ref");
   assert.match(row, /upd\.append\(el\('span', 'cid', '#' \+ d\.id\)\)/, "the 更新 cell stands the deliverable id in for the card's");
   assert.match(row, /tr\.append\(deliv, what, stage, verdict, cm, upd\);/, "six cells, the comment one is the deliverable's own");
@@ -539,8 +540,10 @@ test("成果物ダイアログの中身: 素性・紐付け・版・履歴・判
   // 判定とコメント: カードがあればカードの判定/コメント、無ければ成果物の meta.verdict。
   assert.match(render, /vd = card \? verdictOf\(card\) : deliverableVerdictOf\(d\)/, "the verdict follows the target");
   assert.match(render, /VERDICTS\.find\(v => v\.label === vd\)\?\.text \?\? '未判定'/, "通過 / 要修正 / 確定 / 中止, or nothing yet");
-  assert.match(render, /const comment = card\?\.body \?\? '';[\s\S]{0,60}if \(comment\) box\.append\(el\('div', 'dvd-body-text', comment\)\);/, "the comment comes from the card");
-  assert.match(render, /if \(!card\) box\.append\(dvdSection\('コメント', delivCommentInput\(view, d\)\)\);/, "an orphan gets its own comment box in the dialog (#75)");
+  assert.doesNotMatch(render, /const comment = card\?\.body \?\? ''/, "card.body is no longer the dialog comment");
+  assert.match(render, /box\.append\(dvdSection\('コメント', delivCommentInput\(view, d\)\)\);/, "every dialog edits the selected version's userComment");
+  assert.match(render, /const agent = String\(o\.meta\?\.comment \?\? ''\)\.trim\(\);\s*if \(agent\) row\.append\(el\('span', 'dvd-vcm dvd-acm', 'エージェント: ' \+ agent\)\);/, "each version row shows the agent memo");
+  assert.match(render, /const user = String\(o\.meta\?\.userComment \?\? ''\)\.trim\(\);\s*if \(user\) row\.append\(el\('span', 'dvd-vcm dvd-ucm', 'ユーザー: ' \+ user\)\);/, "and the user comment");
   assert.match(css, /\.dvd\{[^}]*width:min\(760px,94vw\)/, "never wider than the phone");
 });
 
@@ -763,33 +766,35 @@ test("#74 動画サムネはポスター常時表示 + 動画アンロード", (
   assert.match(render, /open\.append\(videoThumb\(src, !oneClick\)\);/, "the detail row still asks for the still");
 });
 
-// #75: 孤立成果物のコメントはカードの body ではなく成果物自身の meta.comment。保存経路は
+// #75/#112: コメントは成果物自身の meta.userComment（版ごと）。保存経路は
 // 孤立判定と同じ PATCH /api/deliverables/:project/:id の meta マージ。
-test("#75 孤立成果物のコメントは meta.comment に保存する（孤立行と詳細モーダル）", () => {
+test("#75 孤立成果物のコメントは meta.userComment に保存する（孤立行と詳細モーダル）", () => {
   assert.match(render, /function commentInput\(value: string, label: string, save: \(text: string\) => void\): HTMLInputElement \{/,
     "one input for both targets");
   assert.match(render, /input\.addEventListener\('keydown', \(ev\) => \{ if \(ev\.key === 'Enter'\) \{ ev\.preventDefault\(\); commit\(\); \} \}\);/,
     "Enter saves");
   assert.match(render, /input\.addEventListener\('blur', commit\);/, "and so does clicking outside");
   assert.match(render, /input\.dataset\.saved = value;/, "the committed value lives on the element");
-  // カード側は従来どおり body。
-  assert.match(render, /function bodyInput\(view: View, card: Card, key: CardKey\): HTMLInputElement \{\s*return commentInput\(card\.body \?\? ''/,
-    "the card comment still writes body");
-  // 孤立側は meta.comment。
-  assert.match(render, /function delivCommentInput\(view: View, d: Deliverable\): HTMLInputElement \{[\s\S]{0,160}String\(d\.meta\?\.comment \?\? ''\)/,
-    "the shown value is meta.comment");
+  // カード行は最新版の userComment、成果物が無い行だけ body に戻す。
+  assert.match(render, /function bodyInput\(view: View, card: Card, key: CardKey, d\?: Deliverable\): HTMLInputElement \{\s*if \(d\) return delivCommentInput\(view, d\);\s*return commentInput\(card\.body \?\? ''/,
+    "cards with deliverables save userComment, cards with none fall back to body");
+  assert.match(render, /function newestLinked\(s: Store, card: Card\): Deliverable \| undefined \{[\s\S]{0,160}return linked\[0\];/,
+    "the row's newest version owns the comment");
+  // 成果物は版ごとの meta.userComment。
+  assert.match(render, /function delivCommentInput\(view: View, d: Deliverable\): HTMLInputElement \{[\s\S]{0,160}String\(d\.meta\?\.userComment \?\? ''\)/,
+    "the shown value is meta.userComment");
   assert.match(render, /text => view\.h\.onDeliverableComment\(d\.id, text\)/, "and the save goes to the deliverable handler");
   // 詳細の孤立行 + モーダル + サムネの孤立セル（#88 でサムネにも付けた）。
   assert.match(render, /const cmInput = delivCommentInput\(view, d\);[\s\S]{0,400}?const cm = el\('td'\);\s*cm\.append\(cmInput\);/, "the orphan row gets the box");
-  assert.match(render, /if \(!card\) box\.append\(dvdSection\('コメント', delivCommentInput\(view, d\)\)\);/, "so does the dialog when nothing is attached");
+  assert.match(render, /box\.append\(dvdSection\('コメント', delivCommentInput\(view, d\)\)\);/, "the dialog edits the selected version's userComment");
   assert.match(render, /verdictSegs\(deliverableVerdictOf\(d\), verdictGate\(view, cm, v => view\.h\.onDeliverableVerdict/, "the thumb cell keeps its verdict and gets the comment box too");
   assert.match(render, /rv-tc orphan[\s\S]{0,900}delivCommentInput/, "the orphan thumb has a comment box");
   // 保存は同じ deliverable PATCH に meta を丸ごと差し替えて載せる。
   assert.match(app, /onDeliverableComment: \(deliverableId, comment\) => \{ void doDeliverableComment\(deliverableId, comment\); \},/);
   assert.match(app, /async function doDeliverableComment\(deliverableId: number, comment: string\): Promise<void> \{/);
-  assert.match(app, /const meta = \{ \.\.\.\(d\.meta \?\? \{\}\), comment \};\s*d\.meta = meta;[\s\S]{0,120}?await updateDeliverable\(project, deliverableId, \{ meta \}\);/,
+  assert.match(app, /const meta = \{ \.\.\.\(d\.meta \?\? \{\}\), userComment: comment \};\s*d\.meta = meta;[\s\S]{0,120}?await updateDeliverable\(project, deliverableId, \{ meta \}\);/,
     "the same PATCH as the orphan verdict, only the key differs (optimistic write first, #111)");
-  assert.match(app, /if \(String\(d\.meta\?\.comment \?\? ''\) === comment\) return;/, "an unchanged value does not bump the version");
+  assert.match(app, /if \(String\(d\.meta\?\.userComment \?\? ''\) === comment\) return;/, "an unchanged value does not bump the version");
 });
 
 // #76: 判定を押す（とその SSE エコーが返る）たびに成果物ビュー全体を作り直すと、サムネがちらつき、
@@ -809,7 +814,7 @@ test("#76 安いキーは判定とコメントを含めない（判定フィル�
     "the card verdict is one of the labels: it is stripped out");
   assert.match(key, /withVerdict \? verdictOf\(c\) : ''/, "only a verdict filter puts it back (rows enter and leave)");
   assert.match(key, /withVerdict \? String\(d\.meta\?\.verdict \?\? ''\) : ''/, "same for the orphan's own meta.verdict");
-  assert.doesNotMatch(key, /\.body|meta\?\.comment/, "comments never rebuild the grid — they are synced in place");
+  assert.doesNotMatch(key, /\.body|meta\?\.comment|meta\?\.userComment/, "comments never rebuild the grid — they are synced in place");
 });
 
 test("#76 同じ安いキーなら組み直さず、セグメント・点・件数・入力だけを同期する", () => {
@@ -1022,7 +1027,7 @@ test("#111 コメントを書いてすぐ判定を押しても、欄が消され
   // 同じクリックの verdictGate が空と誤認して「コメントを書いてから」になる。
   assert.match(app, /cur\.card\.body = body;\s*await doSave\(key, \{ body \}\);/,
     "doComment writes the store before the request so the pending render keeps the text");
-  assert.match(app, /const meta = \{ \.\.\.\(d\.meta \?\? \{\}\), comment \};\s*d\.meta = meta;/,
+  assert.match(app, /const meta = \{ \.\.\.\(d\.meta \?\? \{\}\), userComment: comment \};\s*d\.meta = meta;/,
     "doDeliverableComment writes meta before the request (verdict PATCH carries it too)");
 });
 
