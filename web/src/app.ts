@@ -161,7 +161,7 @@ function scheduleDelete(key: CardKey, card: Card, delay: number): void {
 let boardReload: ReturnType<typeof setTimeout> | undefined;
 function loadBoardSoon(): void {
   if (boardReload) clearTimeout(boardReload);
-  boardReload = setTimeout(() => { boardReload = undefined; void loadBoard(); }, 50);
+  boardReload = setTimeout(() => { boardReload = undefined; void loadBoard(true); }, 50);
 }
 
 function undoDelete(key: CardKey): void {
@@ -215,12 +215,11 @@ async function loadMeta(): Promise<void> {
   render();
 }
 
-async function loadBoard(): Promise<void> {
+async function loadBoard(quiet = false): Promise<void> {
   const project = store.projectId;
   if (!project) return;
   const seq = ++boardSeq;
-  store.loading = true;
-  render();
+  if (!quiet) { store.loading = true; render(); }
   try {
     // Board + deliverables + history travel together: the side panel and the card badges must
     // describe the same snapshot, so they are fetched under one sequence guard.
@@ -244,7 +243,7 @@ async function loadBoard(): Promise<void> {
     if (seq !== boardSeq) return;
     store.error = describe(e);
   } finally {
-    if (seq === boardSeq) { store.loading = false; render(); }
+    if (seq === boardSeq) { if (!quiet) store.loading = false; render(); }
   }
 }
 
@@ -1125,7 +1124,7 @@ async function boot(): Promise<void> {
 
 void boot();
 
-setInterval(() => { if (!document.hidden) void loadBoard(); }, POLL_MS);
+setInterval(() => { if (!document.hidden) void loadBoard(true); }, POLL_MS);
 // The loop countdown ticks faster than the poll, and only its own text changes: no re-fetch.
 setInterval(() => {
   if (document.hidden || !store.loop) return;
@@ -1133,6 +1132,6 @@ setInterval(() => {
 }, 1000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  void loadBoard();
+  void loadBoard(true);
 });
-window.addEventListener('focus', () => { void loadBoard(); });
+window.addEventListener('focus', () => { void loadBoard(true); });

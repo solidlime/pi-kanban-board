@@ -2246,7 +2246,6 @@ function playPoster(wrap, src) {
   vid.autoplay = true;
   vid.playsInline = true;
   vid.addEventListener("click", (e) => e.stopPropagation());
-  vid.addEventListener("ended", () => vid.replaceWith(posterImg(url)), { once: true });
   still.replaceWith(vid);
   void vid.play().catch(() => {
   });
@@ -4016,7 +4015,7 @@ function loadBoardSoon() {
   if (boardReload) clearTimeout(boardReload);
   boardReload = setTimeout(() => {
     boardReload = void 0;
-    void loadBoard();
+    void loadBoard(true);
   }, 50);
 }
 function undoDelete(key) {
@@ -4060,12 +4059,14 @@ async function loadMeta() {
   }
   render();
 }
-async function loadBoard() {
+async function loadBoard(quiet = false) {
   const project = store.projectId;
   if (!project) return;
   const seq = ++boardSeq;
-  store.loading = true;
-  render();
+  if (!quiet) {
+    store.loading = true;
+    render();
+  }
   try {
     const [snap, del, tl] = await Promise.all([
       getBoard(project),
@@ -4088,7 +4089,7 @@ async function loadBoard() {
     store.error = describe(e);
   } finally {
     if (seq === boardSeq) {
-      store.loading = false;
+      if (!quiet) store.loading = false;
       render();
     }
   }
@@ -5023,7 +5024,7 @@ async function boot() {
 }
 void boot();
 setInterval(() => {
-  if (!document.hidden) void loadBoard();
+  if (!document.hidden) void loadBoard(true);
 }, POLL_MS);
 setInterval(() => {
   if (document.hidden || !store.loop) return;
@@ -5031,8 +5032,8 @@ setInterval(() => {
 }, 1e3);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
-  void loadBoard();
+  void loadBoard(true);
 });
 window.addEventListener("focus", () => {
-  void loadBoard();
+  void loadBoard(true);
 });

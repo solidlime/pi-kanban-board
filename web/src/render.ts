@@ -1733,7 +1733,7 @@ function shootPoster(vid: HTMLVideoElement, src: string): void {
   }
 }
 
-/** ポスターを押したらキャッシュから即再生し、'ended' でポスターへ戻す（毎回同じ絵から始める）。 */
+/** ポスターを押したらキャッシュから即再生し、終了後も最終フレームのまま残す（開いた動画はひらきっぱなし）。 */
 function playPoster(wrap: HTMLElement, src: string): void {
   const still = wrap.querySelector('.rv-poster');
   const url = POSTERS.get(src);
@@ -1744,7 +1744,6 @@ function playPoster(wrap: HTMLElement, src: string): void {
   vid.autoplay = true;
   vid.playsInline = true;
   vid.addEventListener('click', e => e.stopPropagation());
-  vid.addEventListener('ended', () => vid.replaceWith(posterImg(url)), { once: true });
   still.replaceWith(vid);
   void vid.play().catch(() => {}); // 自動再生を断られても controls から再生できる
 }

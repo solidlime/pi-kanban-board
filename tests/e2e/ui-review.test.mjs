@@ -106,10 +106,26 @@ test("モバイル ≤900px: 判定セグメントは 36px のタップ高さで
   const from = css.indexOf('@media (max-width:900px)');
   const block = css.slice(from, css.indexOf('@media (max-width:600px)', from));
   assert.ok(from > 0 && block.length > 0, "900px のブロックがある");
-  assert.match(block, /\.rv-seg\{[^}]*min-height:36px/, "判定は指で押す: 36px");
+  assert.match(block, /\.rv-seg\{[^}]*min-height:30px/, "判定セグメントは 30px に詰める");
+  assert.match(block, /\.rv-seg\{[^}]*font-size:12px/, "判定セグメントは 12px");
   assert.match(block, /\.rv-seg\{[^}]*white-space:nowrap/, "要修正 が 2 行に割れない");
+  assert.match(block, /\.rv-bar\{gap:3px 5px;padding:5px 8px\}/, "rv-bar の余白を詰める");
+  assert.match(block, /\.rv-bar input\.rv-q\{min-height:32px;padding:3px 8px\}/, "検索欄を詰める（特異度を汎用 input に合わせる）");
   assert.match(block, /\.rv-h\{flex-wrap:wrap\}/, "左ペインの見出しは折り返す");
   assert.match(block, /\.rv-n\{[^}]*flex-basis:100%/, "件数は次の行に落として読み切る");
+});
+
+test("ポーリング等の背景ロードは quiet でヘッダーのスピナーを出さない", () => {
+  assert.match(app, /async function loadBoard\(quiet = false\): Promise<void> \{/);
+  assert.match(app, /if \(!quiet\) \{ store\.loading = true; render\(\); \}/);
+  assert.match(app, /if \(seq === boardSeq\) \{ if \(!quiet\) store\.loading = false; render\(\); \}/);
+  assert.match(app, /setInterval\(\(\) => \{ if \(!document\.hidden\) void loadBoard\(true\); \}, POLL_MS\);/,
+    "polling is a background load");
+  assert.match(app, /addEventListener\('visibilitychange', \(\) => \{[\s\S]{0,80}void loadBoard\(true\);/);
+  assert.match(app, /addEventListener\('focus', \(\) => \{ void loadBoard\(true\); \}\);/);
+  assert.match(app, /boardReload = setTimeout\(\(\) => \{ boardReload = undefined; void loadBoard\(true\); \}, 50\);/,
+    "SSE-triggered reload is background too");
+  assert.match(app, /await loadBoard\(\);/, "user actions still show the spinner");
 });
 
 test("モバイル ≤900px: 詳細表は行を積んで横に溢れない（判定 3 つは幅いっぱいに押せる）", () => {
@@ -714,7 +730,7 @@ test("#73 並び順ボタンは rv-seg ピル（押下・表示語・保存は�
   assert.doesNotMatch(render, /delivSort\.classList\.add\('on'\)/, "no verdict selection colour");
   assert.match(css, /\.rv-seg\{[^}]*border-radius:999px/, "the shape it borrows");
   assert.match(css, /\.rv-seg\{[^}]*var\(--line\)/, "and the border, so the heights match the neighbours");
-  assert.match(css, /\.rv-seg\{min-height:36px;padding:0 10px;font-size:13px;white-space:nowrap\}/, "the 36px touch rule now applies to it too");
+  assert.match(css, /\.rv-seg\{min-height:30px;padding:0 8px;font-size:12px;white-space:nowrap\}/, "the compact mobile pill rule applies to it too");
 });
 
 // #98: 詳細表の列見出しクリックで列ソート。aria-sort と ▲/▼ を見出しに出し、全行（カード+孤立）が対象。
@@ -757,9 +773,9 @@ test("#74 動画サムネはポスター常時表示 + 動画アンロード", (
   assert.match(shoot, /POSTERS\.set\(src, url\);/, "the poster is cached for the next paint");
   assert.match(shoot, /vid\.replaceWith\(posterImg\(url\)\);/, "and the video element leaves the DOM (unloaded)");
   assert.match(shoot, /catch \{\s*\/\* 描けない/, "a capture failure keeps the video (no broken thumb)");
-  // ポスターを押したら即再生、終わったらポスターへ。
+  // ポスターを押したら即再生、終わっても最終フレームのまま残す（開いた動画はひらきっぱなし）。
   assert.match(play, /vid\.autoplay = true;/, "one click starts it");
-  assert.match(play, /vid\.addEventListener\('ended', \(\) => vid\.replaceWith\(posterImg\(url\)\), \{ once: true \}\);/, "and it goes back to the still when it ends");
+  assert.doesNotMatch(play, /'ended'/, "ended must not swap the video back to the poster");
   assert.match(play, /still\.replaceWith\(vid\);/, "the poster is swapped out, not stacked");
   // 詳細側はポスターでも 1 クリックでビューア（capture の click はラッパーの外側）。
   assert.match(render, /oneClick \? 'click' : video \? 'dblclick' : 'click'/, "dblclick = viewer stays as it was");

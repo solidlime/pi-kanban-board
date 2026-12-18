@@ -575,11 +575,17 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
   .d-foot{flex-wrap:wrap}
   .d-foot select{max-width:45vw}
   .p-add button{min-height:34px}
-  .rv-bar .p-add input{width:auto;min-width:0;min-height:34px}
+  .rv-bar .p-add input{width:auto;min-width:0;min-height:30px}
   .v-open{min-height:32px}
-  /* 判定セグメントと並び順ボタンは指で押す面なので 44px。要修正 が 2 行に割れないよう nowrap。 */
-  .rv-seg{min-height:36px;padding:0 10px;font-size:13px;white-space:nowrap}
-  .rv-arch{min-height:32px;padding:0 10px;font-size:12px;white-space:nowrap}
+  /* 判定セグメントと並び順ボタンは指で押す面。要修正 が 2 行に割れないよう nowrap。 */
+  .rv-bar{gap:3px 5px;padding:5px 8px}
+  /* 汎用 input(min-height:38px) に負けないよう特異度をそろえて後置。文字は 16px のまま。 */
+  .rv-bar input.rv-q{min-height:32px;padding:3px 8px}
+  .rv-seg{min-height:30px;padding:0 8px;font-size:12px;white-space:nowrap}
+  .rv-arch{min-height:28px;padding:0 8px;font-size:11px;white-space:nowrap}
+  .rv-tw-wrap{gap:4px}
+  .rv-tw-v{font-size:10px}
+  .rv-tw{width:90px}
   .side-tab{min-height:36px;padding:0 10px}
   /* 左ペインの見出しは折り返す: 件数（通過 / 要修正 / 確定）は次の行に落として読み切る。 */
   .rv-h{flex-wrap:wrap}

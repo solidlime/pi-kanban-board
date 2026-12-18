@@ -269,7 +269,7 @@ test("ヘッダーの入力は 16px のまま（iOS の focus ズームを避け
   assert.match(block, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select,textarea\{font-size:16px;min-height:38px\}/);
   // 高さだけ 32px に落とす。font-size は書かない（汎用規則の 16px を継承させる）。
   assert.match(block, /\.top input:not\(\[type=checkbox\]\):not\(\[type=radio\]\)\{min-height:32px;padding:3px 8px\}/);
-  assert.match(block, /\.rv-bar \.p-add input\{width:auto;min-width:0;min-height:34px\}/,
+  assert.match(block, /\.rv-bar \.p-add input\{width:auto;min-width:0;min-height:30px\}/,
     "the 170px fixed width in .rv-bar .p-add input pushes the toolbar past 390px");
 });
 
