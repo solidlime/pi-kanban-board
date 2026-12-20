@@ -2315,6 +2315,8 @@ button.chip {
   border-bottom: 1px solid var(--line);
 }
 .v-cap {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;

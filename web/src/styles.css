@@ -506,7 +506,8 @@ button.chip{font:inherit;line-height:1.7} /* the deliverable ref is a button now
 .viewer{width:min(1100px,94vw);max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);display:flex;flex-direction:column;overflow:hidden;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--sunken);color:var(--fg);position:fixed;inset:0;margin:auto}
 .viewer::backdrop{background:rgba(4,7,16,.8)}
 .v-h{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
-.v-cap{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* flex:1 1 auto: 件数が 1 件でカウンタが隠れるときも、右端の ⌘/↗/✕ が右に寄るように。 */
+.v-cap{flex:1 1 auto;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .v-count{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 /* 閉じるボタンの隣のアイコン。flex:0 0 auto: cap gets the ellipsis, this link must not.
    .ic の margin-left:auto は :first-of-type 由来なので、ここで打ち消して ✕ の左に並べる。 */
