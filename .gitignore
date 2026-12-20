@@ -14,3 +14,6 @@ scripts/.tmp*
 
 # ローカル索引（pi-lens / codegraph）
 .codegraph/
+
+# 検証用の動画・画像（成果物の ref が実パスを指すので作業ツリーには残る）
+test-videos/
