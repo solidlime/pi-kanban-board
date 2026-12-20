@@ -164,11 +164,13 @@ export function mountViewer(root: HTMLElement): ViewerView {
   closeBtn.textContent = '×';
   closeBtn.title = '閉じる';
   // count carries margin-left:auto, so it is what pushes this link (and the ✕) to the right.
-  const openLink = el('a', 'v-open');
-  openLink.textContent = '↗ 別タブで開く';
+  // 閉じるボタンの隣にアイコンだけ置く（文字だとヘッダの幅を食う）。名前は title と aria-label に残す。
+  const openLink = el('a', 'ic v-open');
+  openLink.textContent = '↗';
   openLink.target = '_blank';
   openLink.rel = 'noopener noreferrer';
   openLink.title = '新しいタブで開く';
+  openLink.setAttribute('aria-label', '新しいタブで開く');
   // 前/次: キーの ←/→ と同じ show() を呼ぶ。1 件のときはカウンタと同じく下ろす。
   const prevBtn = el('button', 'ic');
   prevBtn.type = 'button';

@@ -559,11 +559,12 @@ function mountViewer(root2) {
   closeBtn.type = "button";
   closeBtn.textContent = "\xD7";
   closeBtn.title = "\u9589\u3058\u308B";
-  const openLink = el("a", "v-open");
-  openLink.textContent = "\u2197 \u5225\u30BF\u30D6\u3067\u958B\u304F";
+  const openLink = el("a", "ic v-open");
+  openLink.textContent = "\u2197";
   openLink.target = "_blank";
   openLink.rel = "noopener noreferrer";
   openLink.title = "\u65B0\u3057\u3044\u30BF\u30D6\u3067\u958B\u304F";
+  openLink.setAttribute("aria-label", "\u65B0\u3057\u3044\u30BF\u30D6\u3067\u958B\u304F");
   const prevBtn = el("button", "ic");
   prevBtn.type = "button";
   prevBtn.textContent = "\u2039";

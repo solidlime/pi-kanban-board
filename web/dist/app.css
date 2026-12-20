@@ -2326,14 +2326,11 @@ button.chip {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.v-open {
-  display: flex;
-  align-items: center;
+.v-h .v-open {
+  margin-left: 0;
   flex: 0 0 auto;
-  font-size: 12px;
-  color: var(--accent);
+  color: var(--muted);
   text-decoration: none;
-  white-space: nowrap;
 }
 .v-body {
   display: flex;
@@ -2555,9 +2552,6 @@ button.chip {
     width: auto;
     min-width: 0;
     min-height: 30px;
-  }
-  .v-open {
-    min-height: 32px;
   }
   .rv-bar {
     gap: 3px 5px;
