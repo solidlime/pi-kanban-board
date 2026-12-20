@@ -6,7 +6,7 @@ import type {
 } from '../../src/shared/dto.js';
 import type { TimelineEvent } from '../../src/shared/events.js';
 import { cardRefFileSrc, deliverableFileSrc, deliverableViewSrc, type LoopInfo } from './api.js';
-import { deliverableItems, kindOf, meanLuma, mediaBox, posterCandidates, sharedViewer } from './viewer.js';
+import { deliverableItems, kindOf, meanLuma, mediaBox, posterCandidates, sharedViewer, stopMedia } from './viewer.js';
 import {
   acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed, staleDays,
   isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf, delivMatches,
@@ -2114,6 +2114,8 @@ function deliverableDialog(): HTMLDialogElement {
   // Esc と背景クリックは既存の viewer / detail に揃える。
   dl.addEventListener('cancel', ev => { ev.preventDefault(); dl.close(); });
   dl.addEventListener('click', ev => { if (ev.target === dl) dl.close(); });
+  // 閉じたら中の動画を止める（外すだけだと音が残る）。
+  dl.addEventListener('close', () => stopMedia(dl));
   document.body.append(dl);
   return dl;
 }
@@ -2161,6 +2163,7 @@ function showDeliverableDialog(view: View, s: Store, d: Deliverable): void {
   const dl = deliverableDlg();
   dl.dataset.did = String(d.id);
   const box = dl.querySelector('.dvd-body') as HTMLElement;
+  stopMedia(box);
   box.textContent = '';
   const close = el('button', 'dvd-x', '×');
   close.type = 'button';

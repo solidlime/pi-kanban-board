@@ -339,7 +339,7 @@ test("画像サムネは loading=lazy / decoding=async", () => {
 // #53: previewable deliverables all get a thumbnail. md/html/pdf shrink a page into the cell; the
 // real URL sits in data-src so the first paint reads nothing (#51).
 test("md / html / pdf のサムネは縮小 iframe で、初期表示では読まない", () => {
-  assert.match(render, /import \{ deliverableItems, kindOf, meanLuma, mediaBox, posterCandidates, sharedViewer \} from '\.\/viewer\.js';/,
+  assert.match(render, /import \{ deliverableItems, kindOf, meanLuma, mediaBox, posterCandidates, sharedViewer, stopMedia \} from '\.\/viewer\.js';/,
     "kind judgement comes from the viewer, not a third table");
   const fn = render.match(/function embedThumb\([\s\S]*?\n\}/);
   assert.ok(fn, "embedThumb が render.ts に無い");

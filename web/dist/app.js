@@ -549,6 +549,13 @@ function mediaBox(item, autoplay = true) {
   if (kind === "markdown") fr.setAttribute("sandbox", "");
   return fr;
 }
+function stopMedia(root2) {
+  for (const m of root2.querySelectorAll("video,audio")) {
+    m.pause();
+    m.removeAttribute("src");
+    m.load();
+  }
+}
 function mountViewer(root2) {
   const dlg = el("dialog", "viewer");
   dlg.tabIndex = -1;
@@ -585,6 +592,7 @@ function mountViewer(root2) {
     if (!list.length) return;
     at = (i + list.length) % list.length;
     const item = list[at];
+    stopMedia(body);
     body.replaceChildren(mediaBox(item));
     dlg.classList.toggle("compact", kindOf(item.name, item.mime) === "other");
     cap.textContent = item.title;
@@ -594,6 +602,7 @@ function mountViewer(root2) {
     openLink.href = openHref(item);
   }
   function reset() {
+    stopMedia(body);
     list = [];
     body.replaceChildren();
     cap.textContent = "";
@@ -607,6 +616,7 @@ function mountViewer(root2) {
   function open(items, index) {
     if (!items.length) return;
     list = items;
+    for (const d of document.querySelectorAll("dialog[open]")) if (d !== dlg) stopMedia(d);
     show(index);
     if (!dlg.open) dlg.showModal();
     dlg.focus();
@@ -2546,6 +2556,7 @@ function deliverableDialog() {
   dl.addEventListener("click", (ev) => {
     if (ev.target === dl) dl.close();
   });
+  dl.addEventListener("close", () => stopMedia(dl));
   document.body.append(dl);
   return dl;
 }
@@ -2581,6 +2592,7 @@ function showDeliverableDialog(view2, s, d) {
   const dl = deliverableDlg();
   dl.dataset.did = String(d.id);
   const box = dl.querySelector(".dvd-body");
+  stopMedia(box);
   box.textContent = "";
   const close = el3("button", "dvd-x", "\xD7");
   close.type = "button";

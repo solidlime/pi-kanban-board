@@ -150,6 +150,16 @@ export function mediaBox(item: ViewerItem, autoplay = true): HTMLElement {
   return fr;
 }
 
+/** 止める: pause だけでは足りない（src を外して load し、復元は次に組み直す側でやる）。
+ *  DOM から外しても、要素が生きている限り再生は続く（音だけ残る）。 */
+export function stopMedia(root: ParentNode): void {
+  for (const m of root.querySelectorAll<HTMLMediaElement>('video,audio')) {
+    m.pause();
+    m.removeAttribute('src');
+    m.load();
+  }
+}
+
 export function mountViewer(root: HTMLElement): ViewerView {
   const dlg = el('dialog', 'viewer');
   // The dialog itself takes focus when it holds no form control (an image has none), which is what
@@ -194,7 +204,9 @@ export function mountViewer(root: HTMLElement): ViewerView {
     if (!list.length) return;
     at = (i + list.length) % list.length;
     const item = list[at] as ViewerItem;
-    // replaceChildren, not a hidden box: a detached <video> stops, a hidden one keeps playing.
+    // replaceChildren, not a hidden box: a hidden one keeps playing. The old element is stopped first
+    // because a detached <video> still keeps playing if something holds it.
+    stopMedia(body);
     body.replaceChildren(mediaBox(item));
     // 畳んだ帯のときだけ高さの予算を外す（画像・動画の見た目は変えない）。
     dlg.classList.toggle('compact', kindOf(item.name, item.mime) === 'other');
@@ -206,6 +218,7 @@ export function mountViewer(root: HTMLElement): ViewerView {
   }
 
   function reset() {
+    stopMedia(body);
     list = [];
     body.replaceChildren();
     cap.textContent = '';
@@ -221,6 +234,8 @@ export function mountViewer(root: HTMLElement): ViewerView {
   function open(items: readonly ViewerItem[], index: number) {
     if (!items.length) return;
     list = items;
+    // プレビューが始まったら、後ろのモーダルの動画は止める（同時に 2 本鳴らさない）。
+    for (const d of document.querySelectorAll('dialog[open]')) if (d !== dlg) stopMedia(d);
     show(index);
     if (!dlg.open) dlg.showModal();
     dlg.focus();
