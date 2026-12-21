@@ -122,3 +122,15 @@ test("a quiet tick is state, not an event: an empty board writes no loop.tick ro
   assert.equal(moved.moved?.title, "now ready");
   assert.equal(ticks(), before + 1, "a tick that moved a card is still an event");
 });
+
+
+test("session buckets: a DOING card in another session does not stop the tick's candidate", (t) => {
+  const db = freshDb(t);
+  R.createProject(db, { slug: "p" });
+  R.createCard(db, { projectId: "p", columnId: "doing", title: "other", sessionId: "other-session" });
+  R.createCard(db, { projectId: "p", columnId: "todo", title: "mine", sessionId: "my-session" });
+  R.saveLoop(db, L.startLoop(L.initialLoopState("p", at(0)), at(0)));
+  const result = tickProject(db, "p", at(1));
+  assert.equal(result.moved?.title, "mine");
+  assert.equal(result.moved?.columnId, "doing");
+});

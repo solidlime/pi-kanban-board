@@ -2411,7 +2411,7 @@ function renderOverview(view: View, s: Store): void {
   view.overview.hidden = !s.overview;
   if (!s.overview) { view.overviewSig = ''; return; }
   const sig = s.overviewRows
-    .map(r => `${r.projectId}:${r.loop}:${r.counts.total}:${r.counts.blocked}:${r.counts.wipOver}:${r.columns.map(c => `${c.id}=${c.count}/${c.wipLimit ?? '-'}`).join(',')}:${(r.doingCards ?? []).map(c => `${c.id}:${c.movedAt}:${c.createdAt}:${c.title}`).join(',')}`)
+    .map(r => `${r.projectId}:${r.loop}:${r.counts.total}:${r.counts.blocked}:${r.counts.wipOver}:${r.columns.map(c => `${c.id}=${c.count}/${c.wipLimit ?? '-'}${c.wipOver ? '!' : ''}`).join(',')}:${(r.doingCards ?? []).map(c => `${c.id}:${c.movedAt}:${c.createdAt}:${c.title}`).join(',')}`)
     .join('|');
   if (view.overviewSig === sig) return;
   view.overviewSig = sig;
@@ -2456,9 +2456,9 @@ function renderOverview(view: View, s: Store): void {
     for (const c of row.columns) {
       const chip = el('span', 'ov-col');
       chip.append(el('span', 'ov-col-n', c.name));
-      const over = c.wipLimit !== null && c.count > c.wipLimit;
-      chip.append(el('span', 'ov-col-c', c.wipLimit !== null ? `${c.count}/${c.wipLimit}` : String(c.count)));
-      if (over) chip.classList.add('over');
+      chip.append(el('span', 'ov-col-c', String(c.count)));
+      chip.title = c.wipLimit !== null ? `セッションごとに最大 ${c.wipLimit} 件` : '';
+      if (c.wipOver) chip.classList.add('over');
       if (c.kind === 'done') chip.classList.add('done');
       cols.append(chip);
     }
@@ -2726,13 +2726,17 @@ export function renderView(view: View, s: Store): void {
     cv.name.textContent = col.name;
     cv.el.dataset.wip = col.wipLimit === null ? '' : String(col.wipLimit);
     const n = cardsInColumn(s, id).length;
-    cv.count.textContent = col.wipLimit !== null ? `${n}/${col.wipLimit}` : String(n);
-    const over = col.wipLimit !== null && n > col.wipLimit;
-    const at = col.wipLimit !== null && n >= col.wipLimit;
+    const buckets = new Map<string, number>();
+    for (const c of cardsInColumn(s, id)) {
+      const key = c.sessionId ?? '';
+      buckets.set(key, (buckets.get(key) ?? 0) + 1);
+    }
+    const maxBucket = n === 0 ? 0 : Math.max(...buckets.values());
+    cv.count.textContent = String(n);
+    const over = col.wipLimit !== null && maxBucket > col.wipLimit;
     cv.el.classList.toggle('over-wip', over);
-    cv.el.classList.toggle('at-wip', at && !over);
-    cv.count.title = at
-      ? (over ? `WIP上限超過 (${col.wipLimit})` : `WIP満杯 (${col.wipLimit}) — これ以上入れられない`)
+    cv.count.title = col.wipLimit !== null
+      ? `セッションごとに最大 ${col.wipLimit} 件${over ? ' (超過)' : ''}`
       : '';
     colEls.push(cv.el);
   }

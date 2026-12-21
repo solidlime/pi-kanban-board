@@ -103,7 +103,7 @@ export interface OverviewCard { id: EntityId; title: string; movedAt: string; cr
 export interface OverviewRow {
   projectId: ProjectId; name: string;
   loop: LoopStatus;
-  columns: { id: string; name: string; kind: ColumnKind; count: number; wipLimit: number | null }[];
+  columns: { id: string; name: string; kind: ColumnKind; count: number; wipLimit: number | null; wipOver: boolean }[];
   counts: { total: number; open: number; done: number; ready: number; blocked: number; overdue: number; stale: number; wipOver: number };
   /** DOING 列のカード（全体タブの停滞バッジを描画時に判定する材料）。 */
   doingCards: OverviewCard[];

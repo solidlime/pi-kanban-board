@@ -44,7 +44,12 @@ export function tickProject(db: Db, projectId: ProjectId, now = new Date().toISO
   });
   // Display only: moveCard is the one that decides, inside its own transaction. The catch is for
   // the race this read cannot close — the loser of two ticks reports "nothing moved", not a torn tick.
-  const occupied = doing !== undefined && snapshot.cards.some(c => c.columnId === doing.id);
+  // Occupancy is per session bucket: another session's DOING card does not block this candidate.
+  const bucket = result.nextCardId === null
+    ? null
+    : (snapshot.cards.find(c => c.id === result.nextCardId)?.sessionId ?? null);
+  const occupied = doing !== undefined && result.nextCardId !== null
+    && snapshot.cards.some(c => c.columnId === doing.id && (c.sessionId ?? null) === bucket);
   let moved: Card | null = null;
   if (result.nextCardId !== null && doing !== undefined && !occupied) {
     try {

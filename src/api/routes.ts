@@ -1289,11 +1289,21 @@ function getOverview(ctx: Ctx): void {
     return {
       projectId: project.projectId,
       name: project.name,
-      columns: snapshot.columns.map(c => ({
-        id: c.id, name: c.name, kind: c.kind,
-        count: cards.filter(card => card.columnId === c.id).length,
-        wipLimit: c.wipLimit ?? null,
-      })),
+      columns: snapshot.columns.map(c => {
+        const inCol = cards.filter(card => card.columnId === c.id);
+        const buckets = new Map<string | null, number>();
+        for (const card of inCol) {
+          const key = card.sessionId ?? null;
+          buckets.set(key, (buckets.get(key) ?? 0) + 1);
+        }
+        const maxBucket = Math.max(0, ...buckets.values());
+        return {
+          id: c.id, name: c.name, kind: c.kind,
+          count: inCol.length,
+          wipLimit: c.wipLimit ?? null,
+          wipOver: c.wipLimit != null && maxBucket > c.wipLimit,
+        };
+      }),
       loop: getLoop(db, project.projectId).status,
       counts: {
         total: cards.length,
@@ -1303,8 +1313,16 @@ function getOverview(ctx: Ctx): void {
         blocked: open.filter(c => openBlockersOf(deps, c.id, isDone).length > 0 || Boolean(c.blockedReason)).length,
         overdue: open.filter(c => c.due !== null && c.due !== undefined && c.due !== "" && c.due < today).length,
         stale: staleDoingCount(snapshot.columns, cards),
-        wipOver: snapshot.columns.filter(c => c.wipLimit != null
-          && cards.filter(card => card.columnId === c.id).length > c.wipLimit).length,
+        wipOver: snapshot.columns.filter(c => {
+          if (c.wipLimit == null) return false;
+          const buckets = new Map<string | null, number>();
+          for (const card of cards) {
+            if (card.columnId !== c.id) continue;
+            const key = card.sessionId ?? null;
+            buckets.set(key, (buckets.get(key) ?? 0) + 1);
+          }
+          return Math.max(0, ...buckets.values()) > c.wipLimit;
+        }).length,
       },
       doingCards: cards.filter(c => doingCols.has(c.columnId))
         .map(c => ({ id: c.id, title: c.title, movedAt: c.movedAt, createdAt: c.createdAt })),

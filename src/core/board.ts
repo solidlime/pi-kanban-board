@@ -92,10 +92,15 @@ export function nextCardId(state: BoardState): EntityId {
 
 export interface WipStatus { columnId: string; limit: number | null; count: number; full: boolean; remaining: number | null }
 
-/** Current occupancy of a column. `excludeCardId` drops a card already sitting there. */
-export function wipStatus(state: BoardState, columnId: string, opts: { excludeCardId?: EntityId } = {}): WipStatus {
+/** Current occupancy of one session bucket in a column (null = the unassigned bucket).
+ *  `excludeCardId` drops a card already sitting there. */
+export function wipStatus(
+  state: BoardState, columnId: string, opts: { excludeCardId?: EntityId; sessionId?: string | null } = {},
+): WipStatus {
   const col = columnOf(state, columnId);
-  const count = state.cards.filter(c => c.columnId === columnId && c.id !== opts.excludeCardId).length;
+  const sessionId = opts.sessionId ?? null;
+  const count = state.cards.filter(c => c.columnId === columnId && c.id !== opts.excludeCardId
+    && (c.sessionId ?? null) === sessionId).length;
   const limit = col.wipLimit ?? null;
   return { columnId, limit, count, full: limit !== null && count >= limit, remaining: limit === null ? null : Math.max(0, limit - count) };
 }
@@ -104,7 +109,9 @@ export function wipStatus(state: BoardState, columnId: string, opts: { excludeCa
  * Non-throwing WIP probe: `null` when one more card may enter, else the `WIP_LIMIT` error.
  * Use it for pre-flight checks; the board operations below already enforce it.
  */
-export function wipError(state: BoardState, columnId: string, opts: { excludeCardId?: EntityId } = {}): DomainError | null {
+export function wipError(
+  state: BoardState, columnId: string, opts: { excludeCardId?: EntityId; sessionId?: string | null } = {},
+): DomainError | null {
   const status = wipStatus(state, columnId, opts);
   if (status.limit === null || status.count < status.limit) return null;
   const col = columnOf(state, columnId);
@@ -113,7 +120,9 @@ export function wipError(state: BoardState, columnId: string, opts: { excludeCar
   });
 }
 
-export function assertWip(state: BoardState, columnId: string, opts: { excludeCardId?: EntityId } = {}): void {
+export function assertWip(
+  state: BoardState, columnId: string, opts: { excludeCardId?: EntityId; sessionId?: string | null } = {},
+): void {
   const err = wipError(state, columnId, opts);
   if (err) throw err;
 }
@@ -129,7 +138,7 @@ export interface AddCardRequest extends CreateCardInput {
 export function addCard(state: BoardState, req: AddCardRequest, ctx: ChangeContext = {}): BoardChange<Card> {
   const columnId = req.columnId ?? defaultColumnId(state);
   const target = columnOf(state, columnId);
-  assertWip(state, target.id);
+  assertWip(state, target.id, { sessionId: req.sessionId ?? null });
   const id = req.id ?? ctx.allocateId?.(state.project.projectId) ?? nextCardId(state);
   if (state.cards.some(c => c.id === id)) throw domainError("CONFLICT", `card #${id} already exists`, { id });
   const card = buildCard(state.project.projectId, id, target.id, req, { now: ctx.now });
@@ -156,7 +165,7 @@ export function moveCardIn(state: BoardState, id: EntityId, columnId: string, op
   assertCardVersion(card, opts.version);
   const target = columnOf(state, columnId);
   if (target.id === card.columnId) return { state, value: card, events: [] };
-  assertWip(state, target.id, { excludeCardId: card.id });
+  assertWip(state, target.id, { excludeCardId: card.id, sessionId: card.sessionId ?? null });
   const moved = moveCardEntity(card, target, { now: opts.now, requireAcceptance: opts.requireAcceptance });
   return {
     state: { ...state, cards: upsertCard(state.cards, moved) },

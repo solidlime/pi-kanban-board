@@ -24,16 +24,17 @@ const nowIso = (): string => new Date().toISOString();
  * templates and the agent adapter all create and move through here, and none of them can
  * step around it. (Before this lived in the routes, so template and agent writes bypassed it.)
  */
-function assertWip(db: Db, projectId: ProjectId, columnId: string, excludeCardId?: EntityId): void {
+function assertWip(db: Db, projectId: ProjectId, columnId: string, excludeCardId?: EntityId, sessionId: string | null = null): void {
   const col = getColumn(db, projectId, columnId);
   if (!col) return;
   // DOING ships with no wipLimit, and "no limit" there is not "unlimited": one card is what
   // makes a board a board. A column that sets a limit outranks this default.
   const limit = col.wipLimit ?? (col.kind === "doing" ? 1 : null);
   if (limit === null) return;
+  // session_id IS ? is null-safe: the unassigned bucket (NULL) shares one slot too.
   const inColumn = one<{ n: number }>(db,
-    "SELECT COUNT(*) AS n FROM card WHERE project_id = ? AND column_id = ? AND id <> ?",
-    projectId, columnId, excludeCardId ?? -1)?.n ?? 0;
+    "SELECT COUNT(*) AS n FROM card WHERE project_id = ? AND column_id = ? AND id <> ? AND session_id IS ?",
+    projectId, columnId, excludeCardId ?? -1, sessionId)?.n ?? 0;
   if (inColumn >= limit) {
     throw new DomainError("WIP_LIMIT", `column "${col.name}" is at its WIP limit (${limit})`,
       { columnId, limit, count: inColumn });
@@ -313,7 +314,7 @@ export function createCard(db: Db, input: CreateCardInput, actor = "system"): Ca
   return withTx(db, () => {
     const col = getColumn(db, input.projectId, input.columnId);
     if (!col) throw new DomainError("VALIDATION", `column ${input.columnId} not found in ${input.projectId}`);
-    assertWip(db, input.projectId, input.columnId);
+    assertWip(db, input.projectId, input.columnId, undefined, input.sessionId ?? null);
     const id = nextId(db, input.projectId, "card");
     const at = nowIso();
     run(db,
@@ -426,7 +427,7 @@ export function moveCard(db: Db, projectId: ProjectId, id: EntityId, toColumnId:
     // Dropping a card onto the column it already sits in is not a change: no version bump,
     // no timeline event, and above all no 409 for a drag the user did not make.
     if (cur.columnId === toColumnId) return cur;
-    assertWip(db, projectId, toColumnId, id);
+    assertWip(db, projectId, toColumnId, id, cur.sessionId ?? null);
     const at = nowIso();
     run(db, "UPDATE card SET column_id = ?, moved_at = ?, updated_at = ?, closed_at = ?, version = version + 1 WHERE project_id = ? AND id = ?",
       toColumnId, at, at, col.kind === "done" ? at : null, projectId, id);

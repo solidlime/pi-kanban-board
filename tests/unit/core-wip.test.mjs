@@ -80,3 +80,35 @@ test("moving a card out of a full column and back is allowed (card is excluded f
   assert.equal(core.wipStatus(todo, "doing").count, 0);
   assert.doesNotThrow(() => core.moveCardIn(todo, 1, "doing", { now: T0 }));
 });
+
+
+test("session buckets: a full bucket is per sessionId, null shares one bucket", () => {
+  let board = boardWithLimits({ doing: 1 });
+  board = core.addCard(board, { title: "mine1", columnId: "doing", sessionId: "s1" }, { now: T0 }).state;
+  // Another session has its own slot in the same column.
+  board = core.addCard(board, { title: "theirs1", columnId: "doing", sessionId: "s2" }, { now: T0 }).state;
+  assert.deepEqual(core.wipStatus(board, "doing", { sessionId: "s1" }), { columnId: "doing", limit: 1, count: 1, full: true, remaining: 0 });
+  assert.equal(core.wipStatus(board, "doing", { sessionId: "s3" }).count, 0);
+  assert.throws(() => core.addCard(board, { title: "mine2", columnId: "doing", sessionId: "s1" }, { now: T0 }),
+    (err) => err.code === "WIP_LIMIT");
+  // NULL / absent sessionId is its own bucket and blocks its second card too.
+  board = core.addCard(board, { title: "loose1", columnId: "doing" }, { now: T0 }).state;
+  assert.throws(() => core.addCard(board, { title: "loose2", columnId: "doing", sessionId: null }, { now: T0 }),
+    (err) => err.code === "WIP_LIMIT");
+  // moveCardIn uses the moving card's session bucket.
+  board = core.addCard(board, { title: "mine-todo", sessionId: "s1" }, { now: T0 }).state;
+  const mineTodo = board.cards.find(c => c.title === "mine-todo");
+  assert.throws(() => core.moveCardIn(board, mineTodo.id, "doing", { now: T0 }), (err) => err.code === "WIP_LIMIT");
+  const otherTodo = core.addCard(board, { title: "s3-todo", sessionId: "s3" }, { now: T0 });
+  board = otherTodo.state;
+  assert.equal(core.moveCardIn(board, otherTodo.value.id, "doing", { now: T0 }).value.columnId, "doing");
+});
+
+test("session buckets: excludeCardId frees the slot only for that card's bucket", () => {
+  let board = boardWithLimits({ doing: 1 });
+  board = core.addCard(board, { title: "a", columnId: "doing", sessionId: "s1" }, { now: T0 }).state;
+  const a = board.cards[0];
+  assert.equal(core.wipError(board, "doing", { excludeCardId: a.id, sessionId: "s1" }), null);
+  assert.equal(core.wipError(board, "doing", { sessionId: "s1" }).code, "WIP_LIMIT");
+  assert.equal(core.wipError(board, "doing", { sessionId: "s2" }), null);
+});

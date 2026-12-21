@@ -68,7 +68,14 @@ export function notifications(input: NotifyInput): Notification[] {
   for (const col of input.columns) {
     const limit = col.wipLimit ?? null;
     if (limit === null) continue;
-    const count = input.cards.filter(c => c.columnId === col.id).length;
+    // WIP is per session bucket; one notification per column, naming its worst bucket.
+    const buckets = new Map<string | null, number>();
+    for (const c of input.cards) {
+      if (c.columnId !== col.id) continue;
+      const key = c.sessionId ?? null;
+      buckets.set(key, (buckets.get(key) ?? 0) + 1);
+    }
+    const count = Math.max(0, ...buckets.values());
     if (count > limit) {
       out.push({ projectId: input.projectId, kind: "wip", level: "danger", columnId: col.id, title: col.name, detail: `WIP ${count}/${limit}` });
     }

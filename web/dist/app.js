@@ -2830,7 +2830,7 @@ function renderOverview(view2, s) {
     view2.overviewSig = "";
     return;
   }
-  const sig = s.overviewRows.map((r) => `${r.projectId}:${r.loop}:${r.counts.total}:${r.counts.blocked}:${r.counts.wipOver}:${r.columns.map((c) => `${c.id}=${c.count}/${c.wipLimit ?? "-"}`).join(",")}:${(r.doingCards ?? []).map((c) => `${c.id}:${c.movedAt}:${c.createdAt}:${c.title}`).join(",")}`).join("|");
+  const sig = s.overviewRows.map((r) => `${r.projectId}:${r.loop}:${r.counts.total}:${r.counts.blocked}:${r.counts.wipOver}:${r.columns.map((c) => `${c.id}=${c.count}/${c.wipLimit ?? "-"}${c.wipOver ? "!" : ""}`).join(",")}:${(r.doingCards ?? []).map((c) => `${c.id}:${c.movedAt}:${c.createdAt}:${c.title}`).join(",")}`).join("|");
   if (view2.overviewSig === sig) return;
   view2.overviewSig = sig;
   view2.overview.textContent = "";
@@ -2870,9 +2870,9 @@ function renderOverview(view2, s) {
     for (const c of row.columns) {
       const chip = el3("span", "ov-col");
       chip.append(el3("span", "ov-col-n", c.name));
-      const over = c.wipLimit !== null && c.count > c.wipLimit;
-      chip.append(el3("span", "ov-col-c", c.wipLimit !== null ? `${c.count}/${c.wipLimit}` : String(c.count)));
-      if (over) chip.classList.add("over");
+      chip.append(el3("span", "ov-col-c", String(c.count)));
+      chip.title = c.wipLimit !== null ? `\u30BB\u30C3\u30B7\u30E7\u30F3\u3054\u3068\u306B\u6700\u5927 ${c.wipLimit} \u4EF6` : "";
+      if (c.wipOver) chip.classList.add("over");
       if (c.kind === "done") chip.classList.add("done");
       cols.append(chip);
     }
@@ -3117,12 +3117,16 @@ function renderView(view2, s) {
     cv.name.textContent = col.name;
     cv.el.dataset.wip = col.wipLimit === null ? "" : String(col.wipLimit);
     const n = cardsInColumn(s, id).length;
-    cv.count.textContent = col.wipLimit !== null ? `${n}/${col.wipLimit}` : String(n);
-    const over = col.wipLimit !== null && n > col.wipLimit;
-    const at = col.wipLimit !== null && n >= col.wipLimit;
+    const buckets = /* @__PURE__ */ new Map();
+    for (const c of cardsInColumn(s, id)) {
+      const key = c.sessionId ?? "";
+      buckets.set(key, (buckets.get(key) ?? 0) + 1);
+    }
+    const maxBucket = n === 0 ? 0 : Math.max(...buckets.values());
+    cv.count.textContent = String(n);
+    const over = col.wipLimit !== null && maxBucket > col.wipLimit;
     cv.el.classList.toggle("over-wip", over);
-    cv.el.classList.toggle("at-wip", at && !over);
-    cv.count.title = at ? over ? `WIP\u4E0A\u9650\u8D85\u904E (${col.wipLimit})` : `WIP\u6E80\u676F (${col.wipLimit}) \u2014 \u3053\u308C\u4EE5\u4E0A\u5165\u308C\u3089\u308C\u306A\u3044` : "";
+    cv.count.title = col.wipLimit !== null ? `\u30BB\u30C3\u30B7\u30E7\u30F3\u3054\u3068\u306B\u6700\u5927 ${col.wipLimit} \u4EF6${over ? " (\u8D85\u904E)" : ""}` : "";
     colEls.push(cv.el);
   }
   const staleCols = [];

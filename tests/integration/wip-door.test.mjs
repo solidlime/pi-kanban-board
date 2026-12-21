@@ -27,7 +27,7 @@ async function boot(t) {
     const json = JSON.parse(await res.text());
     return { status: res.status, data: json.data, error: json.error };
   };
-  return { call };
+  return { call, run };
 }
 
 test("a full column refuses a card from a template, not just from POST /api/cards", async (t) => {
@@ -71,4 +71,27 @@ test("a full column still refuses an ordinary create", async (t) => {
   const res = await call("POST", "/api/cards", { project: "plain", title: "nope", columnId: "doing" });
   assert.equal(res.status, 409);
   assert.equal(res.error.code, "WIP_LIMIT");
+});
+
+
+test("WIP cap is per session bucket: different sessionId fits, same one is refused, null shares a bucket", async (t) => {
+  const { call, run } = await boot(t);
+  await call("POST", "/api/projects", { slug: "sb" });
+  await call("PATCH", "/api/columns/sb/doing", { wipLimit: 1 });
+  const R = await import("../../src/persistence/repos.ts");
+  const codeOf = (fn) => { try { fn(); return null; } catch (err) { return err.code ?? String(err); } };
+
+  const a1 = R.createCard(run.db, { projectId: "sb", columnId: "doing", title: "a1", sessionId: "sa" });
+  const b1 = R.createCard(run.db, { projectId: "sb", columnId: "doing", title: "b1", sessionId: "sb" });
+  assert.equal(a1.columnId, "doing");
+  assert.equal(b1.columnId, "doing", "another session has its own slot");
+  assert.equal(codeOf(() => R.createCard(run.db, { projectId: "sb", columnId: "doing", title: "a2", sessionId: "sa" })), "WIP_LIMIT");
+
+  const todoA = R.createCard(run.db, { projectId: "sb", columnId: "todo", title: "move-a", sessionId: "sa" });
+  assert.equal(codeOf(() => R.moveCard(run.db, "sb", todoA.id, "doing")), "WIP_LIMIT", "moveCard uses the card's bucket");
+  const todoC = R.createCard(run.db, { projectId: "sb", columnId: "todo", title: "move-c", sessionId: "sc" });
+  assert.equal(R.moveCard(run.db, "sb", todoC.id, "doing").columnId, "doing");
+
+  R.createCard(run.db, { projectId: "sb", columnId: "doing", title: "loose1", sessionId: null });
+  assert.equal(codeOf(() => R.createCard(run.db, { projectId: "sb", columnId: "doing", title: "loose2", sessionId: null })), "WIP_LIMIT");
 });
