@@ -555,11 +555,11 @@ function applyArchiveCompletionInTx(
   }
 }
 
-/** payload.changes: meta の verdict / comment 差分だけ（archived 等は含めない）。変化なしは undefined。 */
+/** payload.changes: meta の verdict / userComment 差分だけ（archived 等は含めない）。変化なしは undefined。 */
 function metaChanges(prev: Record<string, unknown> | undefined, next: Record<string, unknown>): { verdict?: [Verdict | null, Verdict | null]; comment?: string } | undefined {
   const pv = metaVerdict(prev), nv = metaVerdict(next);
-  const pc = typeof prev?.comment === "string" ? prev.comment : "";
-  const nc = typeof next.comment === "string" ? next.comment : "";
+  const pc = typeof prev?.userComment === "string" ? prev.userComment : "";
+  const nc = typeof next.userComment === "string" ? next.userComment : "";
   const changes: { verdict?: [Verdict | null, Verdict | null]; comment?: string } = {};
   if (pv !== nv) changes.verdict = [pv, nv];
   if (pc !== nc) changes.comment = Array.from(nc).slice(0, 200).join("");

@@ -71,7 +71,7 @@ await setup();
 
 test("初回は既存反応を既読にし、何も出さない", async () => {
   const d = newDeliverable("クリップ動画");
-  react(d.id, { verdict: "retake", comment: "既存反応" });
+  react(d.id, { verdict: "retake", userComment: "既存反応" });
   const first = await A.refreshInjection(cwd);
   assert.ok(first !== null);
   assert.ok(!first.includes(HEAD), "初回は既存イベントで溢れさせない");
@@ -80,7 +80,7 @@ test("初回は既存反応を既読にし、何も出さない", async () => {
 
 test("注入配信だけでは既読が進まず、同じ未読が毎回出る", async () => {
   const d = newDeliverable("ログイン画面");
-  react(d.id, { verdict: "pass", comment: "直った" });
+  react(d.id, { verdict: "pass", userComment: "直った" });
   for (let i = 0; i < 2; i++) {
     const out = await A.refreshInjection(cwd);
     assert.ok(out.includes(`${HEAD}1）— 返信前に必ず確認、要修正・中止は直して報告:`));
@@ -154,7 +154,7 @@ test("失敗した呼び出しでは既読が進まない", async () => {
 test("deliverable list の行にコメントが出る", async () => {
   await consumeUnread();
   const d = newDeliverable("コメント付き");
-  react(d.id, { verdict: "retake", comment: "ここ直して" });
+  react(d.id, { verdict: "retake", userComment: "ここ直して" });
   const res = await A.executeDeliverable({ action: "list" }, { cwd, actor: "agent" });
   assert.equal(res.ok, true);
   assert.match(res.text, /comment:「ここ直して」/);

@@ -403,7 +403,7 @@ function deliverableLine(d: Deliverable, prefix = ""): string {
   if (isVerdict(d.meta?.verdict)) bits.push(`verdict:${d.meta.verdict}`);
   if (d.meta?.archived === true) bits.push("arch");
   // 反応のコメントは一覧から読めるようにする（注入のクリップの続きもここで見える）。
-  const comment = typeof d.meta?.comment === "string" ? d.meta.comment.replace(/\r?\n/g, " ").trim() : "";
+  const comment = typeof d.meta?.userComment === "string" ? d.meta.userComment.replace(/\r?\n/g, " ").trim() : "";
   if (comment !== "") bits.push(`comment:「${clip(comment, 60)}」`);
   return bits.join(" ");
 }

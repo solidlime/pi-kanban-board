@@ -30,21 +30,26 @@ test("PATCH /api/deliverables の meta verdict/comment 変更が payload.changes
   assert.deepEqual(e1.payload.patches, ["meta"], "既存の patches はそのまま");
   assert.deepEqual(e1.payload.changes, { verdict: [null, "retake"] });
 
-  const both = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "pass", comment: "いい" } });
+  const both = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "pass", userComment: "いい" } });
   assert.equal(both.status, 200, both.text);
   const e2 = await lastDelivEvent(call, "att", id);
   assert.deepEqual(e2.payload.changes, { verdict: ["retake", "pass"], comment: "いい" });
 
   const longer = "あ".repeat(250);
-  await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "pass", comment: longer } });
+  await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "pass", userComment: longer } });
   const e3 = await lastDelivEvent(call, "att", id);
   assert.equal(Array.from(e3.payload.changes.comment).length, 200, "comment は 200 字まで");
   assert.equal(e3.payload.changes.verdict, undefined, "不変の verdict は載せない");
 
-  const archivedOnly = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "pass", comment: longer, archived: true } });
+  const archivedOnly = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "pass", userComment: longer, archived: true } });
   assert.equal(archivedOnly.status, 200, archivedOnly.text);
   const e4 = await lastDelivEvent(call, "att", id);
   assert.equal(e4.payload.changes, undefined, "archived だけの変化に changes は載せない");
+
+  const agentMemo = await call("PATCH", `/api/deliverables/att/${id}`, { meta: { verdict: "pass", userComment: longer, archived: true, comment: "agent memo" } });
+  assert.equal(agentMemo.status, 200, agentMemo.text);
+  const e5 = await lastDelivEvent(call, "att", id);
+  assert.equal(e5.payload.changes, undefined, "エージェント側 meta.comment の変化は changes に載せない");
 });
 
 test("GUI カード判定ラベル変更（PATCH cards labels）由来の deliverable.updated にも changes が載る", async (t) => {
