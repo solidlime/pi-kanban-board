@@ -39,7 +39,9 @@ export function clampSearchLimit(raw: number | undefined): number {
 export interface ScoredHit { hit: SearchHit; score: number }
 
 /**
- * Score: 0 exact id, 1 title/name hit, 2 body/ref hit. Ties break on project, then id.
+ * Score: 0 exact id, 1 title/name hit, 2 haystack hit. Cards match id, title, body, owner and
+ * labels; deliverables match id, title, ref, kind, meta.userComment and the linked card's title
+ * (when the card still exists). Ties break on project, then id.
  * The column of a card is carried so the UI can show where the hit lives.
  * Unsliced on purpose: a caller searching several boards merges the scores first.
  */
@@ -74,7 +76,11 @@ export function searchBoardScored(input: SearchInput): ScoredHit[] {
   for (const d of input.deliverables ?? []) {
     const title = d.title ?? "";
     const ref = d.ref ?? "";
-    const haystack = ref === "" ? title : `${title}\n${ref}`;
+    const kind = d.kind;
+    const comment = typeof d.meta?.userComment === "string" ? d.meta.userComment : "";
+    const card = d.cardId ? input.cards.find(c => c.id === d.cardId) : undefined;
+    const haystack = [title, ref, kind, comment, card?.title ?? ""]
+      .filter(s => s !== "").join("\n");
     let score: number | null = null;
     if (id !== null && d.id === id) score = 0;
     else if (title.toLowerCase().includes(needle)) score = 1;

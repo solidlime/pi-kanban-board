@@ -347,8 +347,9 @@ function delivMatches(d, cardTitle, q) {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
   const id = String(d.id);
+  if (needle === `#${id}`) return true;
   const base = d.ref.split(/[\\/]/).pop() ?? d.ref;
-  const hay = [id, `#${id}`, d.title, d.ref, base, d.kind, cardTitle ?? ""];
+  const hay = [id, d.title, d.ref, base, d.kind, cardTitle ?? ""];
   return hay.some((v) => v.toLowerCase().includes(needle));
 }
 function clampDelivW(w) {
@@ -442,7 +443,8 @@ function acceptanceProgress(body) {
 function cardMatches(card, q) {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
-  const hay = [card.title, card.body ?? "", card.owner ?? "", ...card.labels ?? []].join("\n").toLowerCase();
+  if (needle === `#${card.id}`) return true;
+  const hay = [String(card.id), card.title, card.body ?? "", card.owner ?? "", ...card.labels ?? []].join("\n").toLowerCase();
   return hay.includes(needle);
 }
 
@@ -1264,8 +1266,8 @@ function mount(root2, h) {
   const rvBar = el3("div", "rv-bar");
   const delivQuery = el3("input", "rv-q");
   delivQuery.type = "search";
-  delivQuery.placeholder = "\u6210\u679C\u7269\u3092\u691C\u7D22\u2026";
-  delivQuery.setAttribute("aria-label", "\u6210\u679C\u7269\u3092\u691C\u7D22");
+  delivQuery.placeholder = "\u6210\u679C\u7269\u30FB\u30AB\u30FC\u30C9\u3092\u691C\u7D22\u2026";
+  delivQuery.setAttribute("aria-label", "\u6210\u679C\u7269\u30FB\u30AB\u30FC\u30C9\u3092\u691C\u7D22");
   delivQuery.addEventListener("input", () => h.onDelivQuery(delivQuery.value));
   const delivSort = el3("button", "rv-seg del-sort");
   delivSort.type = "button";
@@ -1771,7 +1773,7 @@ function delivShowsCard(s, card, q) {
   const newest = linked.reduce((a, d) => !a || d.id > a.id ? d : a, null);
   if (!archiveShown(newest ? isArchivedDeliverable(newest) : false, s.delivArchiveOnly)) return false;
   if (!q) return true;
-  if (card.title.toLowerCase().includes(q)) return true;
+  if (cardMatches(card, q)) return true;
   return linked.some((d) => delivMatches(d, card.title, q));
 }
 function cardTitleOf(s, d) {

@@ -3,8 +3,19 @@
 // a write that sends it is refused instead of silently dropped.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 import "./_ts-hooks.mjs";
 import { startTestServer } from "../helpers/server.mjs";
+
+// 既存の孤立成果物（card_id NULL）を fixture にするときだけ repos 直書きでシードする。
+async function seedOrphan(home, projectId, title, extra = {}) {
+  const { openDb, closeDb } = await import("../../src/persistence/db.ts");
+  const { DB_FILE } = await import("../../src/shared/constants.ts");
+  const { createDeliverable } = await import("../../src/persistence/repos.ts");
+  const db = openDb(path.join(home, DB_FILE));
+  try { return createDeliverable(db, { projectId, title, ...extra }, "test"); }
+  finally { closeDb(db); }
+}
 
 test("search: project is optional and the limit spans all boards", async (t) => {
   const { call } = await startTestServer(t, "kb-a1-");
@@ -72,4 +83,38 @@ test("board: cards carry lastActor and the API refuses it on writes", async (t) 
   const after = await call("GET", "/api/board?project=actor");
   assert.equal(after.data.cards.length, 1);
   assert.equal(after.data.cards[0].title, "watched");
+});
+
+// Deliverable search reads kind, meta.userComment and the linked card's title; an orphan
+// deliverable has no card fields to match on. The card number is not a deliverable field:
+test("search: deliverables match kind, userComment and linked card title", async (t) => {
+  const { call, home } = await startTestServer(t, "kb-search-deliv-");
+  assert.equal((await call("POST", "/api/projects", { slug: "srch" })).status, 201);
+  const card = await call("POST", "/api/cards", { project: "srch", title: "ログイン画面の実装" });
+  assert.equal(card.status, 201);
+  const cardId = card.data.card.id;
+  const made = await call("POST", "/api/deliverables", {
+    project: "srch", title: "shot.png", ref: "/tmp/shot.png", kind: "image", cardId,
+    meta: { userComment: "配色をもう少し明るく" },
+  });
+  assert.equal(made.status, 201);
+  const dId = made.data.deliverable.id;
+  const orphan = await seedOrphan(home, "srch", "孤立.png", { kind: "file" });
+
+  const hitsFor = async (q) => (await call("GET", `/api/search?project=srch&q=${encodeURIComponent(q)}`)).data.hits;
+  const hit = (hits, id) => hits.find(x => x.type === "deliverable" && x.id === id);
+
+  assert.ok(hit(await hitsFor("ログイン画面"), dId), "linked card title finds the deliverable");
+  assert.ok(hit(await hitsFor("image"), dId), "kind finds the deliverable");
+  assert.ok(hit(await hitsFor("明るく"), dId), "meta.userComment finds the deliverable");
+  // `#id` is an exact id lookup: a card number must not catch its deliverables by prefix (#1 vs #17).
+  const card2 = await call("POST", "/api/cards", { project: "srch", title: "もう一枚のカード" });
+  const made2 = await call("POST", "/api/deliverables", { project: "srch", title: "b.png", ref: "/tmp/b.png", kind: "image", cardId: card2.data.card.id });
+  const hitsCard2 = await hitsFor(`#${card2.data.card.id}`);
+  assert.ok(hitsCard2.some(h => h.type === "card" && h.id === card2.data.card.id), "card number finds the card");
+  assert.ok(!hit(hitsCard2, made2.data.deliverable.id), "deliverable does not answer to the card number");
+
+  const linkedHits = await hitsFor("ログイン画面");
+  assert.ok(!hit(linkedHits, orphan.id), "orphan has no card title to match");
+  assert.ok(hit(await hitsFor("孤立"), orphan.id), "orphan is still findable by its own title");
 });

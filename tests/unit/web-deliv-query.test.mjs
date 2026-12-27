@@ -21,6 +21,8 @@ test("番号は数字の部分一致でも #id でも当たる", () => {
   assert.equal(delivMatches(d(), null, "#7"), true);
   assert.equal(delivMatches(d({ id: 17 }), null, "7"), true, "数字の部分一致");
   assert.equal(delivMatches(d({ id: 17 }), null, "#7"), false, "#id はその番号にだけ当たる");
+  assert.equal(delivMatches(d({ id: 17 }), null, "#1"), false, "#id は部分一致しない");
+  assert.equal(delivMatches(d({ id: 17 }), null, "#17"), true);
   assert.equal(delivMatches(d(), null, "8"), false);
 });
 

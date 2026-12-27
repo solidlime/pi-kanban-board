@@ -687,8 +687,8 @@ export function mount(root: HTMLElement, h: Handlers): View {
   // 検索は絞るだけ: 判定フィルタとも並びとも直交し、同じ語が表・サムネ・左一覧・孤立に効く。
   const delivQuery = el('input', 'rv-q');
   delivQuery.type = 'search';
-  delivQuery.placeholder = '成果物を検索…';
-  delivQuery.setAttribute('aria-label', '成果物を検索');
+  delivQuery.placeholder = '成果物・カードを検索…';
+  delivQuery.setAttribute('aria-label', '成果物・カードを検索');
   delivQuery.addEventListener('input', () => h.onDelivQuery(delivQuery.value));
   const delivSort = el('button', 'rv-seg del-sort');
   delivSort.type = 'button';
@@ -1155,14 +1155,14 @@ let rvRows = new Map<CardKey, HTMLElement>();
 /** rv-bar の 新→旧/旧→新 を押した時の反転元。マウント時に store が無いので最後の描画値を覚える。 */
 let rvSort: 'new' | 'old' = 'new';
 
-/** 検索語がカード 1 枚に当たるか: カードのタイトル、または表に並ぶ成果物のどれか。 */
+/** 検索語がカード 1 枚に当たるか: カード自身（番号・タイトル・本文・担当・ラベル）、または表に並ぶ成果物のどれか。 */
 function delivShowsCard(s: Store, card: Card, q: string): boolean {
   // アーカイブは代表（最新版）のフラグで見る: 孤立グループと同じ規則（#85）。
   const linked = previewFor(card, s.deliverables);
   const newest = linked.reduce<Deliverable | null>((a, d) => (!a || d.id > a.id ? d : a), null);
   if (!archiveShown(newest ? isArchivedDeliverable(newest) : false, s.delivArchiveOnly)) return false;
   if (!q) return true;
-  if (card.title.toLowerCase().includes(q)) return true;
+  if (cardMatches(card, q)) return true;
   return linked.some(d => delivMatches(d, card.title, q));
 }
 
