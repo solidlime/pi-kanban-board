@@ -1,13 +1,16 @@
 // Board search across cards and deliverables. Pure and case-insensitive.
 // `#12` is an id lookup (card or deliverable); anything else is a substring match.
-import type { Card, ColumnDef, Deliverable, SearchHit } from "../shared/dto.js";
+import type { Attachment, Card, ColumnDef, Deliverable, SearchHit } from "../shared/dto.js";
 import { sortCards } from "./card.js";
+import { verdictLabel } from "./reactions.js";
+import { metaVerdict, verdictOfLabels } from "./verdict.js";
 
 export interface SearchInput {
   projectId: string;
   columns: readonly ColumnDef[];
   cards: readonly Card[];
   deliverables?: readonly Deliverable[];
+  attachments?: readonly Attachment[];
   q: string;
   limit?: number;
 }
@@ -39,9 +42,11 @@ export function clampSearchLimit(raw: number | undefined): number {
 export interface ScoredHit { hit: SearchHit; score: number }
 
 /**
- * Score: 0 exact id, 1 title/name hit, 2 haystack hit. Cards match id, title, body, owner and
- * labels; deliverables match id, title, ref, kind, meta.userComment and the linked card's title
- * (when the card still exists). Ties break on project, then id.
+ * Score: 0 exact id, 1 title/name hit, 2 haystack hit. Cards match id, title, body, owner,
+ * labels, sessionId, commit, verdict text and attachment names; deliverables match id, title,
+ * ref, kind, meta.userComment, verdict text, the linked card's title (when the card still
+ * exists) and attachment names; a verdict matches its Japanese label (cards) or code + label
+ * (deliverables). Ties break on project, then id.
  * The column of a card is carried so the UI can show where the hit lives.
  * Unsliced on purpose: a caller searching several boards merges the scores first.
  */
@@ -57,7 +62,11 @@ export function searchBoardScored(input: SearchInput): ScoredHit[] {
     const body = card.body ?? "";
     const owner = card.owner ?? "";
     const labels = (card.labels ?? []).join(" ");
-    const haystack = [title, body, owner, labels].filter(s => s !== "").join("\n");
+    const cv = verdictOfLabels(card.labels);
+    const verdict = cv === null ? "" : verdictLabel(cv);
+    const attNames = (input.attachments ?? []).filter(a => a.cardId === card.id).map(a => a.name);
+    const haystack = [title, body, owner, labels, card.sessionId ?? "", card.commit ?? "", verdict, ...attNames]
+      .filter(s => s !== "").join("\n");
     let score: number | null = null;
     if (id !== null && card.id === id) score = 0;
     else if (title.toLowerCase().includes(needle)) score = 1;
@@ -78,8 +87,12 @@ export function searchBoardScored(input: SearchInput): ScoredHit[] {
     const ref = d.ref ?? "";
     const kind = d.kind;
     const comment = typeof d.meta?.userComment === "string" ? d.meta.userComment : "";
+    const dv = metaVerdict(d.meta);
+    // Code and label, same pair the review tab matches (meta.verdict is not part of the haystack).
+    const verdict = dv === null ? "" : `${dv} ${verdictLabel(dv)}`;
+    const attNames = (input.attachments ?? []).filter(a => a.deliverableId === d.id).map(a => a.name);
     const card = d.cardId ? input.cards.find(c => c.id === d.cardId) : undefined;
-    const haystack = [title, ref, kind, comment, card?.title ?? ""]
+    const haystack = [title, ref, kind, comment, verdict, card?.title ?? "", ...attNames]
       .filter(s => s !== "").join("\n");
     let score: number | null = null;
     if (id !== null && d.id === id) score = 0;

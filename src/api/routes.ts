@@ -1187,7 +1187,8 @@ function getSearch(ctx: Ctx): void {
     const snapshot = readBoard(db, project.projectId)!;
     return searchBoardScored({
       projectId: project.projectId, columns: snapshot.columns, cards: snapshot.cards,
-      deliverables: listDeliverables(db, project.projectId), q: q.get("q") ?? "",
+      deliverables: listDeliverables(db, project.projectId),
+      attachments: listAttachments(db, project.projectId), q: q.get("q") ?? "",
     });
   });
   sendJson(ctx, 200, ok({ hits: scored.sort(compareScored).slice(0, limit).map(s => s.hit) }));

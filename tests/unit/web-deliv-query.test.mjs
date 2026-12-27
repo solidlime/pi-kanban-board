@@ -1,4 +1,5 @@
-// 成果物検索の当たり判定は store の純関数: 番号 / タイトル / ファイル名 / 種別 / 紐付け先カード名。
+// 成果物検索の当たり判定は store の純関数: 番号 / タイトル / ファイル名 / 種別 / 紐付け先カード名 /
+// コメント / 判定（コード・表示語）。
 // 正規化（trim + lowercase）もここで済ませ、呼び出し側は空かどうかを気にしなくてよい。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -42,4 +43,18 @@ test("紐付け先カードのタイトルでも当たる", () => {
 
 test("前後の空白は落として比べる", () => {
   assert.equal(delivMatches(d(), null, "  設計  "), true);
+});
+
+test("meta.userComment でも当たる（大小無視）", () => {
+  assert.equal(delivMatches(d({ meta: { userComment: "配色をもう少し明るく" } }), null, "明るく"), true);
+  assert.equal(delivMatches(d({ meta: { userComment: "Bright background" } }), null, "BRIGHT"), true);
+  assert.equal(delivMatches(d(), null, "明るく"), false);
+});
+
+test("meta.verdict は表示語でもコードでも当たり、未判定は当たらない", () => {
+  assert.equal(delivMatches(d({ meta: { verdict: "retake" } }), null, "要修正"), true);
+  assert.equal(delivMatches(d({ meta: { verdict: "retake" } }), null, "retake"), true);
+  assert.equal(delivMatches(d({ meta: { verdict: "retake" } }), null, "通過"), false);
+  assert.equal(delivMatches(d({ meta: {} }), null, "未判定"), false, "未判定で全件当たらない");
+  assert.equal(delivMatches(d(), null, "未判定"), false);
 });

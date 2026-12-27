@@ -1163,6 +1163,7 @@ function delivShowsCard(s: Store, card: Card, q: string): boolean {
   if (!archiveShown(newest ? isArchivedDeliverable(newest) : false, s.delivArchiveOnly)) return false;
   if (!q) return true;
   if (cardMatches(card, q)) return true;
+  if (s.attachments.some(a => (a.cardId === card.id || linked.some(d => a.deliverableId === d.id)) && a.name.toLowerCase().includes(q))) return true;
   return linked.some(d => delivMatches(d, card.title, q));
 }
 
@@ -1247,7 +1248,10 @@ function renderReview(view: View, s: Store): void {
  * ただし判定フィルタが判定を見る時（判定済 / 未判定）は行が入退場するので、判定も含める。
  */
 export function cheapKeyOf(s: Store, cards: Card[]): string {
-  const withVerdict = s.delivVerdict !== 'all';
+  // クエリが空ならコメントと添付名は骨格に入れない（#76 の契約）: 変更してもグリッドを作り直さない。
+  const withQuery = s.delivQuery.trim() !== '';
+  // 判定フィルタ中とクエリ中（判定語が delivMatches に当たる）は行が入退場するので判定も含める。
+  const withVerdict = s.delivVerdict !== 'all' || withQuery;
   // アーカイブ集合（成果物 id の一覧）: 明示アーカイブの変化だけ拾う。判定変更では集合が変わらず
   // syncReview のまま（#76）。
   const archived = s.deliverables.filter(d => isArchivedDeliverable(d)).map(d => d.id).sort((a, b) => a - b);
@@ -1256,9 +1260,14 @@ export function cheapKeyOf(s: Store, cards: Card[]): string {
     archived,
     cards.map(c => [c.id, c.title, c.columnId, c.ref ?? '',
       (c.labels ?? []).filter(l => !VERDICTS.some(v => v.label === l)),
-      withVerdict ? verdictOf(c) : '']),
+      withVerdict ? verdictOf(c) : '',
+      withQuery ? s.attachments.filter(a => a.cardId === c.id).map(a => a.name).join('\u0001') : '']),
     s.deliverables.map(d => [d.id, d.cardId ?? '', d.kind, d.ref, d.title,
-      withVerdict ? String(d.meta?.verdict ?? '') : '']),
+      withVerdict ? String(d.meta?.verdict ?? '') : '',
+      withQuery ? [
+        typeof d.meta?.userComment === 'string' ? d.meta.userComment : '',
+        ...s.attachments.filter(a => a.deliverableId === d.id || (d.cardId != null && a.cardId === d.cardId)).map(a => a.name),
+      ].join('\u0001') : '']),
   ]);
 }
 
@@ -1523,7 +1532,8 @@ export function orphanGroups(s: Store): OrphanGroup[] {
     // アーカイブは代表（最新版）の判定で見る: 古い版だけ final でも通常表示のまま。
     .filter(g => archiveShown(isArchivedDeliverable(g.newest), s.delivArchiveOnly))
     // 検索は版グループ単位: どの版が当たっても、束の代表（最新）を 1 行だけ出す。
-    .filter(g => !q || g.all.some(d => delivMatches(d, cardTitleOf(s, d), q)))
+    .filter(g => !q || g.all.some(d => delivMatches(d, cardTitleOf(s, d), q)
+      || s.attachments.some(a => a.deliverableId === d.id && a.name.toLowerCase().includes(q))))
     .sort((a, b) => (a.newest.id - b.newest.id) * dir);
 }
 

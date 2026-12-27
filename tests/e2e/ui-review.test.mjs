@@ -454,7 +454,7 @@ test("版違いの孤立セルは 1 つ: 最新を出し、全N件バッジ・�
   assert.match(render, /function orphanGroups\(s: Store\): OrphanGroup\[\]/);
   assert.match(render, /all\.sort\(\(a, b\) => a\.id - b\.id\);/, "the viewer walks the versions oldest first");
   assert.match(render, /newest: all\[all\.length - 1\]/, "the representative is the newest (max id), whatever the sort");
-  assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)[\s\S]{0,300}\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups follow delSort by their newest id, filtered by the newest verdict");
+  assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)[\s\S]{0,600}\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups follow delSort by their newest id, filtered by the newest verdict");
   assert.match(render, /for \(const g of orphanGroups\(s\)\)/, "one cell per group in the thumb view");
   assert.equal(render.split("thumbButton(d, g.all, g.all.length - 1").length - 1, 2,
     "the thumb cell and the table row both open the viewer on the whole group, at the newest");
@@ -684,8 +684,8 @@ test("#59 成果物検索は rv-bar にあり、番号・タイトル・ref・�
   assert.match(store, /delivVerdict: 'all', delivQuery: '',/, "a fresh store searches for nothing");
   assert.match(store, /export function delivMatches\(d: Deliverable, cardTitle: string \| null \| undefined, q: string\): boolean \{/,
     "one predicate for every surface");
-  assert.match(store, /const hay = \[id, d\.title, d\.ref, base, d\.kind, cardTitle \?\? ''\];/,
-    "id / title / ref / basename / kind / card title all count");
+  assert.match(store, /const hay = \[id, d\.title, d\.ref, base, d\.kind, cardTitle \?\? '', comment, verdict\];/,
+    "id / title / ref / basename / kind / card title / comment / verdict all count");
   assert.match(render, /const delivQuery = el\('input', 'rv-q'\);[\s\S]{0,120}?delivQuery\.type = 'search';/,
     "a search box, not a text box");
   assert.match(render, /delivQuery\.placeholder = '成果物・カードを検索…';/);
@@ -696,10 +696,10 @@ test("#59 成果物検索は rv-bar にあり、番号・タイトル・ref・�
     "the query is part of the redraw signature");
   assert.match(render, /const cards = reviewCards\(s\)\.filter\(c => delivShowsCard\(s, c, q\)\);/,
     "the left list and the table share one filtered set");
-  assert.match(render, /function delivShowsCard\(s: Store, card: Card, q: string\): boolean \{[\s\S]{0,400}?archiveShown\(newest \? isArchivedDeliverable\(newest\) : false, s\.delivArchiveOnly\)[\s\S]{0,200}?linked\.some\(d => delivMatches\(d, card\.title, q\)\)/,
+  assert.match(render, /function delivShowsCard\(s: Store, card: Card, q: string\): boolean \{[\s\S]{0,400}?archiveShown\(newest \? isArchivedDeliverable\(newest\) : false, s\.delivArchiveOnly\)[\s\S]{0,400}?linked\.some\(d => delivMatches\(d, card\.title, q\)\)/,
     "a card shows when its newest deliverable is not archived (or archive-only is on) and its title or one of its deliverables matches");
-  assert.match(render, /\.filter\(g => !q \|\| g\.all\.some\(d => delivMatches\(d, cardTitleOf\(s, d\), q\)\)\)/,
-    "an orphan bundle shows when any of its versions matches");
+  assert.match(render, /\.filter\(g => !q \|\| g\.all\.some\(d => delivMatches\(d, cardTitleOf\(s, d\), q\)[\s\S]{0,120}?s\.attachments\.some\(a => a\.deliverableId === d\.id && a\.name\.toLowerCase\(\)\.includes\(q\)\)\)\)/,
+    "an orphan bundle shows when any of its versions matches by text or attachment name");
   assert.match(render, /if \(s\.delivQuery\.trim\(\)\) return '検索語に合う成果物が無い'/, "the empty state names the search");
   assert.match(css, /\.rv-q\{[^}]*font-size/, "no new colour literal");
 });
@@ -816,11 +816,11 @@ test("#75 孤立成果物のコメントは meta.userComment に保存する（�
 // #76: 判定を押す（とその SSE エコーが返る）たびに成果物ビュー全体を作り直すと、サムネがちらつき、
 // 動画の再生位置と打ちかけの入力が飛ぶ。作り直す理由を「安いキー」に絞り、判定とコメントは
 // 差分同期だけで追いつかせる。
-test("#76 安いキーは判定とコメントを含めない（判定フィルタ中だけ判定を戻す）", () => {
+test("#76 安いキーは判定とコメントを含めない（判定フィルタ中とクエリ中だけ戻す）", () => {
   const key = render.slice(render.indexOf("function cheapKeyOf"), render.indexOf("function paintComment"));
   assert.ok(key.length > 0, "cheapKeyOf が render.ts に無い");
-  assert.match(key, /const withVerdict = s\.delivVerdict !== 'all';/,
-    "the verdict filter decides whether the verdict is part of the shape");
+  assert.match(key, /const withVerdict = s\.delivVerdict !== 'all' \|\| withQuery;/,
+    "the verdict filter and an active query decide whether the verdict is part of the shape");
   for (const field of ["s.projectId", "s.delivFilter", "s.delSort", "s.delivVerdict", "s.delivMode", "s.delivQuery"]) {
     assert.ok(key.includes(field), field + " は骨格（変われば組み直す）");
   }
@@ -830,7 +830,8 @@ test("#76 安いキーは判定とコメントを含めない（判定フィル�
     "the card verdict is one of the labels: it is stripped out");
   assert.match(key, /withVerdict \? verdictOf\(c\) : ''/, "only a verdict filter puts it back (rows enter and leave)");
   assert.match(key, /withVerdict \? String\(d\.meta\?\.verdict \?\? ''\) : ''/, "same for the orphan's own meta.verdict");
-  assert.doesNotMatch(key, /\.body|meta\?\.comment|meta\?\.userComment/, "comments never rebuild the grid — they are synced in place");
+  assert.doesNotMatch(key, /\.body|meta\?\.comment/, "card bodies never rebuild the grid — they are synced in place");
+  assert.match(key, /const withQuery = s\.delivQuery\.trim\(\) !== '';/, "comments and attachment names only join the key while a query is active");
 });
 
 test("#76 同じ安いキーなら組み直さず、セグメント・点・件数・入力だけを同期する", () => {
@@ -885,7 +886,7 @@ test("#76 安いキーの値: 判定/コメントでは変わらず、判定フ�
   );
   const base = {
     projectId: "p", delivFilter: "", delSort: "new", delivVerdict: "all",
-    delivMode: "thumb", delivQuery: "", delivArchiveOnly: false, cards: {}, deliverables: [],
+    delivMode: "thumb", delivQuery: "", delivArchiveOnly: false, cards: {}, deliverables: [], attachments: [],
   };
   const card = { id: 1, title: "t", columnId: "c", ref: "a.md", labels: ["review:x", "pass"], version: 3, body: "前" };
   const judged = { ...card, labels: ["review:x", "retake"], version: 4, body: "後" };
@@ -910,6 +911,24 @@ test("#76 安いキーの値: 判定/コメントでは変わらず、判定フ�
   assert.notEqual(keyOf(base, [card]), keyOf(base, [judged, card]), "a new row is a new shape");
   assert.notEqual(keyOf(base, [card]), keyOf({ ...base, delivQuery: "x" }, [card]), "the search box is a new shape");
   assert.notEqual(keyOf(base, [card]), keyOf({ ...base, delivMode: "table" }, [card]), "so is the display mode");
+
+  // クエリ中はコメントと添付名が行の出し分けに効くのでキーに乗る。空欄なら乗らない。
+  const dc1 = { ...d, meta: { verdict: "pass", userComment: "明るく" } };
+  const dc2 = { ...d, meta: { verdict: "pass", userComment: "暗く" } };
+  assert.equal(keyOf({ ...base, deliverables: [dc1] }, []), keyOf({ ...base, deliverables: [dc2] }, []),
+    "without a query the comment stays out of the shape");
+  assert.notEqual(keyOf({ ...base, delivQuery: "a", deliverables: [dc1] }, []), keyOf({ ...base, delivQuery: "a", deliverables: [dc2] }, []),
+    "with a query the comment decides which rows show");
+  const att = name => ({ projectId: "p", id: 1, cardId: 1, deliverableId: null, name, mime: "image/png", size: 1, createdAt: "", src: "" });
+  assert.equal(keyOf({ ...base, attachments: [att("a.png")], deliverables: [d] }, []),
+    keyOf({ ...base, attachments: [att("b.png")], deliverables: [d] }, []),
+    "without a query attachment names stay out of the shape");
+  assert.notEqual(keyOf({ ...base, delivQuery: "a", attachments: [att("a.png")], deliverables: [d] }, []),
+    keyOf({ ...base, delivQuery: "a", attachments: [att("b.png")], deliverables: [d] }, []),
+    "with a query attachment names decide which rows show");
+  assert.notEqual(keyOf({ ...base, delivQuery: "通過", deliverables: [d] }, []),
+    keyOf({ ...base, delivQuery: "通過", deliverables: [d2] }, []),
+    "with a query the verdict decides which orphan rows show");
 });
 
 // #81: 黒フレームを避けるため複数候補の平均輝度を測り、最初の明るいフレームを採用する。

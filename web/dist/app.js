@@ -349,8 +349,11 @@ function delivMatches(d, cardTitle, q) {
   const id = String(d.id);
   if (needle === `#${id}`) return true;
   const base = d.ref.split(/[\\/]/).pop() ?? d.ref;
-  const hay = [id, d.title, d.ref, base, d.kind, cardTitle ?? ""];
-  return hay.some((v) => v.toLowerCase().includes(needle));
+  const comment = typeof d.meta?.userComment === "string" ? d.meta.userComment : "";
+  const v = deliverableVerdictOf(d);
+  const verdict = v === null ? "" : `${v} ${VERDICTS.find((x) => x.label === v)?.text ?? ""}`;
+  const hay = [id, d.title, d.ref, base, d.kind, cardTitle ?? "", comment, verdict];
+  return hay.some((x) => x.toLowerCase().includes(needle));
 }
 function clampDelivW(w) {
   return Number.isFinite(w) ? Math.min(520, Math.max(140, Math.round(w))) : 224;
@@ -444,7 +447,18 @@ function cardMatches(card, q) {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
   if (needle === `#${card.id}`) return true;
-  const hay = [String(card.id), card.title, card.body ?? "", card.owner ?? "", ...card.labels ?? []].join("\n").toLowerCase();
+  const v = verdictOf(card);
+  const verdict = v === null ? "" : `${v} ${VERDICTS.find((x) => x.label === v)?.text ?? ""}`;
+  const hay = [
+    String(card.id),
+    card.title,
+    card.body ?? "",
+    card.owner ?? "",
+    ...card.labels ?? [],
+    card.sessionId ?? "",
+    card.commit ?? "",
+    verdict
+  ].join("\n").toLowerCase();
   return hay.includes(needle);
 }
 
@@ -1774,6 +1788,7 @@ function delivShowsCard(s, card, q) {
   if (!archiveShown(newest ? isArchivedDeliverable(newest) : false, s.delivArchiveOnly)) return false;
   if (!q) return true;
   if (cardMatches(card, q)) return true;
+  if (s.attachments.some((a) => (a.cardId === card.id || linked.some((d) => a.deliverableId === d.id)) && a.name.toLowerCase().includes(q))) return true;
   return linked.some((d) => delivMatches(d, card.title, q));
 }
 function cardTitleOf(s, d) {
@@ -1833,7 +1848,8 @@ function renderReview(view2, s) {
   else renderReviewTable(view2, s, cards, filter);
 }
 function cheapKeyOf(s, cards) {
-  const withVerdict = s.delivVerdict !== "all";
+  const withQuery = s.delivQuery.trim() !== "";
+  const withVerdict = s.delivVerdict !== "all" || withQuery;
   const archived = s.deliverables.filter((d) => isArchivedDeliverable(d)).map((d) => d.id).sort((a, b) => a - b);
   return JSON.stringify([
     s.projectId,
@@ -1852,7 +1868,8 @@ function cheapKeyOf(s, cards) {
       c.columnId,
       c.ref ?? "",
       (c.labels ?? []).filter((l) => !VERDICTS.some((v) => v.label === l)),
-      withVerdict ? verdictOf(c) : ""
+      withVerdict ? verdictOf(c) : "",
+      withQuery ? s.attachments.filter((a) => a.cardId === c.id).map((a) => a.name).join("") : ""
     ]),
     s.deliverables.map((d) => [
       d.id,
@@ -1860,7 +1877,11 @@ function cheapKeyOf(s, cards) {
       d.kind,
       d.ref,
       d.title,
-      withVerdict ? String(d.meta?.verdict ?? "") : ""
+      withVerdict ? String(d.meta?.verdict ?? "") : "",
+      withQuery ? [
+        typeof d.meta?.userComment === "string" ? d.meta.userComment : "",
+        ...s.attachments.filter((a) => a.deliverableId === d.id || d.cardId != null && a.cardId === d.cardId).map((a) => a.name)
+      ].join("") : ""
     ])
   ]);
 }
@@ -2091,7 +2112,7 @@ function orphanGroups(s) {
     groups.push({ newest: all[all.length - 1], all });
   }
   const q = s.delivQuery.trim().toLowerCase();
-  return groups.filter((g) => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict)).filter((g) => archiveShown(isArchivedDeliverable(g.newest), s.delivArchiveOnly)).filter((g) => !q || g.all.some((d) => delivMatches(d, cardTitleOf(s, d), q))).sort((a, b) => (a.newest.id - b.newest.id) * dir);
+  return groups.filter((g) => verdictShown(deliverableVerdictOf(g.newest), s.delivVerdict)).filter((g) => archiveShown(isArchivedDeliverable(g.newest), s.delivArchiveOnly)).filter((g) => !q || g.all.some((d) => delivMatches(d, cardTitleOf(s, d), q) || s.attachments.some((a) => a.deliverableId === d.id && a.name.toLowerCase().includes(q)))).sort((a, b) => (a.newest.id - b.newest.id) * dir);
 }
 function versBadge(g) {
   return g.all.length > 1 ? el3("span", "chip rv-vers", "\u6700\u65B0 \xB7 \u5168" + g.all.length + "\u4EF6") : null;

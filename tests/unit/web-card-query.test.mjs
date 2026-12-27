@@ -1,5 +1,6 @@
 // カード検索の当たり判定は store の純関数: 番号（数字の部分一致と #id の厳密一致）/
-// タイトル / 本文 / 担当 / ラベルの大小無視部分一致。保存ビューの focus と成果物タブの行検索で共用。
+// タイトル / 本文 / 担当 / ラベル / sessionId / commit / 判定表示語の大小無視部分一致。
+// 保存ビューの focus と成果物タブの行検索で共用。
 import test from "node:test";
 import assert from "node:assert/strict";
 import "./_load.mjs";
@@ -36,4 +37,16 @@ test("タイトル・本文・担当・ラベルは大小無視の部分一致",
 
 test("前後の空白は落として比べる", () => {
   assert.equal(cardMatches(c(), "  設計  "), true);
+});
+
+test("sessionId / commit でも当たる", () => {
+  assert.equal(cardMatches(c({ sessionId: "sess-abc123" }), "SESS-ABC"), true);
+  assert.equal(cardMatches(c({ commit: "deadbeef" }), "DEAD"), true);
+  assert.equal(cardMatches(c(), "sess-abc"), false, "未設定なら当たらない");
+});
+
+test("判定ラベルは日本語表示語でも当たり、別の判定には当たらない", () => {
+  assert.equal(cardMatches(c({ labels: ["review:qa", "retake"] }), "要修正"), true);
+  assert.equal(cardMatches(c({ labels: ["review:qa", "retake"] }), "通過"), false);
+  assert.equal(cardMatches(c({ labels: ["review:qa"] }), "未判定"), false, "判定なしは表示語にしない");
 });

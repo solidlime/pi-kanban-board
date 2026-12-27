@@ -389,7 +389,7 @@ export function sortReviewRows<T extends ReviewSortRow>(
  * 成果物検索の当たり判定。q は trim + lowercase してから比べる。空なら常に true なので、
  * 呼び出し側は「絞っているか」を分岐しなくてよい。#id はその番号にだけ当たり（厳密一致）、
  * 数字だけのクエリは番号の部分一致。成果物自身は番号・タイトル・ref（フルパスと basename）・
- * 種別、紐付け先カードはタイトルが対象。コメントは骨格キーに乗らない（#76 の差分同期）のでここでは見ない。
+ * 種別、紐付け先カードはタイトル、コメントと判定（コード・表示語）が対象。
  */
 export function delivMatches(d: Deliverable, cardTitle: string | null | undefined, q: string): boolean {
   const needle = q.trim().toLowerCase();
@@ -397,8 +397,11 @@ export function delivMatches(d: Deliverable, cardTitle: string | null | undefine
   const id = String(d.id);
   if (needle === `#${id}`) return true;
   const base = d.ref.split(/[\\/]/).pop() ?? d.ref;
-  const hay = [id, d.title, d.ref, base, d.kind, cardTitle ?? ''];
-  return hay.some(v => v.toLowerCase().includes(needle));
+  const comment = typeof d.meta?.userComment === 'string' ? d.meta.userComment : '';
+  const v = deliverableVerdictOf(d);
+  const verdict = v === null ? '' : `${v} ${VERDICTS.find(x => x.label === v)?.text ?? ''}`;
+  const hay = [id, d.title, d.ref, base, d.kind, cardTitle ?? '', comment, verdict];
+  return hay.some(x => x.toLowerCase().includes(needle));
 }
 
 /**
@@ -546,13 +549,16 @@ export function acceptanceProgress(body: string | undefined | null): { total: nu
 
 /**
  * Board-side text filter used by saved views with `focus` and the deliverable tab's row search.
- * `#id` is an exact id match, digits substring-match the id; title, body, owner and labels are
- * case-insensitive substring matches.
+ * `#id` is an exact id match, digits substring-match the id; title, body, owner, labels,
+ * sessionId, commit and the verdict text are case-insensitive substring matches.
  */
 export function cardMatches(card: Card, q: string): boolean {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
   if (needle === `#${card.id}`) return true;
-  const hay = [String(card.id), card.title, card.body ?? '', card.owner ?? '', ...(card.labels ?? [])].join('\n').toLowerCase();
+  const v = verdictOf(card);
+  const verdict = v === null ? '' : `${v} ${VERDICTS.find(x => x.label === v)?.text ?? ''}`;
+  const hay = [String(card.id), card.title, card.body ?? '', card.owner ?? '', ...(card.labels ?? []),
+    card.sessionId ?? '', card.commit ?? '', verdict].join('\n').toLowerCase();
   return hay.includes(needle);
 }

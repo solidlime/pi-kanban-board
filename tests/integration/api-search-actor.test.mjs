@@ -118,3 +118,52 @@ test("search: deliverables match kind, userComment and linked card title", async
   assert.ok(!hit(linkedHits, orphan.id), "orphan has no card title to match");
   assert.ok(hit(await hitsFor("孤立"), orphan.id), "orphan is still findable by its own title");
 });
+
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64");
+
+test("search: verdict text, session/commit and attachment names find their owners", async (t) => {
+  const { call, base, run } = await startTestServer(t, "kb-search-extra-");
+  assert.equal((await call("POST", "/api/projects", { slug: "sx" })).status, 201);
+  const card = await call("POST", "/api/cards", { project: "sx", title: "判定つきカード", labels: ["review:qa", "retake"] });
+  assert.equal(card.status, 201);
+  const cardId = card.data.card.id;
+  const patched = await call("PATCH", "/api/cards/sx/" + cardId, {
+    version: card.data.card.version, sessionId: "sess-xyz", commit: "abc123def",
+  });
+  assert.equal(patched.status, 200);
+  const made = await call("POST", "/api/deliverables", {
+    project: "sx", title: "review.png", ref: "/tmp/review.png", kind: "image", cardId,
+    meta: { verdict: "retake" },
+  });
+  assert.equal(made.status, 201);
+  const dId = made.data.deliverable.id;
+
+  const upload = async (urlPath) => {
+    const res = await fetch(base + urlPath, {
+      method: "POST",
+      headers: { authorization: "Bearer " + run.token, "content-type": "image/png" },
+      body: PNG,
+    });
+    return { status: res.status, data: (await res.json()).data };
+  };
+  assert.equal((await upload("/api/attachments?project=sx&cardId=" + cardId + "&name=hero-banner.png")).status, 201);
+  assert.equal((await upload("/api/attachments?project=sx&deliverableId=" + dId + "&name=deliv-shot.png")).status, 201);
+
+  const hitsFor = async (q) => (await call("GET", "/api/search?project=sx&q=" + encodeURIComponent(q))).data.hits;
+  const hasCard = hits => hits.some(h => h.type === "card" && h.id === cardId);
+  const hasDeliv = hits => hits.some(h => h.type === "deliverable" && h.id === dId);
+
+  const retakeHits = await hitsFor("要修正");
+  assert.ok(hasCard(retakeHits), "card label retake matches 要修正");
+  assert.ok(hasDeliv(retakeHits), "deliverable meta.verdict retake matches 要修正");
+  assert.ok(hasDeliv(await hitsFor("retake")), "deliverable also matches the verdict code");
+  assert.ok(!hasDeliv(await hitsFor("未判定")), "an unjudged verdict is not a search term");
+
+  assert.ok(hasCard(await hitsFor("sess-xyz")), "card sessionId matches");
+  assert.ok(hasCard(await hitsFor("abc123def")), "card commit matches");
+
+  assert.ok(hasCard(await hitsFor("hero-banner")), "card attachment name matches the card");
+  assert.ok(hasDeliv(await hitsFor("deliv-shot")), "deliverable attachment name matches the deliverable");
+});

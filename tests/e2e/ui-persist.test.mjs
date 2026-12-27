@@ -304,7 +304,7 @@ test("基底の高さ 46px はセルのサムネに効かせない（セルは�
 test("詳細表の孤立行はカード行の後ろに並び、グループの並びも delSort に従う", () => {
   assert.match(render, /else if \(row\.group\) \{\s*view\.delivBody\.append\(orphanRow\(view, s, row\.group\)\);/, "orphan rows come last");
   assert.match(render, /\.\.\.cards\.map\(card => \(\{ \.\.\.cardSortRow\(s, card\), card \}\)\),\s*\.\.\.groups\.map\(group => \(\{ \.\.\.orphanSortRow\(group\), group \}\)\),/, "cards precede orphan groups");
-  assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)[\s\S]{0,300}\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups keep the newest-verdict filter, then order by newest id in the stored direction");
+  assert.match(render, /return groups\.filter\(g => verdictShown\(deliverableVerdictOf\(g\.newest\), s\.delivVerdict\)\)[\s\S]{0,600}\.sort\(\(a, b\) => \(a\.newest\.id - b\.newest\.id\) \* dir\);/, "groups keep the newest-verdict filter, then order by newest id in the stored direction");
   const orphanFns = render.slice(render.indexOf("function orphanDeliverables"), render.indexOf("function versBadge"));
   assert.equal(orphanFns.split("const dir = s.delSort === 'old' ? 1 : -1;").length - 1, 2, "the orphan list and the group list both follow the stored direction");
 });
