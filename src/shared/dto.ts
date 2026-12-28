@@ -73,11 +73,12 @@ export interface LoopState {
 }
 
 /**
- * The three loop knobs v1 kept behind /api/interval, /api/stuck and /api/maxloops, as one
- * row in kv_meta. `stuckDays` 0 disables the stuck halt, `maxLoops` 0 means unlimited.
- * `intervalMs` only takes effect on the next start: a running supervisor keeps its cadence.
+ * The loop knobs, one row in kv_meta. `stuckDays` 0 disables the stuck halt, `maxLoops` 0 means
+ * unlimited. `maxParallel` caps the board-wide DOING cards (default 5, 0 = unlimited); the
+ * per-session bucket stays 1 unless a column sets `wipLimit`. `intervalMs` only takes effect on
+ * the next start: a running supervisor keeps its cadence.
  */
-export interface LoopSettings { intervalMs: number; stuckDays: number; maxLoops: number }
+export interface LoopSettings { intervalMs: number; stuckDays: number; maxLoops: number; maxParallel: number }
 
 export type NotificationLevel = "danger" | "warn" | "info";
 export type NotificationKind = "overdue" | "blocked" | "deps" | "wip" | "acceptance" | "stale" | "loop";

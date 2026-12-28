@@ -76,6 +76,8 @@ test("a full column still refuses an ordinary create", async (t) => {
 
 test("WIP cap is per session bucket: different sessionId fits, same one is refused, null shares a bucket", async (t) => {
   const { call, run } = await boot(t);
+  // This test is about the per-session bucket; lift the board-wide parallel cap out of its way.
+  await call("PATCH", "/api/loop/settings", { maxParallel: 0 });
   await call("POST", "/api/projects", { slug: "sb" });
   await call("PATCH", "/api/columns/sb/doing", { wipLimit: 1 });
   const R = await import("../../src/persistence/repos.ts");
@@ -94,4 +96,65 @@ test("WIP cap is per session bucket: different sessionId fits, same one is refus
 
   R.createCard(run.db, { projectId: "sb", columnId: "doing", title: "loose1", sessionId: null });
   assert.equal(codeOf(() => R.createCard(run.db, { projectId: "sb", columnId: "doing", title: "loose2", sessionId: null })), "WIP_LIMIT");
+});
+
+test("board-wide maxParallel refuses a doing card even from another session", async (t) => {
+  const { call, run } = await boot(t);
+  await call("POST", "/api/projects", { slug: "mp" });
+  const patched = await call("PATCH", "/api/loop/settings", { maxParallel: 2 });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.data.maxParallel, 2);
+  const R = await import("../../src/persistence/repos.ts");
+
+  R.createCard(run.db, { projectId: "mp", columnId: "doing", title: "a", sessionId: "sa" });
+  R.createCard(run.db, { projectId: "mp", columnId: "doing", title: "b", sessionId: "sb" });
+  let err = null;
+  try { R.createCard(run.db, { projectId: "mp", columnId: "doing", title: "c", sessionId: "sc" }); } catch (e) { err = e; }
+  assert.equal(err?.code, "WIP_LIMIT", "a third doing card from a fresh session still hits the board cap");
+  assert.equal(err.details.maxParallel, 2);
+  assert.match(err.message, /parallel limit/);
+
+  const todoD = R.createCard(run.db, { projectId: "mp", columnId: "todo", title: "d", sessionId: "sd" });
+  err = null;
+  try { R.moveCard(run.db, "mp", todoD.id, "doing"); } catch (e) { err = e; }
+  assert.equal(err?.code, "WIP_LIMIT", "moveCard is the same door");
+  assert.equal(err.details.maxParallel, 2);
+});
+
+test("maxParallel=0 is unlimited board-wide", async (t) => {
+  const { call, run } = await boot(t);
+  await call("POST", "/api/projects", { slug: "unlim" });
+  await call("PATCH", "/api/loop/settings", { maxParallel: 0 });
+  const R = await import("../../src/persistence/repos.ts");
+  // More than the default cap (5): only 0 lets the 6th and 7th through.
+  for (const s of ["s1", "s2", "s3", "s4", "s5", "s6", "s7"]) {
+    assert.equal(R.createCard(run.db, { projectId: "unlim", columnId: "doing", title: s, sessionId: s }).columnId, "doing");
+  }
+});
+
+test("PATCH /api/loop/settings changes maxParallel and refuses out-of-range values", async (t) => {
+  const { call } = await boot(t);
+  const ok = await call("PATCH", "/api/loop/settings", { maxParallel: 6 });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.maxParallel, 6);
+  assert.equal((await call("GET", "/api/loop/settings")).data.maxParallel, 6);
+  for (const bad of [{ maxParallel: -1 }, { maxParallel: 101 }, { maxParallel: 1.5 }]) {
+    const res = await call("PATCH", "/api/loop/settings", bad);
+    assert.equal(res.status, 422, JSON.stringify(bad));
+    assert.equal(res.error.code, "VALIDATION");
+  }
+  assert.equal((await call("GET", "/api/loop/settings")).data.maxParallel, 6, "a refused patch writes nothing");
+});
+
+test("default maxParallel is 5: five doing cards across sessions fit, the sixth is refused", async (t) => {
+  const { call, run } = await boot(t);
+  await call("POST", "/api/projects", { slug: "def5" });
+  const R = await import("../../src/persistence/repos.ts");
+  for (const s of ["s1", "s2", "s3", "s4", "s5"]) {
+    assert.equal(R.createCard(run.db, { projectId: "def5", columnId: "doing", title: s, sessionId: s }).columnId, "doing");
+  }
+  let err = null;
+  try { R.createCard(run.db, { projectId: "def5", columnId: "doing", title: "s6", sessionId: "s6" }); } catch (e) { err = e; }
+  assert.equal(err?.code, "WIP_LIMIT", "the sixth doing card hits the default board cap");
+  assert.equal(err.details.maxParallel, 5);
 });

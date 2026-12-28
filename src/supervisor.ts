@@ -3,9 +3,10 @@
 // Each board's loop is its own row, so a board that runs dry (it keeps ticking, names nothing)
 // must not stop the others:
 // this walks every project and ticks only the ones that are running. Each tick moves the
-// board's next TODO into DOING (WIP=1) and then wakes the card that is in DOING — level, not
-// edge: a card left in DOING with no writer (a refused wake, a dead process, a restart) is
-// retried on a later pass instead of sitting there until a human notices.
+// board's next TODO into DOING (one card per tick) and then wakes every card in DOING — level,
+// not edge: a card left in DOING with no writer (a refused wake, a dead process, a restart) is
+// retried on a later pass instead of sitting there until a human notices. Each card is its own
+// session, so the wake log is per card.
 import type { Db } from "./persistence/db.js";
 import type { EntityId, ProjectId } from "./shared/ids.js";
 import type { Project } from "./shared/dto.js";
@@ -31,20 +32,23 @@ export interface LoopTickReport {
 /** Injection point: tests pass a no-op so a tick never launches a real pi process. */
 export type Wake = typeof wakeCardSession;
 
-type WakeLogEntry = { cardId: EntityId; at: number; busy?: boolean };
+type WakeLogEntry = { at: number; busy?: boolean };
+/** Keyed by wake key (`${projectId}#${cardId}`), the same key the driver uses. */
 type WakeLog = Map<string, WakeLogEntry>;
 
-/** The card to wake this pass, or null when it is too soon (WAKE_RETRY_MS). */
-function dueWake(result: TickProjectResult, projectId: ProjectId, log: WakeLog, clock: number): EntityId | null {
+const wakeLogKey = (projectId: ProjectId, cardId: EntityId): string => `${projectId}#${cardId}`;
+
+/** Every DOING card due for a wake this pass (each at its own retry clock). */
+function dueWakes(result: TickProjectResult, projectId: ProjectId, log: WakeLog, clock: number): EntityId[] {
   // A card this tick just moved is woken at once. One that was already here is woken again only
   // after WAKE_RETRY_MS, or every pass would refill pi-web's prompt queue.
-  const cardId = result.moved?.id ?? result.doingCardId;
-  if (cardId === null) return null;
-  const seen = log.get(projectId);
-  // A card whose last wake was refused as busy is due on every pass: `at` is not advanced then.
-  const due = result.moved !== null || seen === undefined || seen.cardId !== cardId
-    || seen.busy === true || clock - seen.at >= WAKE_RETRY_MS;
-  return due ? cardId : null;
+  const movedId = result.moved?.id ?? null;
+  const ids = [...new Set(movedId === null ? result.doingCardIds : [movedId, ...result.doingCardIds])];
+  return ids.filter(cardId => {
+    const seen = log.get(wakeLogKey(projectId, cardId));
+    // A card whose last wake was refused as busy is due on every pass: `at` is not advanced then.
+    return cardId === movedId || seen === undefined || seen.busy === true || clock - seen.at >= WAKE_RETRY_MS;
+  });
 }
 
 /**
@@ -55,7 +59,8 @@ function dueWake(result: TickProjectResult, projectId: ProjectId, log: WakeLog, 
 async function wakeAndRecord(
   db: Db, project: Project, card: Parameters<Wake>[2], cardId: EntityId, wake: Wake, log: WakeLog, clock: number,
 ): Promise<void> {
-  const seen = log.get(project.projectId);
+  const key = wakeLogKey(project.projectId, cardId);
+  const seen = log.get(key);
   // A board that cannot spawn (no pi on PATH, no cwd) still reports its tick.
   try {
     const out = await wake(db, project, card);
@@ -65,17 +70,17 @@ async function wakeAndRecord(
       // `at` is held back: advancing it would put the busy card on the 5 minute wait and delay
       // its wake behind the very turn it is waiting for. Entering the log at all is what makes
       // the streak visible (`busy: true` above) and the next pass due.
-      log.set(project.projectId, { cardId, at: seen?.at ?? clock, busy: true });
+      log.set(key, { at: seen?.at ?? clock, busy: true });
       return;
     }
-    log.set(project.projectId, { cardId, at: clock });
+    log.set(key, { at: clock });
   } catch {
     // An unexpected throw is not a reason to hammer pi-web on every pass: wait out the clock.
-    log.set(project.projectId, { cardId, at: clock });
+    log.set(key, { at: clock });
   }
 }
 
-/** One pass over every board. Moves loop_state, the timeline and (via wake) one session. */
+/** One pass over every board. Moves loop_state, the timeline and (via wake) each due DOING card. */
 export async function tickAllLoops(
   db: Db,
   now: string = new Date().toISOString(),
@@ -91,10 +96,9 @@ export async function tickAllLoops(
     try {
       const result = tickProject(db, project.projectId, now, "supervisor");
       if (!result) continue; // not running, or the project vanished between the two reads
-      const cardId = dueWake(result, project.projectId, log, clock);
-      if (cardId !== null) {
-        // Wake in parallel: pi-web takes up to 30s, and boards must not queue behind each other.
-        const card = result.moved ?? { id: cardId };
+      // Wake in parallel: pi-web takes up to 30s, and cards (or boards) must not queue.
+      for (const cardId of dueWakes(result, project.projectId, log, clock)) {
+        const card = result.moved?.id === cardId ? result.moved : { id: cardId };
         pending.push(wakeAndRecord(db, project, card as Parameters<Wake>[2], cardId, wake, log, clock));
       }
       out.push({

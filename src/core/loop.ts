@@ -1,5 +1,6 @@
 // Doing-loop state machine. Each tick names the next TODO card, which the caller moves into
-// DOING (WIP=1: only when DOING is empty) — that is v1's autoPick, without waking a model.
+// DOING (one tick promotes at most one card; DOING may hold several, one per session bucket,
+// capped board-wide by LoopSettings.maxParallel) — that is v1's autoPick, without waking a model.
 // A tick with no ready TODO names nothing and just counts: an empty board is not a reason to stop.
 // Only an explicit stop, the tick budget, or a stuck DOING card halts the loop.
 import type { Card, ColumnDef, LoopState } from "../shared/dto.js";

@@ -1,5 +1,6 @@
 // One tick of one board's doing-loop, shared by the supervisor and POST /api/loop/tick so
-// both move cards the same way. WIP=1: the next TODO goes to DOING only when DOING is empty.
+// both move cards the same way. One tick promotes at most one TODO card; DOING may hold several
+// cards at once (per-session bucket 1, board-wide capped by LoopSettings.maxParallel).
 import type { Db } from "./persistence/db.js";
 import type { Card, LoopState } from "./shared/dto.js";
 import type { EntityId, ProjectId } from "./shared/ids.js";
@@ -15,10 +16,10 @@ export interface TickProjectResult {
   /** "halted" when this tick stopped the loop (stuck card, budget spent). An empty board does
    *  not halt: it keeps counting. */
   reason: "halted" | null;
-  /** Who is in DOING when this tick ends — moved now, or left over from an earlier tick. The
-   *  supervisor wakes this card: a card can sit here with no writer (a wake that refused, a
-   *  process that died, a restart), and nothing else in the system would retry it. */
-  doingCardId: EntityId | null;
+  /** Every card in DOING when this tick ends, moved now or left over from an earlier tick.
+   *  The supervisor wakes all of them: a card can sit here with no writer (a wake that refused,
+   *  a process that died, a restart), and nothing else in the system would retry it. */
+  doingCardIds: EntityId[];
 }
 
 /** null when the loop is not running (or the board is gone): nothing to tick. */
@@ -37,7 +38,8 @@ export function tickProject(db: Db, projectId: ProjectId, now = new Date().toISO
     // Stuck returns before the tick's kind is chosen below, so this literal is its own record:
     // it is what the stuck test pins, not the `loop.halted` branch of that ternary.
     const saved = saveLoop(db, stopLoop(loop, now, reason), actor, "loop.halted");
-    return { loop: saved, nextCardId: null, moved: null, reason: "halted", doingCardId: stuck.card.id };
+    const doingCardIds = snapshot.cards.filter(c => c.columnId === doing!.id).map(c => c.id);
+    return { loop: saved, nextCardId: null, moved: null, reason: "halted", doingCardIds };
   }
   const result = tickLoop(loop, {
     columns: snapshot.columns, cards: snapshot.cards, deps: snapshot.dependencies ?? [], now, maxLoops: settings.maxLoops,
@@ -45,6 +47,7 @@ export function tickProject(db: Db, projectId: ProjectId, now = new Date().toISO
   // Display only: moveCard is the one that decides, inside its own transaction. The catch is for
   // the race this read cannot close — the loser of two ticks reports "nothing moved", not a torn tick.
   // Occupancy is per session bucket: another session's DOING card does not block this candidate.
+  // The board-wide maxParallel cap is left to moveCard (it throws WIP_LIMIT, caught below).
   const bucket = result.nextCardId === null
     ? null
     : (snapshot.cards.find(c => c.id === result.nextCardId)?.sessionId ?? null);
@@ -63,6 +66,7 @@ export function tickProject(db: Db, projectId: ProjectId, now = new Date().toISO
   // the clock but is not an event. Recording it every 15s would grow the timeline forever.
   const kind = quiet ? null : result.reason === "halted" ? "loop.halted" : "loop.tick";
   const saved = saveLoop(db, result.state, actor, kind);
-  const standing = doing === undefined ? undefined : snapshot.cards.find(c => c.columnId === doing.id);
-  return { loop: saved, nextCardId: result.nextCardId, moved, reason: result.reason, doingCardId: moved?.id ?? standing?.id ?? null };
+  const doingCardIds = doing === undefined ? [] : snapshot.cards.filter(c => c.columnId === doing.id).map(c => c.id);
+  if (moved !== null && !doingCardIds.includes(moved.id)) doingCardIds.push(moved.id);
+  return { loop: saved, nextCardId: result.nextCardId, moved, reason: result.reason, doingCardIds };
 }

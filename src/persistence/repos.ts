@@ -39,6 +39,19 @@ function assertWip(db: Db, projectId: ProjectId, columnId: string, excludeCardId
     throw new DomainError("WIP_LIMIT", `column "${col.name}" is at its WIP limit (${limit})`,
       { columnId, limit, count: inColumn });
   }
+  // Board-wide parallel cap for DOING, on top of the per-session bucket above. 0 = unlimited.
+  if (col.kind === "doing") {
+    const maxParallel = getLoopSettings(db).maxParallel;
+    if (maxParallel > 0) {
+      const total = one<{ n: number }>(db,
+        "SELECT COUNT(*) AS n FROM card WHERE project_id = ? AND column_id = ? AND id <> ?",
+        projectId, columnId, excludeCardId ?? -1)?.n ?? 0;
+      if (total >= maxParallel) {
+        throw new DomainError("WIP_LIMIT", `column "${col.name}" is at its parallel limit (${maxParallel})`,
+          { columnId, maxParallel, count: total });
+      }
+    }
+  }
 }
 
 // ---------- row mapping ----------
@@ -1065,10 +1078,10 @@ export function saveLoop(db: Db, state: LoopState, actor = "system", kind: Event
 const LOOP_SETTINGS_KEY = "loop.settings";
 
 /** What a home that never wrote a setting gets: v2's own cadence, a week, no budget. */
-export const LOOP_SETTINGS_DEFAULTS: LoopSettings = { intervalMs: 15_000, stuckDays: 7, maxLoops: 0 };
+export const LOOP_SETTINGS_DEFAULTS: LoopSettings = { intervalMs: 15_000, stuckDays: 7, maxLoops: 0, maxParallel: 5 };
 
 export const LOOP_SETTINGS_RANGE: Record<keyof LoopSettings, readonly [number, number]> = {
-  intervalMs: [1_000, 600_000], stuckDays: [0, 365], maxLoops: [0, 100_000],
+  intervalMs: [1_000, 600_000], stuckDays: [0, 365], maxLoops: [0, 100_000], maxParallel: [0, 100],
 };
 
 function inLoopRange(key: keyof LoopSettings, n: unknown): n is number {

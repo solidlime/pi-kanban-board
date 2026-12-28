@@ -81,13 +81,16 @@ Writes additionally require a same-origin `Origin` when one is present (or `Sec-
 | GET | `/api/sessions?project=` | `{sessions:[{id,name,updatedAt}]}` — そのボードの cwd の pi セッション、新しい順。名前の無いセッションと、pi-web が親のために作った子セッション（人形・side）は返さない |
 | GET | `/api/overview` | `{projects:[{projectId,name,loop,columns:[{id,name,kind,count,wipLimit}],counts:{total,open,done,ready,blocked,overdue,stale,wipOver},doingCards:[{id,title,movedAt,createdAt}]}]}` for every board |
 | GET | `/api/loop?project=` | `{loop:{status:'idle'\|'running'\|'halted',haltReason,lastTickAt,ticks}}` |
+| GET | `/api/loop/settings` | `{intervalMs,stuckDays,maxLoops,maxParallel,intervalAppliesOnRestart}` — loop thresholds; `maxParallel` caps board-wide DOING cards (default 5, 0 = unlimited) |
+| PATCH | `/api/loop/settings` | partial update of the same fields; out-of-range or non-integer → 422 `VALIDATION`. `intervalMs` re-arms the running supervisor |
 | POST | `/api/loop/start` | `/stop` | `/tick` | `tick` → `{loop,ready?,card?}`; `start` resumes, `stop` halts. Timeline: `loop.resumed` / `loop.tick` / `loop.halted`. |
 
 Statuses: 400 malformed body, 401 auth, 403 traversal/cross-origin write, 404 unknown project/card,
 409 conflict/stale/WIP, 422 validation (bad slug, unknown column, bad priority, missing `version`, …).
 `PATCH`/`move`/`DELETE` on a card require `version` (optimistic lock).
-WIP limits are enforced on add and move with `core.wipError` (`409 WIP_LIMIT`); the default columns
-ship with no limit.
+WIP is enforced on add and move in `assertWip` (`src/persistence/repos.ts`, `409 WIP_LIMIT`): each session bucket holds
+1 DOING card (a column's explicit `wipLimit` overrides it, `null` session shares one bucket), and the
+board as a whole holds at most `maxParallel` DOING cards (default 5, 0 = unlimited).
 
 ## Static
 
@@ -138,7 +141,8 @@ The **supervisor** (`src/supervisor.ts`) is the cross-board heartbeat: every
 alone. `node src/api/serve.ts` turns it on with `KANBAN_LOOP_MS` (`0` disables); `startServer` only
 starts one when asked (`{ loop: { intervalMs } }`), so tests stay quiet.
 
-A tick that finds a ready card moves it to DOING and wakes its session: pi-web first
+A tick that finds a ready card moves it to DOING (one TODO promoted per tick) and the supervisor
+wakes every card in DOING — each card is its own session and keeps its own retry clock: pi-web first
 (`POST /api/agent/new` for a card with no session yet — pi-web mints the id and answers with it —
 and `POST /api/agent/<id>` for a card that has one). A wake is injected only into a session that
 has stopped: `GET /api/agent/<id>?systemPrompt=0` is asked first, and a `busy` answer
@@ -153,7 +157,8 @@ never append to one JSONL: a lock file (`src/agent/session-lock.ts`) plus pi-web
 `runningSessionIds`, and — when either says nobody is there — a JSONL written in the last 120s,
 the only sign a `pi` started outside pi-web leaves behind.
 
-The tick also keeps the per-board "last tick / next card / why it stopped" that the UI's loop band
+The supervisor wakes every DOING card on each pass, in parallel (each wake key is
+`<projectId>#<cardId>`). The tick also keeps the per-board "last tick / next card / why it stopped" that the UI's loop band
 and the timeline (`loop.resumed` / `loop.halted` always; `loop.tick` only for a tick that moved a
 card — an empty tick moves the clock, not the record). A wake answered `busy` or
 `in-flight` does not advance the retry clock, so the next tick (15s) tries again — that session has

@@ -583,7 +583,7 @@ export async function executeKanban(args: KanbanArgs, env: Env): Promise<Result>
   const { db, rt } = await dbOf();
 
   // resume starts the doing-loop. Nothing here wakes a model: each tick moves the board's next
-  // TODO into DOING (WIP=1), so `check` reports where it stands.
+  // TODO into DOING (per-session bucket 1, board-wide maxParallel default 5), so `check` reports where it stands.
   if (action === "resume") {
     const target = args.project ?? (scope === "global" ? null : undefined);
     const projectId = target === null ? null : (target ?? boardSlug(args, env));
@@ -595,7 +595,7 @@ export async function executeKanban(args: KanbanArgs, env: Env): Promise<Result>
     return {
       ok: true,
       text: `loop running for ${projectId} (ticks ${loop.ticks})\n` +
-        "each tick moves the next TODO into DOING (WIP=1) on POST /api/loop/tick; it does not wake a model",
+        "each tick moves the next TODO into DOING (per-session bucket 1, board-wide maxParallel default 5) on POST /api/loop/tick; it does not wake a model",
       details: { scope: projectId === null ? "global" : "project", cards: listCards(db, projectId) },
     };
   }

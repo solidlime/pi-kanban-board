@@ -589,7 +589,7 @@ test("a snapshot that says doing is refused once the card is done", async (t) =>
   assert.equal(calls.length, 0);
 });
 
-test("forgetCard frees the board once its card is gone", async (t) => {
+test("forgetCard drops only that card wake state", async (t) => {
   const db = memDb(t);
   const project = createProject(db, { slug: "forget-board" });
   const first = createCard(db, { projectId: project.projectId, columnId: "doing", title: "消える" });
@@ -602,21 +602,18 @@ test("forgetCard frees the board once its card is gone", async (t) => {
   assert.deepEqual(mine().map((e) => [e.cardId, e.pid]), [[first.id, child.pid]],
     "the process says which card it believes it is running");
 
-  // DOING takes one card, so the next one can only arrive after the first has left it.
   repos.moveCard(db, project.projectId, first.id, "done", { actor: "test" });
   const second = createCard(db, { projectId: project.projectId, columnId: "doing", title: "次" });
-  assert.deepEqual(await wakeCardSession(db, project, second, { spawn, fetch: noPiWeb }), { refused: "in-flight" },
-    "the board still believes the first child owns it");
+  const woken = await wakeCardSession(db, project, second, { spawn, fetch: noPiWeb });
+  assert.equal(woken?.via, "pi", "a different card on the board wakes in parallel");
   forgetCard(project.projectId, first.id + 999);
-  assert.deepEqual(await wakeCardSession(db, project, second, { spawn, fetch: noPiWeb }), { refused: "in-flight" },
-    "forgetting a different card changes nothing");
-  assert.equal(calls.length, 1, "no second process yet");
+  assert.equal(mine().length, 2, "forgetting a different card changes nothing");
+  assert.equal(calls.length, 2, "no extra process");
 
   forgetCard(project.projectId, first.id);
-  assert.deepEqual(mine(), [], "the forgotten card is no longer claimed");
-  const woken = await wakeCardSession(db, project, second, { spawn, fetch: noPiWeb });
-  assert.equal(woken?.via, "pi", "once the stale entry is gone the next card runs");
-  assert.equal(calls.length, 2);
+  assert.deepEqual(mine().map((e) => e.cardId), [second.id], "only the forgotten card is gone");
+  assert.deepEqual(await wakeCardSession(db, project, second, { spawn, fetch: noPiWeb }), { refused: "in-flight" },
+    "the second card is still claimed");
 });
 
 test("forgetProject frees the board without a card to match", async (t) => {
@@ -723,4 +720,41 @@ test("pi spawn 成功も記録され、同一指紋の再 wake は duplicate に
   const stored = getCard(db, project.projectId, card.id);
   assert.deepEqual(await wakeCardSession(db, project, stored, opts), { refused: "duplicate" });
   assert.equal(calls.length, 1, "no second process for the same fingerprint");
+});
+
+test("同じボードの別カードは並列に wake できる（同じカードの二重だけ in-flight）", async (t) => {
+  const db = memDb(t);
+  const project = createProject(db, { slug: "parallel-cards" });
+  const a = createCard(db, { projectId: project.projectId, columnId: "doing", title: "a", sessionId: "sess-a" });
+  const b = createCard(db, { projectId: project.projectId, columnId: "doing", title: "b", sessionId: "sess-b" });
+  const sa = fakeSpawn(process.pid + 800011);
+  const sb = fakeSpawn(process.pid + 800012);
+  const { runningWakes } = await import("../../src/agent/driver.ts");
+
+  const outA = await wakeCardSession(db, project, a, { spawn: sa.spawn, fetch: noPiWeb });
+  const outB = await wakeCardSession(db, project, b, { spawn: sb.spawn, fetch: noPiWeb });
+  assert.equal(outA.via, "pi");
+  assert.equal(outB.via, "pi", "the second card is not refused while the first is alive");
+  assert.equal(sa.calls.length, 1);
+  assert.equal(sb.calls.length, 1);
+  assert.deepEqual(await wakeCardSession(db, project, a, { spawn: sa.spawn, fetch: noPiWeb }), { refused: "in-flight" },
+    "a double wake of the same card is still refused");
+  const mine = runningWakes().filter((e) => e.projectId === project.projectId);
+  assert.deepEqual(mine.map((e) => [e.cardId, e.pid]).sort(), [[a.id, sa.child.pid], [b.id, sb.child.pid]].sort());
+});
+
+test("同じボードの別カードは pi-web 経由でも並列に wake できる", async (t) => {
+  const db = memDb(t);
+  const project = createProject(db, { slug: "parallel-piweb" });
+  const a = createCard(db, { projectId: project.projectId, columnId: "doing", title: "a", sessionId: "aaaa1111-2222-3333-4444-555566667777" });
+  const b = createCard(db, { projectId: project.projectId, columnId: "doing", title: "b", sessionId: "bbbb1111-2222-3333-4444-555566667777" });
+  const { calls, fetch } = fakePiWebState(idleAgent());
+
+  const [ra, rb] = await Promise.all([
+    wakeCardSession(db, project, a, { spawn: fakeSpawn().spawn, fetch }),
+    wakeCardSession(db, project, b, { spawn: fakeSpawn().spawn, fetch }),
+  ]);
+  assert.equal(ra?.via, "pi-web");
+  assert.equal(rb?.via, "pi-web", "the other card is not refused as in-flight");
+  assert.equal(posts(calls).length, 2, "each card sends its own prompt");
 });

@@ -68,14 +68,16 @@ export function buildCardPrompt(project: Project, card: Card): string {
     criteria,
     ``,
     `完了したら kanban ツールでこのカードを done 列へ移してください（project: "${project.slug}", id: ${card.id}）。`,
-    // WIP=1: a blocked card left in doing starves the board until the stuck halt.
+    // A blocked card left in doing holds this session's WIP slot until the stuck halt.
     `中断するなら kanban ツールで blockedReason を書いて TODO に戻してください。`,
     `cwd の外のファイルは触らないこと。`,
   ].join("\n");
 }
 
-/** One live child per board: a second DOING card on the same board waits for the first. */
-const running = new Map<ProjectId, { child: ChildProcess; startedAt: number; cardId: EntityId }>();
+/** Keyed by wake key: one live child per card. A second wake of the same card waits for the first;
+ *  other cards on the same board run in parallel. */
+const running = new Map<string, { child: ChildProcess; startedAt: number; cardId: EntityId; projectId: ProjectId }>();
+const wakeKey = (projectId: ProjectId, cardId: EntityId): string => `${projectId}#${cardId}`;
 
 /**
  * The card is gone (deleted, or moved off the board): drop its watcher entry so the next wake
@@ -83,8 +85,9 @@ const running = new Map<ProjectId, { child: ChildProcess; startedAt: number; car
  * turn loses whatever it was writing, and its own kanban call now fails with NOT_FOUND.
  */
 export function forgetCard(projectId: ProjectId, cardId: EntityId): void {
-  if (running.get(projectId)?.cardId === cardId) running.delete(projectId);
-  lastWake.delete(wakeKey(projectId, cardId));
+  const key = wakeKey(projectId, cardId);
+  if (running.get(key)?.cardId === cardId) running.delete(key);
+  lastWake.delete(key);
 }
 
 /**
@@ -92,18 +95,19 @@ export function forgetCard(projectId: ProjectId, cardId: EntityId): void {
  * The process is left alone for the same reason as forgetCard.
  */
 export function forgetProject(projectId: ProjectId): void {
-  running.delete(projectId);
   const prefix = `${projectId}#`;
+  for (const key of [...running.keys()]) if (key.startsWith(prefix)) running.delete(key);
   for (const key of [...lastWake.keys()]) if (key.startsWith(prefix)) lastWake.delete(key);
+  for (const key of [...waking]) if (key.startsWith(prefix)) waking.delete(key);
 }
 
 /** Diagnostics for GET /api/loop: who this process believes it is running, and since when. */
 export function runningWakes(): Array<{ projectId: string; cardId: EntityId; pid: number | undefined; startedAt: number }> {
-  return [...running.entries()].map(([projectId, e]) => ({ projectId, cardId: e.cardId, pid: e.child.pid, startedAt: e.startedAt }));
+  return [...running.values()].map(e => ({ projectId: e.projectId, cardId: e.cardId, pid: e.child.pid, startedAt: e.startedAt }));
 }
 /** A wake already in flight. `/api/agent/new` mints the id on the pi-web side, so two
  *  concurrent calls would create two sessions the card can never reconcile. */
-const waking = new Set<ProjectId>();
+const waking = new Set<string>();
 
 /**
  * Last delivered wake per card: pi-web answers 2xx but a session between turns probes idle, so
@@ -111,7 +115,6 @@ const waking = new Set<ProjectId>();
  * fingerprint (updatedAt|version) is what makes a changed card a new wake.
  */
 const lastWake = new Map<string, { sessionId: string; fingerprint: string; at: number }>();
-const wakeKey = (projectId: ProjectId, cardId: EntityId): string => `${projectId}#${cardId}`;
 /** Same prompt to the same idle session inside this window is a duplicate, not a retry. */
 const REWAKE_COOLDOWN_MS = 15 * 60 * 1000;
 /**
@@ -251,17 +254,18 @@ export async function wakeCardSession(db: Db, project: Project, card: Card, opts
   // Sweep entries no delivery could still be retried against; the map is process-wide.
   const sweepAt = opts.now?.() ?? Date.now();
   for (const [key, e] of lastWake) if (sweepAt - e.at > WAKE_CHILD_TTL_MS) lastWake.delete(key);
-  const entry = running.get(project.projectId);
+  const inFlightKey = wakeKey(project.projectId, card.id);
+  const entry = running.get(inFlightKey);
   if (entry && (opts.now?.() ?? Date.now()) - entry.startedAt > WAKE_CHILD_TTL_MS
     && (entry.child.exitCode !== null || entry.child.killed)) {
-    running.delete(project.projectId);
+    running.delete(inFlightKey);
   }
-  if (running.has(project.projectId) || waking.has(project.projectId)) return { refused: "in-flight" };
-  waking.add(project.projectId);
+  if (running.has(inFlightKey) || waking.has(inFlightKey)) return { refused: "in-flight" };
+  waking.add(inFlightKey);
   try {
     return await startSession(db, project, card, opts);
   } finally {
-    waking.delete(project.projectId);
+    waking.delete(inFlightKey);
   }
 }
 
@@ -299,9 +303,9 @@ async function startSession(db: Db, project: Project, card: Card, opts: WakeOpti
   // pi-web goes first. It owns the sessions it started, and a card pointed at a live session has
   // to reach that session — asking the local gate first would call pi-web's own run a second
   // writer and drop the prompt. A new card has nothing to gate: pi-web mints its id.
-  // Known gap: `waking`/`running` are per board, so two cards pointing at one session (on two
-  // boards) each get the prompt. The JSONL is safe — pi-web serializes one session — but that
-  // session gets two prompts.
+  // Known gap: `waking`/`running` are per card, so two cards pointing at one session each get
+  // the prompt. The JSONL is safe — pi-web serializes one session — but that session gets two
+  // prompts.
   const viaPiWeb = await wakeInPiWeb(project, existing, prompt, opts);
   if (viaPiWeb !== null && "refused" in viaPiWeb) {
     // busy: the turn will end and the supervisor retries. unclear: pi-web may still start it, and
@@ -326,7 +330,7 @@ async function startSession(db: Db, project: Project, card: Card, opts: WakeOpti
     : ["-p", "--session", sessionId, prompt];
   const spawnFn = opts.spawn ?? nodeSpawn;
   const child = spawnFn(opts.bin ?? "pi", args, { cwd: sessionCwd(project), stdio: ["ignore", "pipe", "pipe"], env: process.env });
-  running.set(project.projectId, { child, startedAt: Date.now(), cardId: card.id });
+  running.set(key, { child, startedAt: Date.now(), cardId: card.id, projectId: project.projectId });
   // `error` and `exit` both end the child, and they can both fire (error, then exit). A second
   // release would delete the lock a wake that started in between now owns.
   let released = false;
@@ -334,7 +338,7 @@ async function startSession(db: Db, project: Project, card: Card, opts: WakeOpti
     if (released) return;
     released = true;
     held.release();
-    if (running.get(project.projectId)?.child === child) running.delete(project.projectId);
+    if (running.get(key)?.child === child) running.delete(key);
   };
   child.on("exit", release);
   child.on("error", release);

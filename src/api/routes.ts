@@ -1375,7 +1375,7 @@ async function patchLoopSettings(ctx: Ctx): Promise<void> {
 
 /**
  * Start marks the loop running; a tick names the next TODO card and moves it into DOING
- * (WIP=1, `moved` in the response) without waking a model. A board with nothing ready keeps
+ * (one TODO promoted per tick, `moved` in the response) without waking a model. A board with nothing ready keeps
  * running with `nextCardId: null`: only a stop, the budget or a stuck card halts it.
  */
 async function postLoop(ctx: Ctx, action: string): Promise<void> {
