@@ -30,6 +30,7 @@ import { buildDigest, parseSince } from "../core/digest.js";
 import { storeBlob } from "../media.js";
 import { isVerdict, type Verdict } from "../core/verdict.js";
 import { reactionFromEvent, renderReactionLines, type ReactionItem } from "../core/reactions.js";
+import { latestDeliverables } from "../core/deliverable-versions.js";
 
 export type Scope = "project" | "global";
 
@@ -411,6 +412,7 @@ function deliverableLine(d: Deliverable, prefix = ""): string {
 // ---------------------------------------------------------------- per-turn injection
 
 const INJECT_MAX = 2000;
+const COMMENT_MAX = 10;
 const INJECT_DONE = 3;
 
 /**
@@ -418,6 +420,25 @@ const INJECT_DONE = 3;
  */
 function markReactionsSeen(db: Db, slug: string, seq: number): void {
   run(db, "INSERT INTO kv_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", `kanban.reactionSeen.${slug}`, String(seq));
+}
+
+/**
+ * 最新版成果物の現在コメント（非空・未アーカイブ）を最大 10 件・id 昇順の 1 行にまとめる。
+ * 超過分は 1 行で件数を告げる。1 件も無ければ空配列。
+ */
+function latestCommentLines(cards: readonly Card[], deliverables: readonly Deliverable[]): string[] {
+  const rows = latestDeliverables(cards, deliverables)
+    .filter((d) => d.meta?.archived !== true && String(d.meta?.userComment ?? "").trim() !== "")
+    .sort((a, b) => a.id - b.id);
+  if (rows.length === 0) return [];
+  const parts = rows.slice(0, COMMENT_MAX).map((d) => {
+    const title = clip(inlineText(d.title), 24);
+    const comment = clip(inlineText(String(d.meta?.userComment)), 60);
+    return `#${d.id}「${title}」:「${comment}」`;
+  });
+  const out = ["成果物コメント: " + parts.join(" / ")];
+  if (rows.length > COMMENT_MAX) out.push("ほか" + (rows.length - COMMENT_MAX) + "件は deliverable list で確認");
+  return out;
 }
 
 /**
@@ -459,14 +480,17 @@ export async function refreshInjection(cwd: string, firstTurn = true): Promise<s
         if (unread.length > 0) reactionLines = renderReactionLines(unread, (id) => titles.get(id) ?? "");
       }
     }
-    return renderInjection(rt, slug, listColumns(db, slug), listCards(db, slug), reactionLines, firstTurn);
+    const columns = listColumns(db, slug);
+    const cards = listCards(db, slug);
+    const commentLines = latestCommentLines(cards, listDeliverables(db, slug));
+    return renderInjection(rt, slug, columns, cards, reactionLines, firstTurn, commentLines);
   } catch {
     // not initialized / unreadable: no injection beats a wrong one
     return null;
   }
 }
 
-export function renderInjection(rt: Runtime, projectId: string, columns: ColumnDef[], cards: Card[], reactionLines: readonly string[] = [], firstTurn = true): string | null {
+export function renderInjection(rt: Runtime, projectId: string, columns: ColumnDef[], cards: Card[], reactionLines: readonly string[] = [], firstTurn = true, commentLines: readonly string[] = []): string | null {
   if (cards.length === 0) return null;
   const ordered = columnsByOrd(columns);
   const counts = ordered.map((c) => `${inlineText(c.name)} ${cards.filter((k) => k.columnId === c.id).length}`).join(" / ");
@@ -492,6 +516,8 @@ export function renderInjection(rt: Runtime, projectId: string, columns: ColumnD
     // The token value never enters the prompt (it would be replayed to the model as text).
     lines.push(`GUI: ${rt.url} (token link: /kanban url).`);
   }
+  // コメント行は WORK/GUI の後（</kanban> の直前）: 予算超過の lines.pop() で最初に落ちる。
+  for (const line of commentLines) lines.push(line);
   const open = `<kanban project="${inlineText(projectId)}">`;
   // 反応行はブロックの外: ボードのデータと、それへの指示を混ぜない。
   const build = (body: readonly string[]): string => [open, ...body, "</kanban>", ...reactionLines].join("\n");

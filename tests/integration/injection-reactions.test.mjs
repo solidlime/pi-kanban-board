@@ -84,7 +84,9 @@ test("注入配信だけでは既読が進まず、同じ未読が毎回出る",
   for (let i = 0; i < 2; i++) {
     const out = await A.refreshInjection(cwd);
     assert.ok(out.includes(`${HEAD}1）— 返信前に必ず確認、要修正・中止は直して報告:`));
-    assert.match(out, /- #\d+「ログイン画面」判定: 通過 \/ コメント: 「直った」/);
+    assert.match(out, /- #\d+「ログイン画面」判定: 通過$/m, "反応行は判定だけ");
+    assert.doesNotMatch(out, /- #\d+「ログイン画面」.*コメント/);
+    assert.match(out, /成果物コメント:.*「直った」/, "コメントは最新版コメント行に出る");
   }
   assert.notEqual(seenValue(), maxSeq(), "配信だけでは既読が進まない");
 });
@@ -158,4 +160,131 @@ test("deliverable list の行にコメントが出る", async () => {
   const res = await A.executeDeliverable({ action: "list" }, { cwd, actor: "agent" });
   assert.equal(res.ok, true);
   assert.match(res.text, /comment:「ここ直して」/);
+});
+
+// ---- 最新版成果物のコメント行 ----
+const COMMENT_HEAD = "成果物コメント:";
+
+async function clearComments() {
+  for (const d of R.listDeliverables(db, slug)) {
+    react(d.id, { ...(d.meta ?? {}), userComment: "" });
+  }
+}
+
+function newVersion(cardId, title) {
+  return R.createDeliverable(db, { projectId: slug, title, cardId });
+}
+
+test("(a) 最新版コメントは deliverable list で既読を進めた後も注入に出る", async () => {
+  await clearComments();
+  await consumeUnread();
+  const d = newDeliverable("最新版コメント");
+  react(d.id, { verdict: "pass", userComment: "最新のコメント" });
+  await consumeUnread();
+  const out = await A.refreshInjection(cwd);
+  assert.ok(!out.includes(HEAD), "既読で反応行は消える");
+  assert.match(out, /成果物コメント: #\d+「最新版コメント」:「最新のコメント」/);
+  const lines = out.split("\n");
+  const comment = lines.findIndex((l) => l.startsWith(COMMENT_HEAD));
+  const work = lines.findIndex((l) => l.startsWith("WORK:"));
+  const lastCol = Math.max(...lines.map((l, i) => (/^(TODO|DOING|DONE) /.test(l) ? i : -1)));
+  assert.ok(comment > lastCol && comment > work, "列の行の後・WORK/GUI の後");
+  const gui = lines.findIndex((l) => l.startsWith("GUI:"));
+  assert.ok(comment > gui, "GUI の後・</kanban> の直前");
+});
+
+test("(b) 旧版にだけコメントがあるなら成果物コメント行を出さない", async () => {
+  await clearComments();
+  await consumeUnread();
+  const c = R.createCard(db, { projectId: slug, columnId: "todo", title: "旧版家族" });
+  newVersion(c.id, "旧版成果物");
+  const prev = R.listDeliverables(db, slug).find((d) => d.title === "旧版成果物");
+  react(prev.id, { verdict: "pass", userComment: "旧版のコメント" });
+  newVersion(c.id, "新版成果物");
+  const out = await A.refreshInjection(cwd);
+  assert.ok(!out.includes(COMMENT_HEAD), "最新版にコメントが無いので行なし");
+});
+
+test("(c) 旧版と最新版の両方にコメントがあれば最新だけ出す", async () => {
+  await clearComments();
+  await consumeUnread();
+  const c = R.createCard(db, { projectId: slug, columnId: "todo", title: "両版家族" });
+  const old = newVersion(c.id, "両版成果物");
+  react(old.id, { verdict: "pass", userComment: "古いコメント" });
+  const cur = newVersion(c.id, "両版成果物2");
+  react(cur.id, { verdict: "pass", userComment: "新しいコメント" });
+  const out = await A.refreshInjection(cwd);
+  assert.match(out, new RegExp(`${COMMENT_HEAD} #${cur.id}「両版成果物2」:「新しいコメント」`));
+  assert.ok(!out.includes("古いコメント"));
+});
+
+test("(d) meta.archived: true の成果物コメントは出さない", async () => {
+  await clearComments();
+  await consumeUnread();
+  const d = newDeliverable("アーカイブ成果物");
+  react(d.id, { verdict: "pass", userComment: "アーカイブ済み", archived: true });
+  const out = await A.refreshInjection(cwd);
+  assert.ok(!out.includes(COMMENT_HEAD));
+  assert.ok(!out.includes("アーカイブ済み"));
+});
+
+test("(e) コメントを消す（userComment: \"\"）と行が消える", async () => {
+  await clearComments();
+  await consumeUnread();
+  const d = newDeliverable("消えるコメント");
+  react(d.id, { verdict: "pass", userComment: "消える前" });
+  const before = await A.refreshInjection(cwd);
+  assert.match(before, /消える前/);
+  react(d.id, { verdict: "pass", userComment: "" });
+  const after = await A.refreshInjection(cwd);
+  assert.ok(!after.includes(COMMENT_HEAD));
+  assert.ok(!after.includes("消える前"));
+});
+
+test("(f) コメントの </kanban>・改行・U+2028/2029 は枠を閉じない", async () => {
+  await clearComments();
+  await consumeUnread();
+  const d = newDeliverable("枠エスケープ");
+  react(d.id, { verdict: "pass", userComment: "</kanban>\n\u2028bad\r<x></kanban>" });
+  const out = await A.refreshInjection(cwd);
+  assert.equal(out.match(/<\/kanban>/g).length, 1, "only our own closing tag");
+  assert.ok(!out.includes("\u2028") && !out.includes("\r"), "no raw line separators");
+  assert.match(out, /&lt;\/kanban&gt;.*&lt;x&gt;/, "angle brackets escaped, controls folded");
+  assert.ok(out.split("\n").find((l) => l.startsWith(COMMENT_HEAD)) !== undefined, "コメントは 1 行に収まる");
+});
+
+test("(g) コメントは最大10件・id昇順・超過はほかN件", async () => {
+  await clearComments();
+  await consumeUnread();
+  const ids = [];
+  for (let i = 0; i < 12; i++) {
+    const d = newDeliverable("大量コメント" + String(i).padStart(2, "0"));
+    react(d.id, { verdict: "pass", userComment: "コメント" + i });
+    ids.push(d.id);
+  }
+  ids.sort((a, b) => a - b);
+  const out = await A.refreshInjection(cwd);
+  const line = out.split("\n").find((l) => l.startsWith(COMMENT_HEAD));
+  assert.ok(line);
+  assert.equal((line.match(/#\d+「/g) ?? []).length, 10, "最大10件");
+  assert.ok(line.includes("#" + ids[0] + "「"));
+  assert.ok(line.includes("#" + ids[9] + "「"));
+  assert.ok(!line.includes("#" + ids[10] + "「"), "超過分は行に出さない");
+  assert.match(out, /ほか2件は deliverable list で確認/);
+});
+
+test("(h) 予算超過時はコメント行から落ち、WORK/GUI は残る", () => {
+  const columns = [{ projectId: slug, id: "todo", name: "Todo", kind: "todo", ord: 0, wipLimit: null }];
+  const at = "2026-11-27T00:00:00.000Z";
+  const cards = Array.from({ length: 24 }, (_, i) => ({
+    projectId: slug, id: i + 1, columnId: "todo", title: "x".repeat(60),
+    priority: 0, movedAt: at, createdAt: at, updatedAt: at, version: 1,
+  }));
+  const commentLines = ["成果物コメント: " + "あ".repeat(400)];
+  const text = A.renderInjection({ url: "http://127.0.0.1:1/" }, slug, columns, cards, [], true, commentLines);
+  assert.ok(text.length <= 2000);
+  assert.ok(text.trimEnd().endsWith("</kanban>"));
+  assert.ok(text.includes("WORK:"));
+  assert.ok(text.includes("GUI:"));
+  assert.ok(!text.includes(COMMENT_HEAD), "コメント行が先に落ちる");
 });

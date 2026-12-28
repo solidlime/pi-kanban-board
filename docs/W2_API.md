@@ -191,3 +191,22 @@ second source of truth and a restart does not forget.
 whoever reads or takes a lock first deletes the expired ones. That keeps a crashed daemon from
 wedging a board and needs no sweeper thread. The table arrives as migration 3
 (`MIGRATIONS` in `src/persistence/migrations.ts`); a filled v2 database upgrades in place.
+
+## Injection reactions and deliverable comments
+
+The `<kanban>` injection carries two separate signals:
+
+- **反応行** (`src/core/reactions.ts`): unread verdict changes only (`deliverable.updated`
+  with `payload.changes.verdict`). Comment-only events are ignored — `ReactionItem` has no
+  comment field — and the read watermark advances only when the `deliverable` tool runs, never
+  on injection delivery.
+- **成果物コメント行** (`src/core/deliverable-versions.ts` + `refreshInjection`): the current
+  `meta.userComment` of the **newest** deliverable per version group (card-linked deliverables
+  grouped by `card:<cardId>`, orphans by basename/title with extension, parenthetical and
+  trailing version tokens stripped — the same `groupKey` as `web/src/render.ts`). Only non-empty,
+  non-archived (`meta.archived !== true`) comments appear, id ascending, max 10 (overflow
+  says `ほかN件は deliverable list で確認`), passed through `inlineText()` and clipped to 24/60 chars.
+  It sits inside `<kanban>` after WORK/GUI (just before `</kanban>`), independent of the
+  reaction watermark, so a comment stays visible after `deliverable list` marks reactions seen.
+  Simplification: no `previewFor` title matching or card-existence check (the web preview does
+  that); the injection uses the plain group key.
