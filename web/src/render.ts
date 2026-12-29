@@ -8,7 +8,7 @@ import type { TimelineEvent } from '../../src/shared/events.js';
 import { cardRefFileSrc, deliverableFileSrc, deliverableViewSrc, type LoopInfo } from './api.js';
 import { deliverableItems, kindOf, meanLuma, mediaBox, posterCandidates, sharedViewer, stopMedia } from './viewer.js';
 import {
-  acceptanceProgress, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed, staleDays,
+  acceptanceProgress, atText, blocksCards, cardKey, cardMatches, cardsInColumn, daysSinceMoved, isBlocked, isClosed, staleDays,
   isDoneColumn, isStalled, lastActorOf, openBlockers, readyCards, reviewCards, verdictOf, deliverableVerdictOf, delivMatches,
   isArchivedDeliverable, archiveShown, sortReviewRows, needsComment,
   verdictShown, VERDICTS, DONE_PREVIEW, type CardKey, type DelivMode, type DelivSortCol, type DelivVerdict, type Pane, type ReviewSortRow, type Store, type Verdict,
@@ -2055,11 +2055,6 @@ function updatedCell(card: Card): HTMLElement {
   return td;
 }
 
-/** ISO の日時を、盤面の他の日時と同じ MM-DD HH:mm で（サーバーが返す文字列のまま、UTC 表記）。 */
-function atText(iso: string): string {
-  return iso.slice(5, 16).replace('T', ' ');
-}
-
 /** イベント 1 件の行。右ペインと成果物ダイアログの履歴が同じ見た目を共有する。 */
 function eventRow(e: TimelineEvent): HTMLElement {
   const pl = (e.payload ?? {}) as { version?: number; patches?: string[]; changed?: string[] };
@@ -2642,7 +2637,7 @@ function renderLocks(view: View, s: Store): void {
   if (view.locksSig === sig) return;
   view.locksSig = sig;
   view.locksText.textContent = locks
-    .map(l => `板${s.projectName ? `「${s.projectName}」` : ''}を ${l.owner} が保持${l.expiresAt ? `（〜${l.expiresAt.slice(5, 16).replace('T', ' ')}）` : ''}`)
+    .map(l => `板${s.projectName ? `「${s.projectName}」` : ''}を ${l.owner} が保持${l.expiresAt ? `（〜${atText(l.expiresAt)}）` : ''}`)
     .join(' · ');
 }
 

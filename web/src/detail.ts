@@ -6,7 +6,7 @@ import type { ProjectRef } from '../../src/shared/api.js';
 import type { TimelineEvent } from '../../src/shared/events.js';
 import type { DependencyType, PatchCardReq, SessionRef } from '../../src/shared/api.js';
 import {
-  acceptanceProgress, cardKey, edgesOf, isClosed, keyOf, lastActorOf, parseKey, type CardKey, type Store,
+  acceptanceProgress, atText, cardKey, edgesOf, isClosed, keyOf, lastActorOf, parseKey, type CardKey, type Store,
 } from './store.js';
 import { attachmentSrc, attachmentViewSrc } from './api.js';
 import { attachmentItems, deliverableItems, sharedViewer } from './viewer.js';
@@ -575,7 +575,7 @@ export function mountDetail(root: HTMLElement, h: DetailHandlers): DetailView {
     if (!mine.length) tlList.append(el('div', 'd-empty', '履歴なし'));
     for (const e of shown.slice().reverse()) {
       const row = el('div', 'd-tl-row');
-      row.append(el('span', 'tl-at', e.at.slice(5, 16).replace('T', ' ')), el('span', 'tl-kind', e.kind));
+      row.append(el('span', 'tl-at', atText(e.at)), el('span', 'tl-kind', e.kind));
       if (e.actor) row.append(el('span', 'tl-actor', e.actor));
       tlList.append(row);
     }

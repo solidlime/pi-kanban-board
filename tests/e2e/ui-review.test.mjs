@@ -643,8 +643,9 @@ test("#58 詳細表の動画サムネはインライン再生しない（control
 
 // #58: 追加日は一覧の履歴行と同じ MM-DD HH:mm で、ファイル欄と各版行に。
 test("#58 成果物ダイアログは追加日を出す（ファイル欄・版行）", () => {
-  assert.match(render, /function atText\(iso: string\): string \{\s*return iso\.slice\(5, 16\)\.replace\('T', ' '\);\s*\}/,
-    "one formatter for the same MM-DD HH:mm the history rows use");
+  assert.match(store, /export function atText\(iso: string\): string \{[\s\S]{0,200}new Date\(iso\)/,
+    "one formatter, in the browser's local time (not the server's UTC slice)");
+  assert.match(render, /el\('div', 'dvd-at', '追加 ' \+ atText\(d\.createdAt\)\)/, "the deliverable rows use it");
   assert.match(render, /chips,\s*el\('div', 'dvd-at', '追加 ' \+ atText\(d\.createdAt\)\)/,
     "the shown deliverable's createdAt sits in the file section");
   assert.match(render, /row\.title = atText\(o\.createdAt\);/, "the row keeps the full text in the title");

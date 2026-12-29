@@ -547,6 +547,14 @@ export function acceptanceProgress(body: string | undefined | null): { total: nu
   return { total, done };
 }
 
+/** ISO の日時を表示用の MM-DD HH:mm に。ブラウザ（PC）のローカル時刻で出す。 */
+export function atText(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 /**
  * Board-side text filter used by saved views with `focus` and the deliverable tab's row search.
  * `#id` is an exact id match, digits substring-match the id; title, body, owner, labels,

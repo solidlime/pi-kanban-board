@@ -443,6 +443,12 @@ function acceptanceProgress(body) {
   }
   return { total, done };
 }
+function atText(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const p2 = (n) => String(n).padStart(2, "0");
+  return `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
 function cardMatches(card, q) {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
@@ -2526,9 +2532,6 @@ function updatedCell(card) {
   td.append(el3("span", "cid", "#" + card.id), el3("span", "rv-v", "v" + card.version));
   return td;
 }
-function atText(iso) {
-  return iso.slice(5, 16).replace("T", " ");
-}
 function eventRow(e) {
   const pl = e.payload ?? {};
   const fields = pl.patches ?? pl.changed ?? [];
@@ -3063,7 +3066,7 @@ function renderLocks(view2, s) {
   const sig = locks.map((l) => `${l.resource}:${l.owner}:${l.expiresAt}`).join("");
   if (view2.locksSig === sig) return;
   view2.locksSig = sig;
-  view2.locksText.textContent = locks.map((l) => `\u677F${s.projectName ? `\u300C${s.projectName}\u300D` : ""}\u3092 ${l.owner} \u304C\u4FDD\u6301${l.expiresAt ? `\uFF08\u301C${l.expiresAt.slice(5, 16).replace("T", " ")}\uFF09` : ""}`).join(" \xB7 ");
+  view2.locksText.textContent = locks.map((l) => `\u677F${s.projectName ? `\u300C${s.projectName}\u300D` : ""}\u3092 ${l.owner} \u304C\u4FDD\u6301${l.expiresAt ? `\uFF08\u301C${atText(l.expiresAt)}\uFF09` : ""}`).join(" \xB7 ");
 }
 function renderSelectionBar(view2, s) {
   const bar = view2.selbar;
@@ -3836,7 +3839,7 @@ function mountDetail(root2, h) {
     if (!mine.length) tlList.append(el4("div", "d-empty", "\u5C65\u6B74\u306A\u3057"));
     for (const e of shown.slice().reverse()) {
       const row = el4("div", "d-tl-row");
-      row.append(el4("span", "tl-at", e.at.slice(5, 16).replace("T", " ")), el4("span", "tl-kind", e.kind));
+      row.append(el4("span", "tl-at", atText(e.at)), el4("span", "tl-kind", e.kind));
       if (e.actor) row.append(el4("span", "tl-actor", e.actor));
       tlList.append(row);
     }
