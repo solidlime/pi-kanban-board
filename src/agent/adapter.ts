@@ -19,7 +19,7 @@ import {
 } from "../persistence/repos.js";
 import type { RunningServer } from "../api/start.js";
 import { probeSession, wakeCardSession, wakingEnabled } from "./driver.js";
-import { piWebUrl } from "./session-lock.js";
+import { resolvePiWebUrl } from "./session-lock.js";
 import { columnsByOrd } from "../core/project.js";
 import { sortCards } from "../core/card.js";
 import { assertBlockedReason, assertHandover, assertLabels, assertPriority, assertTitle, invalid, TITLE_MAX } from "../core/validation.js";
@@ -283,7 +283,7 @@ function resolveSession(spec: string | undefined, env: Env): { ok: true; value: 
 async function claimGuard(env: Env, card: Card, own: string): Promise<{ ok: true; note: string } | { ok: false; text: string }> {
   const oldId = card.sessionId ?? null;
   if (oldId === null || oldId === own) return { ok: true, note: "" };
-  const probe = await probeSession(piWebUrl(), oldId, env.fetch ?? fetch);
+  const probe = await probeSession(await resolvePiWebUrl(undefined, env.fetch ?? fetch), oldId, env.fetch ?? fetch);
   if (probe === "busy") return { ok: false, text: `card #${card.id} is in ${oldId}'s turn; claim it only when it is idle` };
   return { ok: true, note: probe === "unknown" ? " (owner could not be probed; claimed anyway)" : "" };
 }

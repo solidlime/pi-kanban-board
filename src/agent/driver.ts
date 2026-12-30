@@ -12,7 +12,7 @@ import type { EntityId, ProjectId } from "../shared/ids.js";
 import { getCard, getColumn, updateCard } from "../persistence/repos.js";
 import { parseAcceptance } from "../core/acceptance.js";
 import { sessionDirName } from "../core/sessions.js";
-import { acquireSessionLock, piWebUrl } from "./session-lock.js";
+import { acquireSessionLock, resolvePiWebUrl } from "./session-lock.js";
 
 export type SpawnFn = typeof nodeSpawn;
 
@@ -196,7 +196,7 @@ const PIWEB_WAKE_TIMEOUT_MS = 30000;
  */
 async function wakeInPiWeb(project: Project, sessionId: string | null, prompt: string, opts: WakeOptions): Promise<{ sessionId: string } | WakeRefusal | null> {
   const doFetch = opts.fetch ?? globalThis.fetch;
-  const base = piWebUrl(opts.piwebUrl);
+  const base = await resolvePiWebUrl(opts.piwebUrl, doFetch);
   // A queued prompt outlives the turn it waits for and lands on a card that may be done by then.
   // Ask first; only a positive answer refuses, and a new session has nothing to ask about.
   if (sessionId !== null && await probeSession(base, sessionId, doFetch) === "busy") {

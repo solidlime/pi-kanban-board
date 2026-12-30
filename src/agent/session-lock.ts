@@ -2,7 +2,7 @@
 // one session (pi-web's own agent loop, the supervisor, a manual wake) corrupt it. The
 // authority is pi-web, which spawns sessions through its own queue and never takes this lock;
 // the lock file and a recent mtime are the fallback for a board that runs without pi-web.
-import { closeSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -36,6 +36,64 @@ export function piWebUrl(url?: string): string {
   return raw;
 }
 
+const PIWEB_RUN_DIR = path.join(homedir(), ".pi", "agent", "pi-web-run");
+const DISCOVER_TTL_MS = 30_000;
+let discovered: { url: string; at: number } | null = null;
+
+/** Test seam: forget the discovered url so the next call probes again. */
+export function resetPiWebDiscovery(): void {
+  discovered = null;
+}
+
+/** pi-web's own run records: one JSON per live launcher, with the port it listens on. */
+function runRecordUrls(dir: string): string[] {
+  const out: string[] = [];
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return out;
+  }
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    try {
+      const rec = JSON.parse(readFileSync(path.join(dir, name), "utf8")) as { url?: unknown };
+      if (typeof rec.url === "string" && rec.url.length > 0) out.push(rec.url.replace(/\/+$/, ""));
+    } catch {
+      // half-written or pruned record: no url to learn here
+    }
+  }
+  return out;
+}
+
+/**
+ * The pi-web this board talks to. An explicit url or KANBAN_PIWEB_URL wins; otherwise ask the
+ * run records pi-web writes (~/.pi/agent/pi-web-run/<pid>.json) which port it actually got, and
+ * fall back to the default port when none answers. Probing is what proves the candidate is
+ * pi-web and alive — a stale record (killed by hand) is just skipped.
+ */
+export async function resolvePiWebUrl(
+  url?: string,
+  doFetch: typeof globalThis.fetch = globalThis.fetch,
+  dir: string = PIWEB_RUN_DIR,
+): Promise<string> {
+  if (url !== undefined || process.env.KANBAN_PIWEB_URL !== undefined) return piWebUrl(url);
+  if (discovered !== null && Date.now() - discovered.at < DISCOVER_TTL_MS) return discovered.url;
+  const candidates = [...new Set([...runRecordUrls(dir), PIWEB_DEFAULT_URL])];
+  for (const c of candidates) {
+    try {
+      const res = await doFetch(`${c}/api/agent/running`, { signal: AbortSignal.timeout(PIWEB_TIMEOUT_MS) });
+      if (res.ok) {
+        discovered = { url: c, at: Date.now() };
+        return c;
+      }
+    } catch {
+      // refused / timed out / not pi-web: try the next candidate
+    }
+  }
+  return piWebUrl();
+}
+
 export interface SessionLock {
   /**
    * Hand the lock to the process that actually writes the JSONL. A spawned `pi -p` outlives us:
@@ -62,7 +120,8 @@ export interface SessionLockOptions {
 async function runningInPiWeb(sessionId: string, opts: SessionLockOptions): Promise<boolean | null> {
   const doFetch = opts.fetch ?? globalThis.fetch;
   try {
-    const res = await doFetch(`${piWebUrl(opts.url)}/api/agent/running`, { signal: AbortSignal.timeout(PIWEB_TIMEOUT_MS) });
+    const base = await resolvePiWebUrl(opts.url, doFetch);
+    const res = await doFetch(`${base}/api/agent/running`, { signal: AbortSignal.timeout(PIWEB_TIMEOUT_MS) });
     if (!res.ok) return null;
     const body = await res.json() as { runningSessionIds?: unknown };
     return Array.isArray(body.runningSessionIds) ? body.runningSessionIds.includes(sessionId) : null;

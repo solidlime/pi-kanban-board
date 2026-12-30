@@ -151,7 +151,10 @@ a queued prompt outlives the turn it waits for and lands on a card that may alre
 probe is a positive check only: an unreachable, slow or non-2xx probe counts as idle, and the
 `prompt` POST itself is the refusal on a running session (no `streamingBehavior`, which would
 queue instead). Only when pi-web is unreachable — a refused connection or a 5xx — does the board spawn a
-`pi -p` of its own. A 4xx, a timeout, and a 2xx that carries `success:false` all claim nothing and
+`pi -p` of its own. Which port is pi-web: `KANBAN_PIWEB_URL` wins when set; otherwise the board
+reads pi-web's own run records (`~/.pi/agent/pi-web-run/<pid>.json`, each with its `url`) and takes
+the first one whose `/api/agent/running` answers 200, falling back to `http://127.0.0.1:8787` — so a
+pi-web started on a non-default port (Windows: 30141) is found without configuring anything. A 4xx, a timeout, and a 2xx that carries `success:false` all claim nothing and
 start no process. That path is gated so two writers
 never append to one JSONL: a lock file (`src/agent/session-lock.ts`) plus pi-web's
 `runningSessionIds`, and — when either says nobody is there — a JSONL written in the last 120s,

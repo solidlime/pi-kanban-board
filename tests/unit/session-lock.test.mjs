@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import "./_load.mjs";
 
-const { acquireSessionLock } = await import("../../src/agent/session-lock.ts");
+const { acquireSessionLock, resolvePiWebUrl, resetPiWebDiscovery } = await import("../../src/agent/session-lock.ts");
 
 /** A throwaway HOME plus the session folder a board's cwd would name. */
 function sandbox(t) {
@@ -172,4 +172,55 @@ test("bind 後の release は子のものであるときだけ消す", async (t)
   writeFileSync(lockPath("sid-bind-release"), String(child.pid));
   lock.release();
   assert.equal(existsSync(lockPath("sid-bind-release")), false, "it does delete the lock it bound to");
+});
+
+/** Discovery: pi-web's run records name the port it actually got (7950x: 30141, not 8787). */
+function discoverySandbox(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), "kb-run-"));
+  const beforeUrl = process.env.KANBAN_PIWEB_URL;
+  delete process.env.KANBAN_PIWEB_URL;
+  resetPiWebDiscovery();
+  t.after(() => {
+    if (beforeUrl === undefined) delete process.env.KANBAN_PIWEB_URL;
+    else process.env.KANBAN_PIWEB_URL = beforeUrl;
+    resetPiWebDiscovery();
+  });
+  return dir;
+}
+
+test("resolvePiWebUrl: 走っている pi-web の run record から URL を拾う", async (t) => {
+  const dir = discoverySandbox(t);
+  writeFileSync(path.join(dir, "82940.json"), JSON.stringify({ port: 30141, url: "http://127.0.0.1:30141/" }));
+  const calls = [];
+  const fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).startsWith("http://127.0.0.1:30141/")) return { ok: true, status: 200, json: async () => ({}) };
+    throw new Error("ECONNREFUSED");
+  };
+  assert.equal(await resolvePiWebUrl(undefined, fetch, dir), "http://127.0.0.1:30141");
+  assert.deepEqual(calls, ["http://127.0.0.1:30141/api/agent/running"], "the record beats the default port");
+});
+
+test("resolvePiWebUrl: 死んだ record は飛ばして既定ポートに落ちる", async (t) => {
+  const dir = discoverySandbox(t);
+  writeFileSync(path.join(dir, "1.json"), JSON.stringify({ url: "http://127.0.0.1:30141" }));
+  const calls = [];
+  const fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).startsWith("http://127.0.0.1:8787/")) return { ok: true, status: 200, json: async () => ({}) };
+    throw new Error("ECONNREFUSED");
+  };
+  assert.equal(await resolvePiWebUrl(undefined, fetch, dir), "http://127.0.0.1:8787");
+  assert.deepEqual(calls, ["http://127.0.0.1:30141/api/agent/running", "http://127.0.0.1:8787/api/agent/running"]);
+});
+
+test("resolvePiWebUrl: 明示 url と環境変数は探索しない", async (t) => {
+  const dir = discoverySandbox(t);
+  writeFileSync(path.join(dir, "1.json"), JSON.stringify({ url: "http://127.0.0.1:30141" }));
+  const calls = [];
+  const fetch = async (url) => { calls.push(String(url)); return { ok: true, status: 200, json: async () => ({}) }; };
+  assert.equal(await resolvePiWebUrl("http://127.0.0.1:9001", fetch, dir), "http://127.0.0.1:9001");
+  process.env.KANBAN_PIWEB_URL = "http://127.0.0.1:9002";
+  assert.equal(await resolvePiWebUrl(undefined, fetch, dir), "http://127.0.0.1:9002");
+  assert.deepEqual(calls, [], "no probe when the url is already known");
 });
