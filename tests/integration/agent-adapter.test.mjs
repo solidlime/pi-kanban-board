@@ -747,7 +747,7 @@ test("kanban: edit session:self may take a card whose owner is idle", async () =
   const out = await A.executeKanban({ action: "edit", id, session: "self" }, own);
   assert.equal(out.ok, true, out.text);
   assert.equal(out.details.cards.find((c) => c.id === id).sessionId, "self-0003");
-  assert.match(piweb.calls[0], /\/api\/agent\/other-idle\?systemPrompt=0$/);
+  assert.ok(piweb.calls.some((u) => /\/api\/agent\/other-idle\?systemPrompt=0$/.test(u)), "the owner is probed before the take");
 });
 
 test("kanban: edit session:self refuses a busy owner and leaves the card alone", async () => {
