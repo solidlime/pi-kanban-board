@@ -36,7 +36,16 @@ export function piWebUrl(url?: string): string {
   return raw;
 }
 
-const PIWEB_RUN_DIR = path.join(homedir(), ".pi", "agent", "pi-web-run");
+/** pi's own agent dir rule: PI_CODING_AGENT_DIR (with ~ expanded), else ~/.pi/agent. */
+function agentDirOf(): string {
+  const configured = process.env.PI_CODING_AGENT_DIR;
+  if (!configured) return path.join(homedir(), ".pi", "agent");
+  if (configured === "~") return homedir();
+  if (configured.startsWith("~/") || configured.startsWith("~\\")) return path.join(homedir(), configured.slice(2));
+  return configured;
+}
+
+const runDirOf = (): string => path.join(agentDirOf(), "pi-web-run");
 const DISCOVER_TTL_MS = 30_000;
 let discovered: { url: string; at: number } | null = null;
 
@@ -75,7 +84,7 @@ function runRecordUrls(dir: string): string[] {
 export async function resolvePiWebUrl(
   url?: string,
   doFetch: typeof globalThis.fetch = globalThis.fetch,
-  dir: string = PIWEB_RUN_DIR,
+  dir: string = runDirOf(),
 ): Promise<string> {
   if (url !== undefined || process.env.KANBAN_PIWEB_URL !== undefined) return piWebUrl(url);
   if (discovered !== null && Date.now() - discovered.at < DISCOVER_TTL_MS) return discovered.url;

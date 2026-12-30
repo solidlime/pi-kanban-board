@@ -224,3 +224,20 @@ test("resolvePiWebUrl: 明示 url と環境変数は探索しない", async (t) 
   assert.equal(await resolvePiWebUrl(undefined, fetch, dir), "http://127.0.0.1:9002");
   assert.deepEqual(calls, [], "no probe when the url is already known");
 });
+
+test("resolvePiWebUrl: PI_CODING_AGENT_DIR の pi-web-run も見る", async (t) => {
+  const dir = discoverySandbox(t);
+  const before = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = dir;
+  t.after(() => {
+    if (before === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = before;
+  });
+  mkdirSync(path.join(dir, "pi-web-run"), { recursive: true });
+  writeFileSync(path.join(dir, "pi-web-run", "77.json"), JSON.stringify({ url: "http://127.0.0.1:30141" }));
+  const fetch = async (url) => {
+    if (String(url).startsWith("http://127.0.0.1:30141/")) return { ok: true, status: 200, json: async () => ({}) };
+    throw new Error("ECONNREFUSED");
+  };
+  assert.equal(await resolvePiWebUrl(undefined, fetch), "http://127.0.0.1:30141");
+});
